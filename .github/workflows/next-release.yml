@@ -1,0 +1,58 @@
+# Picks the next version, tags dev with it, and starts Release, which builds and publishes the apps.
+# Runs every Monday and does nothing when no app changed since the last release. To release now:
+# Actions > Next release > Run workflow. How the number is chosen: .github/scripts/release/next-version.sh
+name: Next release
+
+on:
+  schedule:
+    - cron: "17 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which number to raise (auto: from the labels of the merged pull requests)"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions:
+  contents: write # the tag
+  actions: write # starting Release: a tag pushed by a workflow doesn't start one by itself
+  pull-requests: read
+
+concurrency:
+  group: next-release
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Pick the version and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          set -euo pipefail
+          # Published releases only: a draft is one whose builds didn't all pass.
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [[ -n "$last" ]] && git diff --quiet "$last" HEAD -- core mac linux windows; then
+            echo "::notice::No app changed since $last, so there is nothing to release."
+            exit 0
+          fi
+          labels=""
+          if [[ -n "$last" ]]; then
+            for commit in $(git rev-list --first-parent "$last..HEAD"); do
+              labels+=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[].labels[].name')$'\n'
+            done
+          fi
+          version=$(.github/scripts/release/next-version.sh "$last" "$BUMP" <<< "$labels")
+          # A number whose release failed keeps its tag; take the next free one.
+          while git rev-parse -q --verify "refs/tags/v$version" > /dev/null; do
+            version=$(.github/scripts/release/next-version.sh "v$version" patch < /dev/null)
+          done
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$(git rev-parse HEAD)" > /dev/null
+          gh workflow run release.yml --ref "v$version"
+          echo "::notice title=Next release::${last:-no release yet} -> v$version"
