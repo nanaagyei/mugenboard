@@ -1617,7 +1617,7 @@
     <value>المظهر</value>
   </data>
   <data name="Setting_AppIconLook_Desc" xml:space="preserve">
-    <value>بلاطة بيضاء أو سوداء تحافظ على شكلها في الوضعين الفاتح والداكن.</value>
+    <value>بلاطة فاتحة أو داكنة تحافظ على شكلها في الوضعين الفاتح والداكن.</value>
   </data>
   <data name="Setting_AppIcon" xml:space="preserve">
     <value>أيقونة التطبيق</value>

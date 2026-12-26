@@ -101,7 +101,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist/Mugen
           cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
-          cp site/shared/icons/columns-dark.png dist/Mugen/openboard.png
+          cp site/shared/icons/mugen-dark.png dist/Mugen/openboard.png
           tar -C dist -czf "dist/Mugen-$version-linux-x86_64.tar.gz" Mugen
           cp "dist/Mugen-$version-linux-x86_64.tar.gz" dist/Mugen-linux-x86_64.tar.gz
       - name: Attach to the release

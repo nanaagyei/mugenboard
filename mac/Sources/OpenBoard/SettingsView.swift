@@ -331,7 +331,7 @@ private struct PageFrameSection: View {
 }
 
 private struct IconSettings: View {
-    @AppStorage(SettingKey.appIconLook) private var look: AppIconLook = .light
+    @AppStorage(SettingKey.appIconLook) private var look: AppIconLook = .standard
 
     var body: some View {
         Form {
@@ -362,7 +362,7 @@ private struct AppIconPicker: View {
     @AppStorage(SettingKey.appIcon) private var appIcon: AppIconStyle = .standard
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 12) {
             ForEach(AppIconStyle.allCases) { style in
                 Button {
                     appIcon = style

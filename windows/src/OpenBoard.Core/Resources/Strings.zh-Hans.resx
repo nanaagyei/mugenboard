@@ -2144,7 +2144,7 @@
     <comment>Setting title</comment>
   </data>
   <data name="Setting_AppIconLook_Desc" xml:space="preserve">
-    <value>白色或黑色底板，在浅色和深色模式下保持不变。</value>
+    <value>浅色或深色底板，在浅色和深色模式下保持不变。</value>
     <comment>Setting description</comment>
   </data>
   <data name="Setting_AppIcon" xml:space="preserve">
@@ -2258,6 +2258,10 @@
   <data name="Opt_ThemeTint_Off" xml:space="preserve">
     <value>关</value>
     <comment>ThemeTint.Off</comment>
+  </data>
+  <data name="Opt_IconStyle_Mugen" xml:space="preserve">
+    <value>Mugen</value>
+    <comment>AppIconStyle.Mugen</comment>
   </data>
   <data name="Opt_IconStyle_Columns" xml:space="preserve">
     <value>分栏</value>

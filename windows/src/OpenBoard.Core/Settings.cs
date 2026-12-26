@@ -110,8 +110,8 @@ public sealed class AppSettings
         [SettingKey.Appearance] = "system",
         [SettingKey.Accent] = "system",
         [SettingKey.TintedOverlays] = false,
-        [SettingKey.AppIcon] = "columns",
-        [SettingKey.AppIconLook] = "light",
+        [SettingKey.AppIcon] = "mugen",
+        [SettingKey.AppIconLook] = "dark",
         [SettingKey.Density] = "comfortable",
         [SettingKey.ShowTaskId] = true,
         [SettingKey.ShowPriority] = true,
@@ -351,7 +351,7 @@ public enum ThemeTint { Window, Sidebar, Off }
 
 public enum SettingsTab { General, Appearance, Sidebar, Board, Data, Icon }
 
-public enum AppIconStyle { Columns, Roadmap, Checkmark, Stack, Cycle, Forward, Modules, Progress, Checklist, Focus }
+public enum AppIconStyle { Mugen, Columns, Roadmap, Checkmark, Stack, Cycle, Forward, Modules, Progress, Checklist, Focus }
 
 public enum AppIconLook { Light, Dark }
 

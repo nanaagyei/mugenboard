@@ -1617,7 +1617,7 @@ Activa Configuración › General › «Añadir openboard a PATH» para usarlo d
     <value>Aspecto</value>
   </data>
   <data name="Setting_AppIconLook_Desc" xml:space="preserve">
-    <value>Un mosaico blanco o negro que mantiene su aspecto en modo claro y oscuro.</value>
+    <value>Un mosaico claro u oscuro que mantiene su aspecto en modo claro y oscuro.</value>
   </data>
   <data name="Setting_AppIcon" xml:space="preserve">
     <value>Icono de la aplicación</value>

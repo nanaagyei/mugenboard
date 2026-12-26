@@ -575,11 +575,11 @@ public sealed class SettingsWindow : Window
 
     private IEnumerable<FrameworkElement> IconPage()
     {
-        var look = Settings.Choice(SettingKey.AppIconLook, AppIconLook.Light);
-        var lookBox = Choice(SettingKey.AppIconLook, AppIconLook.Light, value => value.Title(), "setting-icon-look");
+        var look = Settings.Choice(SettingKey.AppIconLook, AppIconLook.Dark);
+        var lookBox = Choice(SettingKey.AppIconLook, AppIconLook.Dark, value => value.Title(), "setting-icon-look");
         lookBox.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(Render);
-        yield return Card(SettingEntry.AppIconLook, "A white or a black tile. It keeps its look in light and dark mode.", lookBox, "");
-        var chosen = Settings.Choice(SettingKey.AppIcon, AppIconStyle.Columns);
+        yield return Card(SettingEntry.AppIconLook, "A light or a dark tile. It keeps its look in light and dark mode.", lookBox, "");
+        var chosen = Settings.Choice(SettingKey.AppIcon, AppIconStyle.Mugen);
         var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 104, ItemHeight = 108 };
         foreach (var style in Enum.GetValues<AppIconStyle>())
         {

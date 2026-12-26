@@ -36,3 +36,14 @@ copy.addEventListener("click", async () => {
   }
   setTimeout(() => { label.textContent = "Copy"; }, 1600);
 });
+
+// The shared board's cursors move only while they're on screen, and the closing mark's card drops in once.
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const giant = document.getElementById("giant");
+if (!still) giant.classList.add("wait");
+new IntersectionObserver(([entry], seen) => {
+  if (!entry.isIntersecting) return;
+  giant.classList.replace("wait", "drop");
+  seen.disconnect();
+}, { threshold: 1 }).observe(giant);
+new IntersectionObserver(([entry]) => entry.target.classList.toggle("on", entry.isIntersecting)).observe(document.querySelector(".s-share"));

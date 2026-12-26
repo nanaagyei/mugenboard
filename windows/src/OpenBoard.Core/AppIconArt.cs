@@ -6,17 +6,31 @@ namespace OpenBoard.Core;
 public static class AppIconArt
 {
     private abstract record Shape(double Alpha);
-    private sealed record Box(double X, double Y, double W, double H, double R, double Alpha, double Stroke = 0) : Shape(Alpha);
+    private sealed record Box(double X, double Y, double W, double H, double R, double Alpha, double Stroke = 0, bool White = false) : Shape(Alpha);
     private sealed record Disc(double X, double Y, double R, double Alpha, double Stroke = 0) : Shape(Alpha);
     private sealed record Line((double X, double Y)[] Points, double Width, double Alpha) : Shape(Alpha);
     private sealed record Arc(double X, double Y, double R, double From, double To, double Width, double Alpha) : Shape(Alpha);
     private sealed record LeftHalf(double X, double Y, double R, double Alpha) : Shape(Alpha);
+
+    /// Several shapes drawn as one, so edges that meet blend once.
+    private sealed record Joined(Shape[] Parts, double Alpha) : Shape(Alpha);
 
     private static Shape[] Glyph(AppIconStyle style)
     {
         const double full = 1, soft = 0.5;
         return style switch
         {
+            // An m whose legs are lanes, and a card dropping into the last one.
+            AppIconStyle.Mugen => new Shape[]
+            {
+                new Joined(new Shape[]
+                {
+                    new Line(new[] { (15.0, 84.0), (15.0, 36.0) }, 14, full), new Arc(31.75, 36, 16.75, 180, 360, 14, full),
+                    new Line(new[] { (48.5, 36.0), (48.5, 84.0) }, 14, full), new Arc(65.25, 36, 16.75, 180, 360, 14, full),
+                    new Line(new[] { (82.0, 36.0), (82.0, 45.0) }, 14, full),
+                }, full),
+                new Box(69, 65, 26, 26, 8, full, White: true),
+            },
             AppIconStyle.Columns => new Shape[] { new Box(12, 12, 21, 76, 8, full), new Box(39.5, 12, 21, 52, 8, full), new Box(67, 12, 21, 30, 8, full) },
             AppIconStyle.Roadmap => new Shape[] { new Box(10, 16, 46, 16, 8, full), new Box(28, 42, 50, 16, 8, full), new Box(50, 68, 40, 16, 8, soft) },
             AppIconStyle.Checkmark => new Shape[] { new Disc(50, 50, 38, full, 9), new Line(new[] { (32.0, 51.0), (45.0, 64.0), (69.0, 38.0) }, 10, full) },
@@ -74,6 +88,7 @@ public static class AppIconArt
         Line line => Enumerable.Range(0, line.Points.Length - 1).Min(index => Segment(x, y, line.Points[index], line.Points[index + 1])) - line.Width / 2,
         Arc arc => ArcDistance(arc, x, y) - arc.Width / 2,
         LeftHalf half => Math.Max(Math.Sqrt(Math.Pow(x - half.X, 2) + Math.Pow(y - half.Y, 2)) - half.R, x - half.X),
+        Joined joined => joined.Parts.Min(part => Distance(part, x, y)),
         _ => double.MaxValue,
     };
 
@@ -89,11 +104,24 @@ public static class AppIconArt
         return Math.Min(Math.Sqrt(Math.Pow(x - ax, 2) + Math.Pow(y - ay, 2)), Math.Sqrt(Math.Pow(x - bx, 2) + Math.Pow(y - by, 2)));
     }
 
+    /// The tile's top and bottom and the mark, as blue, green, red. Mugen's own icon is gold and green, the rest black and white.
+    private static (double[] Top, double[] Bottom, double[] Ink) Colors(AppIconStyle style, bool dark) => (style, dark) switch
+    {
+        (AppIconStyle.Mugen, true) => (Rgb(0x00583C), Rgb(0x003824), Rgb(0xF0CE6A)),
+        (AppIconStyle.Mugen, false) => (Rgb(0xF6DA82), Rgb(0xECC65C), Rgb(0x062A1C)),
+        (_, true) => (Gray(0.16), Gray(0.04), Gray(1)),
+        _ => (Gray(1), Gray(0.91), Gray(0.06)),
+    };
+
+    private static double[] Gray(double value) => new[] { value, value, value };
+    private static double[] Rgb(int hex) => new[] { (hex & 255) / 255.0, (hex >> 8 & 255) / 255.0, (hex >> 16) / 255.0 };
+
     public static byte[] Render(AppIconStyle style, AppIconLook look, int size, double margin = 0.04)
     {
         var dark = look == AppIconLook.Dark;
-        var (top, bottom) = dark ? (0.16, 0.04) : (1.0, 0.91);
-        var ink = dark ? 1.0 : 0.06;
+        var (top, bottom, ink) = Colors(style, dark);
+        var white = Gray(1);
+        var color = new double[3];
         var shapes = Glyph(style);
         var pixels = new byte[size * size * 4];
         var tile = size * (1 - 2 * margin);
@@ -110,19 +138,18 @@ public static class AppIconArt
                 var py = row + 0.5;
                 var tileCoverage = Math.Clamp(0.5 - RoundBox(px, py, origin, origin, tile, tile, radius), 0, 1);
                 if (tileCoverage <= 0) continue;
-                var gray = top + (bottom - top) * Math.Clamp((py - origin) / tile, 0, 1);
+                var down = Math.Clamp((py - origin) / tile, 0, 1);
+                for (var channel = 0; channel < 3; channel++) color[channel] = top[channel] + (bottom[channel] - top[channel]) * down;
                 var gx = (px - glyphOrigin) * gridPerPixel;
                 var gy = (py - glyphOrigin) * gridPerPixel;
                 foreach (var shape in shapes)
                 {
                     var coverage = Math.Clamp(0.5 - Distance(shape, gx, gy) / gridPerPixel, 0, 1) * shape.Alpha;
-                    gray += (ink - gray) * coverage;
+                    var paint = shape is Box { White: true } ? white : ink;
+                    for (var channel = 0; channel < 3; channel++) color[channel] += (paint[channel] - color[channel]) * coverage;
                 }
-                var value = (byte)Math.Round(Math.Clamp(gray, 0, 1) * 255);
                 var index = (row * size + column) * 4;
-                pixels[index] = value;
-                pixels[index + 1] = value;
-                pixels[index + 2] = value;
+                for (var channel = 0; channel < 3; channel++) pixels[index + channel] = (byte)Math.Round(Math.Clamp(color[channel], 0, 1) * 255);
                 pixels[index + 3] = (byte)Math.Round(tileCoverage * 255);
             }
         }
