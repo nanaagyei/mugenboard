@@ -1,5 +1,5 @@
 //! GitHub, built into the core so every app and the command share it: signing in (`auth`) and the
-//! HTTPS client (`http`). `openboard github …` is in `command`.
+//! HTTPS client (`http`). `mugen github …` is in `command`.
 
 mod auth;
 pub mod command;

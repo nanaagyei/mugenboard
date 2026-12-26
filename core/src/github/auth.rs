@@ -97,7 +97,7 @@ impl GitHub {
         if self.client_id.is_empty() {
             return Err(CoreError::invalid(
                 "Mugen isn't registered with GitHub yet. Sign in with the GitHub command instead: \
-                 `gh auth login`, then `openboard github login --gh`.",
+                 `gh auth login`, then `mugen github login --gh`.",
             ));
         }
         let answer = self.http.sign_in("/login/device/code", &[("client_id", &self.client_id)])?;
@@ -264,7 +264,7 @@ fn session_from(answer: &Answer, login: String) -> Option<Session> {
 }
 
 fn signed_out() -> CoreError {
-    CoreError::invalid("GitHub isn't connected. Run `openboard github login` first.")
+    CoreError::invalid("GitHub isn't connected. Run `mugen github login` first.")
 }
 
 /// GitHub's own words for a refusal, never the answer itself: it could hold a token.

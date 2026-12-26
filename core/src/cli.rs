@@ -286,7 +286,7 @@ fn data_folder() -> PathBuf {
 }
 
 fn fail(message: &str) -> i32 {
-    eprintln!("openboard: {message}");
+    eprintln!("mugen: {message}");
     1
 }
 

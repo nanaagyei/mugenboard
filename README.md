@@ -53,14 +53,14 @@ Click the ID to copy the full hash; right-click to change it.
 Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects Mugen,
 GitHub, or GitNav (requires its commit-link handler). Creation and update timestamps
 remain in History. Agents use
-`openboard repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
+`mugen repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
 JSON export retains resolved commits; repository paths stay local to this machine.
 - **Archive** work items: off the board and out of search, history kept, back in a click.
 - **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
 merged or replacing (⇧⌘I), and a daily backup with your attachments.
 - **Settings**: light, dark, or system; accent color; card density and what cards show; Mugen's
 icon or ten others in black and white.
-- **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
+- **Agents**: the `mugen` command and its MCP server let Claude, Codex, or any agent list,
 add, edit, move, and archive work items, and claim one so two agents never take the same item;
 cards show which agent holds it. The app shows each change within a second. See
 [AGENTS.md](AGENTS.md).
@@ -100,7 +100,7 @@ mac/build.sh --open
 ```
 
 This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/Mugen.app`, and links the agent command to `~/.local/bin/openboard`.
+`~/Applications/Mugen.app`, and links the agent command to `~/.local/bin/mugen`.
 `mac/build.sh --dmg` also writes `dist/Mugen-<version>.dmg`; `mac/build.sh --clean` removes all
 build output.
 
@@ -111,20 +111,20 @@ Download `Mugen-windows-x64.zip` or
 [Releases](https://github.com/nanaagyei/mugenboard/releases), unzip it anywhere, and run
 `Mugen.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
 The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
-`bin\openboard.exe` is the agent command.
-Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
+`bin\mugen.exe` is the agent command.
+Settings › General › “Add mugen to PATH” makes it available in every terminal. Data lives in
 `%APPDATA%\Mugen\Mugen.sqlite`, in the same format as the Mac app's.
 
-To connect an MCP client on Windows, use the full path to `bin\openboard.exe` as the
+To connect an MCP client on Windows, use the full path to `bin\mugen.exe` as the
 command and `mcp` as its only argument. It uses the same local database as the app.
 
 ### WSL
 
-From WSL, run the Windows `bin\openboard.exe` directly through WSL interop rather than installing
-the Linux `openboard` binary:
+From WSL, run the Windows `bin\mugen.exe` directly through WSL interop rather than installing
+the Linux `mugen` binary:
 
 ```bash
-claude mcp add openboard -- /mnt/c/path/to/Mugen/bin/openboard.exe mcp
+claude mcp add mugen -- /mnt/c/path/to/Mugen/bin/mugen.exe mcp
 ```
 
 Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/Mugen/`,
@@ -157,9 +157,9 @@ Download `Mugen-linux-x86_64.tar.gz` from the
 [Releases page](https://github.com/nanaagyei/mugenboard/releases), unpack it, and run
 `./install.sh` in the `Mugen` folder.
 
-That installs `~/.local/bin/openboard`, a desktop entry, and the icon. The Inter font and the app icons
-are inside the binary, so it looks the same on any desktop. `openboard` alone opens the
-app; with arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is
+That installs `~/.local/bin/mugen`, a desktop entry, and the icon. The Inter font and the app icons
+are inside the binary, so it looks the same on any desktop. `mugen` alone opens the
+app; with arguments it is the agent command (`mugen projects`, `mugen mcp`). The data is
 `~/.local/share/Mugen/Mugen.sqlite`, with a daily JSON backup in `Backups` beside it.
 
 | The whole app | CPU when idle | Memory when idle | Video memory |
@@ -168,7 +168,7 @@ app; with arguments it is the agent command (`openboard projects`, `openboard mc
 
 Measured on Ubuntu with an RTX 5060 and the sample data, 20 seconds after launch with a board open.
 It draws on the CPU by default: the GPU renderer cost 206 MB, 46 MB of video memory, and five times
-the idle CPU for the same flat window. `GSK_RENDERER=gl openboard` switches it back.
+the idle CPU for the same flat window. `GSK_RENDERER=gl mugen` switches it back.
 
 Shortcuts use Ctrl where the Mac uses ⌘: Ctrl K search and commands, Ctrl N new work item,
 Ctrl Shift N new project, Ctrl 0 Home, Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a
@@ -190,10 +190,10 @@ linux/install.sh
 ## Agents
 
 ```bash
-openboard help                                  # the guide, for people and agents
-openboard add WEB "Fix the footer links" --label Bug
-openboard claim WEB-12 --agent claude              # no other agent can take it now
-claude mcp add openboard -- openboard mcp       # or any MCP client
+mugen help                                  # the guide, for people and agents
+mugen add WEB "Fix the footer links" --label Bug
+mugen claim WEB-12 --agent claude              # no other agent can take it now
+claude mcp add mugen -- mugen mcp       # or any MCP client
 ```
 
 Agents use the same names and rules as the app, and archive instead of delete. The full guide is
@@ -228,8 +228,9 @@ Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 Mugen is a fork of [OpenBoard](https://github.com/igorsyrbu/openboard) by igorsyrbu and its
 [contributors](https://github.com/igorsyrbu/openboard/graphs/contributors), who built the core and all
 three apps. The two apps keep their data apart; move a board across with Export and Import. The
-`openboard` command, its `OPENBOARD_*` settings, and the names inside the code are the same as
-OpenBoard's, so only one of the two can own the command on a computer: the last one installed.
+command is `mugen`. `openboard`, its name in OpenBoard, works too, unless OpenBoard itself is
+installed: then that name stays OpenBoard's. The `OPENBOARD_*` settings and the names inside the code
+are the same as OpenBoard's.
 
 ## License
 

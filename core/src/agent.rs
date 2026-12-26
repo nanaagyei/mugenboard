@@ -20,6 +20,12 @@ use crate::transfer::ImportMode;
 
 const AGENTS_MD: &str = include_str!("../../AGENTS.md");
 /// Where the guide ends in `AGENTS.md`; what follows is for people and agents changing OpenBoard's code.
+/// The app's version, stamped by the release build (`OPENBOARD_VERSION`).
+const VERSION: &str = match option_env!("OPENBOARD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 const GUIDE_END: &str = "<!-- The app's built-in guide";
 
 /// The guide for agents, shown by `openboard help` and sent to MCP clients when they connect: the
@@ -1763,7 +1769,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
             Ok(json!({
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "openboard", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "mugen", "version": VERSION },
                 "instructions": guide(),
             }))
         }
@@ -1833,7 +1839,7 @@ pub enum Command {
     Batch,
     /// `openboard connector …`, its words as given.
     Connector(Vec<String>),
-    /// `openboard github …`, its words as given.
+    /// `mugen github …`, its words as given.
     GitHub(Vec<String>),
     /// Delete needs `--yes`; without it the command explains instead.
     Refused(String),
@@ -1917,14 +1923,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         index += 1;
     }
     let need = |count: usize, usage: &str| -> Result<(), CoreError> {
-        if positional.len() < count { Err(CoreError::invalid(format!("Usage: openboard {usage}"))) } else { Ok(()) }
+        if positional.len() < count { Err(CoreError::invalid(format!("Usage: mugen {usage}"))) } else { Ok(()) }
     };
     // Commands on one item take exactly its id, so a stray word (`--force false`) is refused instead
     // of dropped.
     let exactly = |count: usize, usage: &str| -> Result<(), CoreError> {
         need(count, usage)?;
         match positional.get(count) {
-            Some(extra) => Err(CoreError::invalid(format!("Unexpected '{extra}'. Usage: openboard {usage}"))),
+            Some(extra) => Err(CoreError::invalid(format!("Unexpected '{extra}'. Usage: mugen {usage}"))),
             None => Ok(()),
         }
     };
@@ -2113,7 +2119,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "connections" => {
             if positional.len() > 1 {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected '{}'. Usage: openboard connections [<ID>] [--connector NAME] [--outside-id ID]",
+                    "Unexpected '{}'. Usage: mugen connections [<ID>] [--connector NAME] [--outside-id ID]",
                     positional[1]
                 )));
             }
@@ -2139,7 +2145,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(1, "delete <ID> --yes")?;
             if options.remove("yes").is_none() {
                 return Ok(Command::Refused(format!(
-                    "Deleting {} can't be undone. Run `openboard delete {} --yes` to confirm.",
+                    "Deleting {} can't be undone. Run `mugen delete {} --yes` to confirm.",
                     positional[0], positional[0]
                 )));
             }
@@ -2153,7 +2159,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             let known = ["since", "project", "actor", "not_actor", "limit"];
             if let Some(other) = options.keys().find(|key| !known.contains(&key.as_str())) {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected --{}. Usage: openboard {usage}",
+                    "Unexpected --{}. Usage: mugen {usage}",
                     other.replace('_', "-")
                 )));
             }
@@ -2183,17 +2189,17 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             };
             if let Some(other) = options.keys().next() {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected --{}. Usage: openboard changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]",
+                    "Unexpected --{}. Usage: mugen changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]",
                     other.replace('_', "-")
                 )));
             }
             return Ok(Command::Changes { since, follow, skip_device, connector });
         }
         "apply" => {
-            exactly(0, "apply < CHANGES (JSON lines from `openboard changes` on another device)")?;
+            exactly(0, "apply < CHANGES (JSON lines from `mugen changes` on another device)")?;
             if let Some(other) = options.keys().next() {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected --{}. Usage: openboard apply < CHANGES",
+                    "Unexpected --{}. Usage: mugen apply < CHANGES",
                     other.replace('_', "-")
                 )));
             }
@@ -2212,7 +2218,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(0, "batch < CALLS (JSON lines: {\"tool\": \"update_task\", \"args\": {…}})")?;
             if let Some(other) = options.keys().next() {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected --{}. Usage: openboard batch < CALLS",
+                    "Unexpected --{}. Usage: mugen batch < CALLS",
                     other.replace('_', "-")
                 )));
             }
@@ -2221,7 +2227,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "export" => {
             if let Some(extra) = positional.get(1) {
                 return Err(CoreError::invalid(format!(
-                    "Unexpected '{extra}'. Usage: openboard export [FILE] [--project PROJECT]"
+                    "Unexpected '{extra}'. Usage: mugen export [FILE] [--project PROJECT]"
                 )));
             }
             if let Some(file) = positional.first() {
@@ -2234,14 +2240,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             if options.get("replace").is_some() && options.remove("yes").is_none() {
                 return Ok(Command::Refused(format!(
                     "--replace deletes everything in the store before loading {}, and can't be undone. \
-                     Run `openboard import {} --replace --yes` to confirm, or leave out --replace to add to it.",
+                     Run `mugen import {} --replace --yes` to confirm, or leave out --replace to add to it.",
                     positional[0], positional[0]
                 )));
             }
             options.insert("file".into(), json!(positional[0]));
             "import_data"
         }
-        other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `openboard help`."))),
+        other => return Err(CoreError::invalid(format!("Unknown command '{other}'. Run `mugen help`."))),
     };
     Ok(Command::Tool(tool, Value::Object(options)))
 }
@@ -3066,7 +3072,8 @@ mod tests {
     fn mcp_lists_tools_and_answers_calls() {
         let store = store();
         let init = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
-        assert_eq!(init["result"]["serverInfo"]["name"], "openboard");
+        assert_eq!(init["result"]["serverInfo"]["name"], "mugen");
+        assert_eq!(init["result"]["serverInfo"]["version"], VERSION);
         assert!(init["result"]["instructions"].as_str().unwrap().contains("WEB-12"));
         assert!(handle_mcp(&store, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
 

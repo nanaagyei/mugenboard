@@ -596,7 +596,7 @@
     <value>Atajos de teclado…</value>
   </data>
   <data name="Cmd_AgentGuide" xml:space="preserve">
-    <value>Agentes y el comando openboard…</value>
+    <value>Agentes y el comando mugen…</value>
   </data>
   <data name="Cmd_About" xml:space="preserve">
     <value>Acerca de Mugen</value>
@@ -1238,14 +1238,14 @@ Un gestor de proyectos local. Tus datos permanecen en
 {1}</value>
   </data>
   <data name="Help_AgentsTitle" xml:space="preserve">
-    <value>Agentes y el comando openboard</value>
+    <value>Agentes y el comando mugen</value>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>Mugen incluye el comando openboard junto a la aplicación. Los agentes pueden leer y editar elementos mediante el comando o su servidor MCP:
+    <value>Mugen incluye el comando mugen junto a la aplicación. Los agentes pueden leer y editar elementos mediante el comando o su servidor MCP:
 
 {0}
 
-Activa Configuración › General › «Añadir openboard a PATH» para usarlo desde cualquier terminal. Cada cambio aparece al instante y queda registrado en el historial.</value>
+Activa Configuración › General › «Añadir mugen a PATH» para usarlo desde cualquier terminal. Cada cambio aparece al instante y queda registrado en el historial.</value>
   </data>
   <data name="Help_ShortcutsTitle" xml:space="preserve">
     <value>Atajos de teclado</value>
@@ -1419,10 +1419,10 @@ Activa Configuración › General › «Añadir openboard a PATH» para usarlo d
     <value>Preguntar antes de eliminar tareas</value>
   </data>
   <data name="Setting_CommandPath" xml:space="preserve">
-    <value>Añadir openboard a PATH</value>
+    <value>Añadir mugen a PATH</value>
   </data>
   <data name="Setting_CommandPath_Desc" xml:space="preserve">
-    <value>Permite que agentes y terminales ejecuten el comando openboard y su servidor MCP (openboard mcp). Carpeta: {0}</value>
+    <value>Permite que agentes y terminales ejecuten el comando mugen y su servidor MCP (mugen mcp). Carpeta: {0}</value>
   </data>
   <data name="Setting_CopyMcpCommand" xml:space="preserve">
     <value>Copiar comando MCP</value>

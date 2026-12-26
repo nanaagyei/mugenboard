@@ -1,14 +1,14 @@
-# Push a tag like v0.2.0 and this builds the app on a Mac, attaches the DMG to
-# a GitHub release with notes written from the merged pull requests, and
-# redeploys the site so it shows the new version.
+# Builds the apps for a version tag and publishes them as a GitHub release, with notes written from the
+# merged pull requests, then redeploys the site so it shows the new version. The release stays a draft
+# until every platform is attached; if a build fails, re-run its job and the rest follows.
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+# Next release (next-release.yml) picks the version, makes the tag, and starts this.
 #
 # The DMG is attached twice: Mugen-0.2.0.dmg, and Mugen.dmg, which the
 # site's download links point at through releases/latest, so they never change.
 # The Linux app goes beside it the same way: Mugen-0.2.0-linux-x86_64.tar.gz and
 # Mugen-linux-x86_64.tar.gz. Unpack it and run ./install.sh; the font and icons are inside.
-# The Windows zips (x64 and arm64) attach the same way after the DMG job creates the release.
+# The Windows zips (x64 and arm64) attach the same way.
 #
 # The Mac app is signed with the project's own certificate ("Mugen Release Signing", self-signed,
 # from the MACOS_CERT_P12 and MACOS_CERT_PASSWORD secrets), so every release has the same signature
@@ -27,7 +27,22 @@ permissions:
   contents: read
 
 jobs:
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]] || { echo "Run this on a tag (Use workflow from › Tags), like v0.3.0."; exit 1; }
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --title "Mugen ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+
   dmg:
+    needs: draft
     runs-on: macos-26
     permissions:
       contents: write
@@ -72,19 +87,18 @@ jobs:
           echo "::notice title=Signing::Mugen Release Signing ($id)"
       - name: Build the app and the DMG
         run: |
-          [[ "$GITHUB_REF_TYPE" == tag ]] || { echo "Run this on a tag (Use workflow from › Tags), like v0.1.0."; exit 1; }
           version="${GITHUB_REF_NAME#v}"
           VERSION="$version" mac/build.sh --dmg
           cp "dist/Mugen-$version.dmg" dist/Mugen.dmg
           [[ "$SIGN_IDENTITY" == "-" ]] || codesign -d -r- "$HOME/Applications/Mugen.app" 2>&1 | grep -q 'certificate leaf' \
             || { echo "::error::The app is not signed with the release certificate."; exit 1; }
-      - name: Publish the release
+      - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg --title "Mugen ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg --clobber
 
   linux:
-    needs: dmg
+    needs: draft
     # The oldest Ubuntu with GTK 4.12, so the binary runs on it and everything newer.
     runs-on: ubuntu-24.04
     permissions:
@@ -95,22 +109,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev
       - name: Test and build
         working-directory: linux
-        run: cargo test --locked && cargo build --release --locked
+        run: cargo test --locked && OPENBOARD_VERSION="${GITHUB_REF_NAME#v}" cargo build --release --locked
       - name: Pack
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist/Mugen
-          cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
-          cp site/shared/icons/mugen-dark.png dist/Mugen/openboard.png
+          cp linux/target/release/openboard dist/Mugen/mugen
+          cp linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
+          cp site/shared/icons/mugen-dark.png dist/Mugen/mugen.png
           tar -C dist -czf "dist/Mugen-$version-linux-x86_64.tar.gz" Mugen
           cp "dist/Mugen-$version-linux-x86_64.tar.gz" dist/Mugen-linux-x86_64.tar.gz
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz --clobber
 
   windows:
-    needs: dmg
+    needs: draft
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -123,6 +138,9 @@ jobs:
       - name: Rust tests
         working-directory: core
         run: cargo test --locked
+      - name: Stamp the version
+        shell: bash
+        run: echo "OPENBOARD_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - name: Build the core (x64)
         working-directory: core
         run: cargo build --release --locked --lib --bin openboard
@@ -154,12 +172,12 @@ jobs:
         shell: pwsh
         run: |
           foreach ($arch in 'x64', 'arm64') {
-            foreach ($file in 'Mugen.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
+            foreach ($file in 'Mugen.exe', 'bin/mugen.exe', 'bin/openboard.cmd', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
               $path = "dist/Mugen-windows-$arch/$file"
               if (-not (Test-Path $path)) { Write-Host "missing $path"; exit 1 }
             }
           }
-          $guide = & dist/Mugen-windows-x64/bin/openboard.exe help 2>&1 | Out-String
+          $guide = & dist/Mugen-windows-x64/bin/mugen.exe help 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
       - name: Pack
         shell: pwsh
@@ -176,9 +194,20 @@ jobs:
         shell: pwsh
         run: gh release upload "$env:GITHUB_REF_NAME" artifacts/*.zip --clobber
 
-  # After every platform is attached: the page links to all three.
-  site:
+  publish:
     needs: [dmg, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  site:
+    needs: publish
     uses: ./.github/workflows/pages.yml
     permissions:
       contents: read

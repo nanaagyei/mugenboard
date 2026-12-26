@@ -961,9 +961,9 @@ public sealed class MainWindow : Window
     public void ShowAbout() => _ = ShowAlert("About Mugen",
         $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n\nA local project manager. Your data stays in\n{Model.StorePath}");
 
-    public void ShowAgentGuide() => _ = ShowAlert("Agents and the openboard command",
-        "Mugen ships an openboard command next to the app. Agents read and change work items with it, or with its MCP server:\n\n" +
-        "claude mcp add openboard -- openboard mcp\n\nTurn on Settings › General › “Add openboard to PATH” to use it from any terminal. " +
+    public void ShowAgentGuide() => _ = ShowAlert("Agents and the mugen command",
+        "Mugen ships a mugen command next to the app. Agents read and change work items with it, or with its MCP server:\n\n" +
+        "claude mcp add mugen -- mugen mcp\n\nTurn on Settings › General › “Add mugen to PATH” to use it from any terminal. " +
         "Every change shows in the app within a second, and each edit is kept in the work item's History.");
 
     private async Task ShowAlert(string title, string message)

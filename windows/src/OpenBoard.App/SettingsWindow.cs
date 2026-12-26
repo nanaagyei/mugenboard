@@ -450,7 +450,7 @@ public sealed class SettingsWindow : Window
             path.IsOn = CommandPath.IsInstalled();
         };
         yield return Card(SettingEntry.CommandPath,
-            $"Lets agents and terminals run the openboard command and its MCP server (openboard mcp). Folder: {CommandPath.Folder}",
+            $"Lets agents and terminals run the mugen command and its MCP server (mugen mcp). Folder: {CommandPath.Folder}",
             path, "");
         var copyWin = CopyMcpButton("Windows", () => McpCommand.Windows(CommandPath.Executable), "setting-copy-mcp-windows");
         var copyWsl = CopyMcpButton("WSL", () => McpCommand.Wsl(CommandPath.Executable), "setting-copy-mcp-wsl");
@@ -682,7 +682,7 @@ public static class Explorer
 public static partial class CommandPath
 {
     public static string Folder => Path.Combine(AppContext.BaseDirectory, "bin");
-    public static string Executable => Path.Combine(Folder, "openboard.exe");
+    public static string Executable => Path.Combine(Folder, "mugen.exe");
 
     private static List<string> Entries()
     {
@@ -696,7 +696,7 @@ public static partial class CommandPath
 
     public static bool IsInstalled() => Entries().Any(Same);
 
-    public static bool Install() => File.Exists(Path.Combine(Folder, "openboard.exe")) &&
+    public static bool Install() => File.Exists(Path.Combine(Folder, "mugen.exe")) &&
         (IsInstalled() || Write(Entries().Append(Folder)));
 
     public static bool Uninstall() => Write(Entries().Where(entry => !Same(entry)));

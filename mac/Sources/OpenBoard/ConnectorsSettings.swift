@@ -35,7 +35,7 @@ struct ConnectorsSettings: View {
                     Section {
                         HStack {
                             if !model.runsConnectors {
-                                Label("`openboard connector serve` runs them now.", systemImage: "terminal")
+                                Label("`mugen connector serve` runs them now.", systemImage: "terminal")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

@@ -183,7 +183,7 @@ public static class Commands
         var help = new List<AppCommand?>
         {
             C("shortcuts", "Keyboard Shortcuts…", "", Slash, Ctrl, Always, () => shell.ShowShortcuts()),
-            C("agent-guide", "Agents and the openboard Command…", "", VirtualKey.None, None, Always, () => shell.ShowAgentGuide()),
+            C("agent-guide", "Agents and the mugen Command…", "", VirtualKey.None, None, Always, () => shell.ShowAgentGuide()),
             C("about", "About Mugen", "", VirtualKey.None, None, Always, () => shell.ShowAbout()),
         };
 

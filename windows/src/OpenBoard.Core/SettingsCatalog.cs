@@ -45,7 +45,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         SettingKey.DismissDialogsOnOutsideClick, SettingsTab.General, "Close dialogs when clicking outside",
         Keywords: "dismiss backdrop overlays");
     public static readonly SettingEntry CommandPath = new(
-        "commandPath", SettingsTab.General, "Add openboard to PATH", AgentsSection,
+        "commandPath", SettingsTab.General, "Add mugen to PATH", AgentsSection,
         Keywords: "cli command terminal mcp agent path");
     public static readonly SettingEntry CopyMcpCommand = new(
         "copyMcpCommand", SettingsTab.General, "Copy MCP command", AgentsSection,

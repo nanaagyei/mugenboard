@@ -479,13 +479,13 @@ impl App {
         let written = std::fs::create_dir_all(&folder).is_ok()
             && std::fs::write(folder.join(format!("{}.json", name.trim_end())), json).is_ok();
         if !written {
-            eprintln!("openboard: backup to {} failed", folder.display());
+            eprintln!("mugen: backup to {} failed", folder.display());
             return false;
         }
         let (store, copying) = (self.store.clone(), self.st.borrow().back_up_files);
         std::thread::spawn(move || {
             if let Err(error) = store.back_up_attachments(copying) {
-                eprintln!("openboard: some attachments weren't backed up: {error}");
+                eprintln!("mugen: some attachments weren't backed up: {error}");
             }
         });
         true
@@ -619,7 +619,7 @@ fn build(application: &gtk::Application) {
     let store = match ProjectStore::open(store_path.clone()) {
         Ok(store) => store,
         Err(error) => {
-            eprintln!("openboard: {store_path}: {error}");
+            eprintln!("mugen: {store_path}: {error}");
             startup_error(application, &store_path, &error.to_string());
             return;
         }

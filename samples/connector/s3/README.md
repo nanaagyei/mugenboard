@@ -13,10 +13,10 @@ and encryption on the device.
 
 Every minute, on each device:
 
-1. **Sends** what was changed on this device since last time (`openboard changes --connector s3`),
+1. **Sends** what was changed on this device since last time (`mugen changes --connector s3`),
    as one encrypted object, then saves its place in the feed.
 2. **Receives** what the other devices sent since last time, oldest first, and applies it
-   (`openboard apply`). For each field the newest edit wins; the other edits are kept in History.
+   (`mugen apply`). For each field the newest edit wins; the other edits are kept in History.
 3. Updates its entry in `devices/`, so Validate can name the other devices.
 
 The first time a device syncs, it also sends its whole board once (its **base**). A device that
@@ -56,20 +56,20 @@ You need a bucket and an access key that can read and write it:
 On each device, use the same bucket, folder, and passphrase:
 
 ```bash
-openboard connector add samples/connector/s3 --yes
-openboard connector set s3 endpoint https://<account id>.r2.cloudflarestorage.com
-openboard connector set s3 bucket my-boards
-echo -n 'ACCESS KEY ID' | openboard connector set s3 access_key
-echo -n 'SECRET ACCESS KEY' | openboard connector set s3 secret_key
-echo -n 'a long passphrase' | openboard connector set s3 passphrase
-openboard connector run s3 --check      # "Connected to my-boards: no other devices yet."
-openboard connector run s3              # sync once
-openboard connector enable s3           # then every minute, while the app (or `serve`) runs
+mugen connector add samples/connector/s3 --yes
+mugen connector set s3 endpoint https://<account id>.r2.cloudflarestorage.com
+mugen connector set s3 bucket my-boards
+echo -n 'ACCESS KEY ID' | mugen connector set s3 access_key
+echo -n 'SECRET ACCESS KEY' | mugen connector set s3 secret_key
+echo -n 'a long passphrase' | mugen connector set s3 passphrase
+mugen connector run s3 --check      # "Connected to my-boards: no other devices yet."
+mugen connector run s3              # sync once
+mugen connector enable s3           # then every minute, while the app (or `serve`) runs
 ```
 
 The keys and the passphrase go to the Keychain (Secret Service or a private file on Linux).
 Typed after `echo`, they stay in your shell history. To keep them out of it, run
-`openboard connector set s3 passphrase` alone, type the value, and press Ctrl-D.
+`mugen connector set s3 passphrase` alone, type the value, and press Ctrl-D.
 
 The passphrase can't be recovered. Without it, the bucket's contents can't be read; to start over,
 empty the folder in the bucket and set a new passphrase on every device.
@@ -77,7 +77,7 @@ empty the folder in the bucket and set a new passphrase on every device.
 Validate reads what every other device sent, so a passphrase that differs shows there, and
 it names other folders in the bucket where devices sync: a device set up with another folder syncs
 on its own. To set the connector up from scratch, use Reset… in its ⋯ menu (Settings › Connectors)
-or `openboard connector reset s3 --yes`: its settings, keys, passphrase, and what it saved on this
+or `mugen connector reset s3 --yes`: its settings, keys, passphrase, and what it saved on this
 device go.
 
 ## Good to know
@@ -96,7 +96,7 @@ device go.
   syncing (deleted a project, say), it doesn't send that straight away. It asks: **Send to Other
   Devices** (they get the changes, deletions included), or **Discard on This Mac** (nothing is sent,
   and this device takes the shared board back; the changes stay in History). Until you choose, it
-  doesn't sync. On the command line: `openboard connector run s3 --action send` or `--action discard`.
+  doesn't sync. On the command line: `mugen connector run s3 --action send` or `--action discard`.
 - **Removing or resetting the connector** takes this device out of `devices/` first, so the others
   stop naming it. What it sent stays: the others built on it, and a device that joins later needs it.
 - **Lost a device?** Its objects stay and do no harm. Delete `base/<device>.jsonl.enc`,
@@ -104,7 +104,7 @@ device go.
 - **Something it can't read** (an object written with another passphrase, or damaged) is skipped
   and named in the run's error, and the rest still syncs. A device whose base isn't in the folder
   is waited for ("Waiting for … to send its board"); its next run sends it.
-- **Logs.** `openboard connector log s3` shows what each run sent and received, and any change
+- **Logs.** `mugen connector log s3` shows what each run sent and received, and any change
   another device sent that this one refused (with the reason).
 
 ## Test

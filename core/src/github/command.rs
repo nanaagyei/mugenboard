@@ -1,4 +1,4 @@
-//! `openboard github …`: connect GitHub from a shell.
+//! `mugen github …`: connect GitHub from a shell.
 
 use std::time::{Duration, Instant};
 
@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use super::{Account, GitHub, Poll};
 use crate::error::CoreError;
 
-const USAGE: &str = "openboard github login [--gh] | status | logout";
+const USAGE: &str = "mugen github login [--gh] | status | logout";
 
-/// Runs `openboard github …` and returns what to print.
+/// Runs `mugen github …` and returns what to print.
 pub fn run(store_path: &str, args: &[String]) -> Result<Value, CoreError> {
     let github = GitHub::for_store(store_path);
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
@@ -47,5 +47,5 @@ fn login(github: &GitHub) -> Result<Account, CoreError> {
             Poll::SignedIn(account) => return Ok(account),
         }
     }
-    Err(CoreError::invalid("The code expired. Run `openboard github login` again to get a new one."))
+    Err(CoreError::invalid("The code expired. Run `mugen github login` again to get a new one."))
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs Mugen for this user: the `openboard` executable (the app, and the agent command when
-# given arguments), a desktop entry, and the icon. Nothing needs root.
+# Installs Mugen for this user: the `mugen` executable (the app, and the agent command when given
+# arguments), a desktop entry, and the icon. Nothing needs root.
 #
 # From a release download: run ./install.sh in the unpacked folder; it installs the binary beside it.
 # From the source: it builds first. Needs Rust (rustup) and the GTK 4 headers:
@@ -9,8 +9,8 @@
 set -eu
 cd "$(dirname "$0")"
 
-if [ -x ./openboard ] && [ -f ./openboard.png ]; then
-  binary=./openboard icon=./openboard.png
+if [ -x ./mugen ] && [ -f ./mugen.png ]; then
+  binary=./mugen icon=./mugen.png
 else
   if ! command -v cargo >/dev/null 2>&1; then
     echo "Rust's cargo is required to build Mugen. Install the stable toolchain from https://rustup.rs and try again." >&2
@@ -29,7 +29,13 @@ bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 id=io.github.nanaagyei.Mugen
 
-install -Dm755 "$binary" "$bin/openboard"
+install -Dm755 "$binary" "$bin/mugen"
+# The command's first name keeps working, unless OpenBoard itself is installed under it.
+if [ ! -e "$bin/openboard" ] || "$bin/openboard" help 2>/dev/null | grep -q "Mugen"; then
+  ln -sf mugen "$bin/openboard"
+else
+  echo "note: left $bin/openboard alone, it isn't Mugen's"
+fi
 # An icon already chosen in Settings stays.
 [ -f "$data/icons/hicolor/256x256/apps/$id.png" ] || install -Dm644 "$icon" "$data/icons/hicolor/256x256/apps/$id.png"
 mkdir -p "$data/applications"
@@ -39,10 +45,10 @@ cat > "$data/applications/$id.desktop" <<DESKTOP
 Type=Application
 Name=Mugen
 Comment=Plan. Organize. Execute.
-Exec=$bin/openboard
+Exec=$bin/mugen
 Icon=$id
 Categories=Office;ProjectManagement;
 StartupWMClass=$id
 DESKTOP
 
-echo "installed $bin/openboard"
+echo "installed $bin/mugen"

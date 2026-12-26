@@ -2,18 +2,18 @@
 
 A connector links Mugen to something else: an issue tracker, a calendar, a backup folder, another
 computer. It is a folder with a `connector.json` and a program, in any language. Mugen runs the
-program; the program reads and changes the board through the `openboard` command, under the same
+program; the program reads and changes the board through the `mugen` command, under the same
 rules and History as everything else.
 
 `samples/connector/inbox/` is a complete one in 60 lines of Python: each line of a text file becomes a
 work item. Try it:
 
 ```bash
-openboard connector add samples/connector/inbox --yes
-openboard connector set inbox file ~/inbox.txt
-openboard connector set inbox project WEB
-openboard connector enable inbox
-openboard connector run inbox
+mugen connector add samples/connector/inbox --yes
+mugen connector set inbox file ~/inbox.txt
+mugen connector set inbox project WEB
+mugen connector enable inbox
+mugen connector run inbox
 ```
 
 `samples/connector/s3/` is a bigger one: it syncs boards between devices through any
@@ -72,7 +72,7 @@ inbox/
 
 ### Modes
 
-- `schedule`: every `every`, while the app is open (or `openboard connector serve` runs). A
+- `schedule`: every `every`, while the app is open (or `mugen connector serve` runs). A
   duration runs at once the first time, then that long after each run started. A cron line runs at
   its times: five fields, minute (0-59), hour (0-23), day (1-31), month (1-12 or `jan`-`dec`), and
   weekday (0-7, Sunday is 0 and 7, or `sun`-`sat`), each `*`, a number, a range `a-b`, a step `*/n`
@@ -88,7 +88,7 @@ One run of a connector at a time.
 
 ### Permissions
 
-People see these before adding a connector, and the `openboard` command refuses anything else
+People see these before adding a connector, and the `mugen` command refuses anything else
 while it runs.
 
 | Permission | Allows |
@@ -102,7 +102,7 @@ while it runs.
 | `network` | nothing; shown so people know it goes online |
 
 A connector may always use `connector-state` for its own id, and `changes --connector` with its own
-id. It may never run `mcp`, `connector …`, or `repository`. Each call in an `openboard batch` is
+id. It may never run `mcp`, `connector …`, or `repository`. Each call in an `mugen batch` is
 checked the same way.
 
 Permissions keep a connector to what it said it does. They are not a sandbox: the program runs as
@@ -147,7 +147,7 @@ removed anyway and the error is shown.
 
 Environment:
 
-- `OPENBOARD`: the `openboard` command to call. Use this path, not one on `PATH`.
+- `OPENBOARD`: the `mugen` command to call. Use this path, not one on `PATH`.
 - `OPENBOARD_STORE`: the store it runs on (the command already uses it).
 - `OPENBOARD_CONNECTOR` and `OPENBOARD_ACTOR`: its id. Its edits show in History under it.
 
@@ -176,37 +176,37 @@ Stdout lines that are JSON objects:
   that field.
 - `{"question": {"title": "…", "message": "…", "choices": [{"action": "send", "label": "Send",
   "destructive": true}]}}`: asks the person to choose. The app shows it over the window (with
-  Decide Later) and on its row; `openboard connector run` prints it. Each choice is one of its
+  Decide Later) and on its row; `mugen connector run` prints it. Each choice is one of its
   actions (1 to 3), run when it's picked (`--action send` on the command line); `destructive` shows
   it in red. It stays until a later run or action ends without asking.
 
-Every other line, and all of stderr, goes to its log (`openboard connector log ID`), kept to about
+Every other line, and all of stderr, goes to its log (`mugen connector log ID`), kept to about
 256 KB. Exit code 0 is success. Anything else, or an `error` line, marks it as needing attention.
 
 ## Reading and changing the board
 
-Everything goes through `$OPENBOARD`: the commands in `openboard help`. A few are for connectors:
+Everything goes through `$OPENBOARD`: the commands in `mugen help`. A few are for connectors:
 
-- `openboard discard-changes --after SEQ`: takes back this device's own changes after `SEQ` that
+- `mugen discard-changes --after SEQ`: takes back this device's own changes after `SEQ` that
   were never sent, as if they hadn't been made: fields get their old values, new items go, and what
   they deleted is built again from the feed. Each stays in History as `discarded`. Refused once
   another device's changes came in after them. S3 Sync uses it when someone picks Discard.
-- `openboard batch`: many calls in one transaction, as JSON lines on stdin
+- `mugen batch`: many calls in one transaction, as JSON lines on stdin
   (`{"tool": "create_task", "args": {"project": "WEB", "title": "…"}}`); `"$1.id"` is call 1's
   answer's id. The first failure saves nothing.
-- `openboard changes --connector ID`: every change since its saved place, leaving out its own.
-  Save the place with `openboard connector-state ID --position SEQ` (in the same batch as the
+- `mugen changes --connector ID`: every change since its saved place, leaving out its own.
+  Save the place with `mugen connector-state ID --position SEQ` (in the same batch as the
   writes it led to, so they land together).
-- `openboard connector-state ID --set KEY=VALUE`: small JSON values it keeps on this computer.
-- `openboard connect WEB-12 ID "owner/repo#24" --url …`: ties an item to an outside one;
+- `mugen connector-state ID --set KEY=VALUE`: small JSON values it keeps on this computer.
+- `mugen connect WEB-12 ID "owner/repo#24" --url …`: ties an item to an outside one;
   `connections --connector ID --outside-id …` finds it again; `connect-state` keeps what both
   sides last agreed on, to tell which side changed.
 
 ## Adding and updating
 
 ```bash
-openboard connector add FOLDER          # shows what it asks for
-openboard connector add FOLDER --yes    # copies it into the connectors folder
+mugen connector add FOLDER          # shows what it asks for
+mugen connector add FOLDER --yes    # copies it into the connectors folder
 ```
 
 Connectors live beside the store: `~/Library/Application Support/Mugen/Connectors/` on a Mac,
@@ -215,10 +215,10 @@ a folder whose id is already there updates it: settings and secrets stay, and ne
 asked for. On a Mac the quarantine flag is cleared after you confirm; sign and notarize what you
 ship. Links inside the folder, and a program outside it, are refused.
 
-`openboard connector serve` runs connectors by their mode on a computer without the app; only one
+`mugen connector serve` runs connectors by their mode on a computer without the app; only one
 of the two runs them at a time.
 
-`openboard connector reset ID --yes` (Reset… in Settings) puts a connector back as just added:
+`mugen connector reset ID --yes` (Reset… in Settings) puts a connector back as just added:
 its settings, secrets, schedule, last run, and `connector-state` go, and it's off.
-`openboard connector remove ID --yes` deletes it and all of that. Both run `remove` first when the
+`mugen connector remove ID --yes` deletes it and all of that. Both run `remove` first when the
 manifest asks for it.

@@ -64,7 +64,7 @@ Start the title with the part of Mugen it changes, then a colon:
 | `Mac:`     | the macOS app in `mac/`                                             |
 | `Windows:` | the Windows app in `windows/`                                       |
 | `Linux:`   | the Linux app in `linux/`                                           |
-| `Agents:`  | the `openboard` command and MCP server, and `AGENTS.md`             |
+| `Agents:`  | the `mugen` command and MCP server, and `AGENTS.md`             |
 | `Site:`    | the website in `site/`                                              |
 | `Docs:`    | the README, this guide, and other documentation                     |
 | `Build:`   | `build.sh`, the scripts in `mac/tools/`, CI workflows, and packaging |
@@ -96,5 +96,19 @@ Anyone can open a pull request from a fork; you don't need to be invited. Nobody
   the maintainer has to start them for you.
 - The maintainer approved it. New commits after that need a new approval.
 - Every review conversation is resolved.
+
+## Versions and releases
+
+Mugen uses [semantic versioning](https://semver.org). Releases are automatic: every Monday, if an app
+changed, the next version is tagged, built for all three systems, and published once every build
+passes. The maintainer can also start one from Actions › Next release.
+
+The labels on the merged pull requests choose the number, and the maintainer sets them:
+
+| Label | Raises | Example |
+|---|---|---|
+| `breaking` | the first number (the second before 1.0.0) | 1.2.3 → 2.0.0 |
+| `enhancement` | the second | 0.3.1 → 0.4.0 |
+| `bug`, or none | the third | 0.3.1 → 0.3.2 |
 
 By contributing you agree that your work is released under the [MIT license](LICENSE).
