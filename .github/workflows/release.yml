@@ -176,8 +176,9 @@ jobs:
         shell: pwsh
         run: gh release upload "$env:GITHUB_REF_NAME" artifacts/*.zip --clobber
 
+  # After every platform is attached: the page links to all three.
   site:
-    needs: dmg
+    needs: [dmg, linux, windows]
     uses: ./.github/workflows/pages.yml
     permissions:
       contents: read
