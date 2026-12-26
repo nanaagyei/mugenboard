@@ -33,7 +33,7 @@ Recording:
 ### Scope
 - [ ] It does one thing: one fix, one feature, or one refactor.
 - [ ] It changes one platform (Mac, Windows, or Linux). A core change may include the app changes it needs.
-- [ ] It branches from `main`, is up to date with it, and isn't stacked on another open pull request.
+- [ ] It branches from `dev`, is up to date with it, and isn't stacked on another open pull request.
 - [ ] No unrelated formatting, renames, or moved files.
 
 ### Checks
@@ -45,7 +45,7 @@ Recording:
 ### If it applies
 <!-- Tick what applies, and delete the lines that don't. -->
 - [ ] Rules or data change: done in the Rust core, with a test.
-- [ ] New stored field: a migration appended to `MIGRATIONS` in `core/src/db.rs`.
+- [ ] New stored field: a migration appended to `FORK_MIGRATIONS` in `core/src/db.rs`.
 - [ ] New action: a menu item and a keyboard shortcut (`AppCommands.swift` on Mac, `Commands.cs` on Windows).
 - [ ] UI change: looked at it in light and dark (`mac/tools/snap.sh` on Mac).
 - [ ] `openboard` command or MCP tools changed: the guide part of `AGENTS.md` is updated.

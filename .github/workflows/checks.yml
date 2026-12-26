@@ -1,0 +1,47 @@
+# One check for the branch rules to require. The builds run only when their own files change, and a
+# required check that never starts would block a pull request for good, so this waits for the builds
+# that did start and passes when none of them failed. After re-running a failed build, re-run this too.
+name: Checks
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  actions: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  all-checks:
+    name: All checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Wait for this commit's builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # The newest run of each other workflow on this commit: name, status, conclusion.
+          runs() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" --jq "
+              [.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .name != \"$GITHUB_WORKFLOW\")]
+              | group_by(.workflow_id) | map(max_by(.run_number)) | .[]
+              | [.name, .status, (.conclusion // \"-\")] | @tsv"
+          }
+          sleep 45 # GitHub starts the builds together with this one; give them all time to appear
+          while true; do
+            if ! found=$(runs); then echo "GitHub didn't answer; trying again"; sleep 30; continue; fi
+            if ! awk -F'\t' 'NF && $2 != "completed" { waiting = 1 } END { exit !waiting }' <<< "$found"; then break; fi
+            sleep 30
+          done
+          if [[ -z "$found" ]]; then echo "No builds to wait for: nothing they cover changed."; exit 0; fi
+          echo "$found"
+          if awk -F'\t' '$3 != "success" && $3 != "skipped" && $3 != "neutral" { bad = 1 } END { exit !bad }' <<< "$found"; then
+            echo "::error::A build didn't pass. Fix it, or re-run it and then this check."
+            exit 1
+          fi

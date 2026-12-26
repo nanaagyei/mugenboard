@@ -23,7 +23,7 @@ taking, so two people don't build the same thing.
 
 1. Follow the build steps for [macOS](README.md#macos), [Windows](README.md#windows), or [Linux](README.md#linux).
 2. Rules and data changes go in the Rust core (`core/`), each with a test: `cd core && cargo test`.
-3. A new stored field needs a migration appended to `MIGRATIONS` in `core/src/db.rs`, so existing
+3. A new stored field needs a migration appended to `FORK_MIGRATIONS` in `core/src/db.rs`, so existing
    data keeps loading.
 4. Check UI changes in light and dark mode. On macOS, run `mac/tools/snap.sh` and look at the light and dark screenshots in
    `/tmp/Mugen-shots/`.
@@ -48,8 +48,9 @@ can read in one sitting.
   along the way, open a separate pull request (or an issue) for it.
 - Keep it to one platform where you can. A change to the core and the apps that use it may go
   together, but a Mac fix and a Windows fix are two pull requests.
-- Branch from `main`, not from another unmerged branch. Don't stack pull requests on top of each
-  other: if one depends on another, wait until the first is merged, then rebase on `main`.
+- Branch from `dev` and open the pull request against `dev`. `main` only follows OpenBoard, the project
+  Mugen started from. Don't branch from another unmerged branch, and don't stack pull requests on top of each
+  other: if one depends on another, wait until the first is merged, then rebase on `dev`.
 - Don't mix in unrelated formatting, renames, or moved files; they hide the real change.
 - Write a sentence or two on what changed and why.
 
@@ -84,6 +85,16 @@ to look at will wait until they have one.
 - `cargo test` passes and `mac/build.sh` builds without warnings (and, for the Windows or Linux
   app, its own tests and build pass).
 - If you added or finished a feature in one of the apps, its row in `FEATURE_PARITY.md` says so.
-- The branch is up to date with `main`.
+- The branch is up to date with `dev`.
+
+### What happens next
+
+Anyone can open a pull request from a fork; you don't need to be invited. Nobody pushes to `dev` or
+`main` directly. A pull request is merged when:
+
+- **All checks** passes. It waits for the builds your change starts. The first time you contribute,
+  the maintainer has to start them for you.
+- The maintainer approved it. New commits after that need a new approval.
+- Every review conversation is resolved.
 
 By contributing you agree that your work is released under the [MIT license](LICENSE).
