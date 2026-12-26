@@ -222,6 +222,7 @@ changes keep merging: don't rename them, and give new text people read the name 
 
 - Command Line Tools only, no Xcode. Rust via Homebrew `rustup` (keg-only: `/opt/homebrew/opt/rustup/bin`; `mac/build.sh` adds it to PATH).
 - Use `@ViewState`, not `@State`: the `@State` macro needs Xcode's SwiftUIMacros plugin. See `ViewState.swift`.
+  For the same reason write an `EnvironmentKey` out instead of `@Entry`. CI has Xcode, so it doesn't catch either.
 - Run cargo from inside `core/` so `core/.cargo/config.toml` (macOS 15 deployment target) and `core/uniffi.toml` apply.
 - Minimum macOS 15: keep `mac/Package.swift`, `mac/Info.plist.in`, and `core/.cargo/config.toml` in sync.
 
