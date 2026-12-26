@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mugen · A project manager for Mac, Windows, and Linux</title>
   <meta name="description" content="A free, open-source project manager for Mac, Windows, and Linux. Every project gets a board in its own colors, on your own computer, with no account.">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light">
   <link rel="icon" type="image/png" href="shared/icons/mugen-dark.png">
   <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
@@ -35,7 +35,7 @@
   </svg>
 
 
-  <section class="dark hero" id="top">
+  <section class="tint hero" id="top">
     <header class="nav">
       <a class="brand" href="#top"><span class="logo"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/><rect class="logo-card" x="69" y="65" width="26" height="26" rx="8"/></svg></span>Mugen</a>
       <nav aria-label="Sections"><a href="#features">Features</a><a href="#agents">Agents</a><a href="#next">Coming next</a><a href="#yours">Your data</a><a href="#faq">Questions</a></nav>
@@ -127,7 +127,7 @@
         <p>Press <kbd>⌘K</kbd> to search every project, along with the app's own commands and settings.</p></div>
         <div class="clip"><video data-clip="command" data-clip-label="Searching every project with Command K"></video></div>
       </article>
-      <article class="panel wide flip dark">
+      <article class="panel wide flip tint">
         <div><h2>Every change, written down.</h2>
         <p>Open an item beside the board to edit it and write notes in Markdown. Its History lists each change, and you can set an old value back.</p></div>
         <div class="clip"><video data-clip="history" data-clip-label="Raising a priority, then reading the History tab"></video></div>
@@ -182,7 +182,7 @@ Claimed it. Starting now.</pre>
           <p>Invite people to one project and work on it together. Everything else stays on your computer.</p>
         </article>
         <article class="wide">
-          <div class="scene dark s-widget" aria-hidden="true">
+          <div class="scene tint s-widget" aria-hidden="true">
             <div class="widget"><b>Today</b><span><i></i>Renew the water permit</span><span><i></i>Send the spring newsletter</span><span><i></i>Plan the open day</span></div>
             <div class="widget small"><b>1</b><span>agent at work</span></div>
           </div>
@@ -220,7 +220,7 @@ Claimed it. Starting now.</pre>
     </section>
 
     <section class="dev" id="build">
-      <div class="dark dev-in">
+      <div class="tint dev-in">
         <div>
           <h2>Take it apart. Make it yours.</h2>
           <p>A Rust core holds the storage and the rules. Each app on top uses its system's own controls: SwiftUI on Mac, WinUI 3 on Windows, GTK 4 on Linux. You can build the Mac app without Xcode.</p>
@@ -244,7 +244,7 @@ cd mugenboard
     </section>
   </main>
 
-  <section class="dark get" id="download">
+  <section class="tint get" id="download">
     <div class="get-head">
       <div>
         <h2>Give your projects <em>some color.</em></h2>
