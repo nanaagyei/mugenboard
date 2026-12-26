@@ -252,7 +252,7 @@ pub(crate) fn read_and_validate_bundle(source: &Path) -> Result<PreparedBundle, 
     }
     let json = fs::read_to_string(&data_path)?;
     let file: ExportFile = serde_json::from_str(&json)
-        .map_err(|error| CoreError::import(format!("This is not an OpenBoard export file ({error}).")))?;
+        .map_err(|error| CoreError::import(format!("This is not a Mugen export file ({error}).")))?;
     validate(&file)?;
     let task_ids = file.tasks.iter().map(|t| t.id.clone()).collect();
     Ok(PreparedBundle { json, attachments: file.attachments, task_ids })
@@ -375,7 +375,7 @@ fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), Cor
 
 pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) -> Result<ImportSummary, CoreError> {
     let file: ExportFile = serde_json::from_str(json)
-        .map_err(|error| CoreError::import(format!("This is not an OpenBoard export file ({error}).")))?;
+        .map_err(|error| CoreError::import(format!("This is not a Mugen export file ({error}).")))?;
     validate(&file)?;
 
     let transaction = db::write(connection)?;
@@ -627,7 +627,7 @@ fn validate(file: &ExportFile) -> Result<(), CoreError> {
     }
     if file.version > VERSION {
         return Err(CoreError::import(format!(
-            "This file was exported by a newer OpenBoard (format version {}).",
+            "This file was exported by a newer Mugen (format version {}).",
             file.version
         )));
     }
@@ -1063,7 +1063,7 @@ mod tests {
         fs::write(&file_a, b"%PDF-bundle-a").unwrap();
         fs::write(&file_b, b"bundle-b-text").unwrap();
 
-        let source = ProjectStore::open(root.join("src/OpenBoard.sqlite").to_string_lossy().into_owned()).unwrap();
+        let source = ProjectStore::open(root.join("src/Mugen.sqlite").to_string_lossy().into_owned()).unwrap();
         let p1 = source.create_project("Alpha".into()).unwrap();
         let p2 = source.create_project("Beta".into()).unwrap();
         let t1 = source.create_task(lane(&source, &p1.id, TaskStatus::Todo).id, "T1".into(), false).unwrap();
@@ -1104,7 +1104,7 @@ mod tests {
         ));
 
         // Replace import copies files into target/attachments and reports missing honestly.
-        let target = ProjectStore::open(root.join("dst/OpenBoard.sqlite").to_string_lossy().into_owned()).unwrap();
+        let target = ProjectStore::open(root.join("dst/Mugen.sqlite").to_string_lossy().into_owned()).unwrap();
         let imported = target.import_bundle(full_bundle.to_string_lossy().into_owned(), ImportMode::Replace).unwrap();
         assert_eq!(imported, BundleSummary { projects: 2, tasks: 2, attachments_copied: 2, attachments_missing: 1 });
         assert_eq!(fs::read(target.attachment_path(a1.id.clone()).unwrap()).unwrap(), b"%PDF-bundle-a");
@@ -1166,8 +1166,7 @@ mod tests {
             std::os::unix::fs::symlink(full_bundle.join("attachments"), bad_att_dir.join("attachments")).unwrap();
             assert!(target.import_bundle(bad_att_dir.to_string_lossy().into_owned(), ImportMode::Merge).is_err());
 
-            let rollback_dst =
-                ProjectStore::open(root.join("rb/OpenBoard.sqlite").to_string_lossy().into_owned()).unwrap();
+            let rollback_dst = ProjectStore::open(root.join("rb/Mugen.sqlite").to_string_lossy().into_owned()).unwrap();
             let bad_file = root.join("bad-file");
             fs::create_dir_all(bad_file.join("attachments")).unwrap();
             fs::copy(full_bundle.join("data.json"), bad_file.join("data.json")).unwrap();
@@ -1195,7 +1194,7 @@ mod tests {
         let text = |path: &Path| path.to_string_lossy().into_owned();
         let photo = root.join("photo.png");
         fs::write(&photo, b"pixels").unwrap();
-        let store = ProjectStore::open(text(&root.join("mac/OpenBoard.sqlite"))).unwrap();
+        let store = ProjectStore::open(text(&root.join("mac/Mugen.sqlite"))).unwrap();
         let project = store.create_project("Alpha".into()).unwrap();
         let todo = lane(&store, &project.id, TaskStatus::Todo).id;
         let task = store.create_task(todo.clone(), "Keep".into(), false).unwrap();
@@ -1210,7 +1209,7 @@ mod tests {
         assert_eq!(store.back_up_attachments(false).unwrap(), counts(0, 0));
         assert!(!backups.exists());
         fs::create_dir_all(&backups).unwrap();
-        let backup = backups.join("OpenBoard 2026-01-01.json");
+        let backup = backups.join("Mugen 2026-01-01.json");
         fs::write(&backup, store.export_json().unwrap()).unwrap();
         assert_eq!(store.back_up_attachments(true).unwrap(), counts(2, 0));
         assert_eq!(store.back_up_attachments(true).unwrap(), counts(0, 0));
@@ -1225,7 +1224,7 @@ mod tests {
         store.import_json(fs::read_to_string(&backup).unwrap(), ImportMode::Merge).unwrap();
         assert_eq!(store.restore_attachments(text(&backup)).unwrap(), counts(1, 0));
         assert_eq!(fs::read(store.attachment_path(lost.id.clone()).unwrap()).unwrap(), b"pixels");
-        let other = ProjectStore::open(text(&root.join("other/OpenBoard.sqlite"))).unwrap();
+        let other = ProjectStore::open(text(&root.join("other/Mugen.sqlite"))).unwrap();
         other.import_json(fs::read_to_string(&backup).unwrap(), ImportMode::Replace).unwrap();
         assert_eq!(other.restore_attachments(text(&root.join("elsewhere.json"))).unwrap(), counts(0, 2));
         assert_eq!(other.restore_attachments(text(&backup)).unwrap(), counts(2, 0));
@@ -1233,7 +1232,7 @@ mod tests {
         // A copy goes with the last backup that lists it, unless a backup can't be read.
         store.delete_task(lost.task_id).unwrap();
         fs::write(&backup, store.export_json().unwrap()).unwrap();
-        let broken = backups.join("OpenBoard 2026-01-02.json");
+        let broken = backups.join("Mugen 2026-01-02.json");
         fs::write(&broken, "{").unwrap();
         store.back_up_attachments(true).unwrap();
         assert!(copy(&lost.storage_key).is_file());

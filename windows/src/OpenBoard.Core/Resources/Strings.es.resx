@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Common_AppName" xml:space="preserve">
-    <value>OpenBoard</value>
+    <value>Mugen</value>
   </data>
   <data name="Common_Add" xml:space="preserve">
     <value>Añadir</value>
@@ -599,7 +599,7 @@
     <value>Agentes y el comando openboard…</value>
   </data>
   <data name="Cmd_About" xml:space="preserve">
-    <value>Acerca de OpenBoard</value>
+    <value>Acerca de Mugen</value>
   </data>
   <data name="Palette_EditThemeOf" xml:space="preserve">
     <value>Editar tema de {0}…</value>
@@ -1229,7 +1229,7 @@
     <value>Se importaron {0} y {1}.</value>
   </data>
   <data name="Help_AboutTitle" xml:space="preserve">
-    <value>Acerca de OpenBoard</value>
+    <value>Acerca de Mugen</value>
   </data>
   <data name="Help_AboutBody" xml:space="preserve">
     <value>Versión {0}
@@ -1241,7 +1241,7 @@ Un gestor de proyectos local. Tus datos permanecen en
     <value>Agentes y el comando openboard</value>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>OpenBoard incluye el comando openboard junto a la aplicación. Los agentes pueden leer y editar elementos mediante el comando o su servidor MCP:
+    <value>Mugen incluye el comando openboard junto a la aplicación. Los agentes pueden leer y editar elementos mediante el comando o su servidor MCP:
 
 {0}
 
@@ -1341,7 +1341,7 @@ Activa Configuración › General › «Añadir openboard a PATH» para usarlo d
     <value>Grano · {0}%</value>
   </data>
   <data name="Settings_WindowTitle" xml:space="preserve">
-    <value>Configuración de OpenBoard</value>
+    <value>Configuración de Mugen</value>
   </data>
   <data name="Settings_Caption" xml:space="preserve">
     <value>Configuración</value>
@@ -1428,7 +1428,7 @@ Activa Configuración › General › «Añadir openboard a PATH» para usarlo d
     <value>Copiar comando MCP</value>
   </data>
   <data name="Setting_CopyMcpCommand_Desc" xml:space="preserve">
-    <value>Copia el comando para conectar Claude Code al servidor MCP de OpenBoard en Windows o desde WSL.</value>
+    <value>Copia el comando para conectar Claude Code al servidor MCP de Mugen en Windows o desde WSL.</value>
   </data>
   <data name="Setting_Appearance" xml:space="preserve">
     <value>Tema de la aplicación</value>
@@ -2006,7 +2006,7 @@ Activa Configuración › General › «Añadir openboard a PATH» para usarlo d
     <comment>Button.</comment>
   </data>
   <data name="Recovery_HintNotDatabase" xml:space="preserve">
-    <value>OpenBoard no puede leer este archivo como base de datos. Comprueba que sea el correcto o busca una copia reciente.</value>
+    <value>Mugen no puede leer este archivo como base de datos. Comprueba que sea el correcto o busca una copia reciente.</value>
     <comment>What to do about a damaged file.</comment>
   </data>
   <data name="Recovery_HintLocked" xml:space="preserve">

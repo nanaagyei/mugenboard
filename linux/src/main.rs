@@ -1,4 +1,4 @@
-//! OpenBoard for Linux: a GTK 4 window over the same Rust core as the Mac app.
+//! Mugen for Linux: a GTK 4 window over the same Rust core as the Mac app.
 //!
 //! The window is rebuilt from the store after each change (`App::refresh`): the store is the only
 //! state that matters, and a board is a few hundred widgets. Started with arguments, the same
@@ -157,7 +157,7 @@ pub struct App {
 pub type A = Rc<App>;
 
 fn settings_path() -> PathBuf {
-    glib::user_config_dir().join("OpenBoard/settings")
+    glib::user_config_dir().join("Mugen/settings")
 }
 
 /// Applies `state`'s active module and label filters to `current` when it belongs to `state.pid`.
@@ -470,11 +470,11 @@ impl App {
         self.data_folder().join("Backups")
     }
 
-    /// Writes a JSON export to `Backups/OpenBoard <today> <tag>.json`; false when it couldn't. The
+    /// Writes a JSON export to `Backups/Mugen <today> <tag>.json`; false when it couldn't. The
     /// attached files follow on a thread of their own: the first time there may be gigabytes to copy.
     pub fn write_backup(&self, tag: &str) -> bool {
         let folder = self.backups();
-        let name = format!("OpenBoard {} {tag}", ui::today());
+        let name = format!("Mugen {} {tag}", ui::today());
         let Ok(json) = self.store.export_json() else { return false };
         let written = std::fs::create_dir_all(&folder).is_ok()
             && std::fs::write(folder.join(format!("{}.json", name.trim_end())), json).is_ok();
@@ -498,7 +498,7 @@ impl App {
             .map(|entries| entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect())
             .unwrap_or_default();
         names.retain(|name| name.ends_with(".json"));
-        if names.iter().any(|name| name.starts_with(&format!("OpenBoard {}", ui::today()))) || !self.write_backup("") {
+        if names.iter().any(|name| name.starts_with(&format!("Mugen {}", ui::today()))) || !self.write_backup("") {
             return;
         }
         names.sort();
@@ -559,8 +559,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
 
 /// A desktop launch usually has no visible stderr. Keep the original store selected.
 fn startup_error(application: &gtk::Application, path: &str, error: &str) {
-    let window =
-        gtk::ApplicationWindow::builder().application(application).title("OpenBoard").default_width(480).build();
+    let window = gtk::ApplicationWindow::builder().application(application).title("Mugen").default_width(480).build();
     let body = ui::vbox(14);
     body.set_margin_top(24);
     body.set_margin_bottom(24);
@@ -628,7 +627,7 @@ fn build(application: &gtk::Application) {
 
     let win = gtk::ApplicationWindow::builder()
         .application(application)
-        .title("OpenBoard")
+        .title("Mugen")
         .default_width(1280)
         .default_height(800)
         .build();
@@ -806,8 +805,8 @@ fn main() -> glib::ExitCode {
     }
     assets::load_font();
     // Every window, dialogs too, carries the app id, so the desktop file and window rules match.
-    glib::set_prgname(Some("io.github.igorsyrbu.OpenBoard"));
-    let application = gtk::Application::builder().application_id("io.github.igorsyrbu.OpenBoard").build();
+    glib::set_prgname(Some("io.github.nanaagyei.Mugen"));
+    let application = gtk::Application::builder().application_id("io.github.nanaagyei.Mugen").build();
     application.connect_activate(|application| match application.active_window() {
         Some(window) => window.present(),
         None => build(application),

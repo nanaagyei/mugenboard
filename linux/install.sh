@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs OpenBoard for this user: the `openboard` executable (the app, and the agent command when
+# Installs Mugen for this user: the `openboard` executable (the app, and the agent command when
 # given arguments), a desktop entry, and the icon. Nothing needs root.
 #
 # From a release download: run ./install.sh in the unpacked folder; it installs the binary beside it.
@@ -13,11 +13,11 @@ if [ -x ./openboard ] && [ -f ./openboard.png ]; then
   binary=./openboard icon=./openboard.png
 else
   if ! command -v cargo >/dev/null 2>&1; then
-    echo "Rust's cargo is required to build OpenBoard. Install the stable toolchain from https://rustup.rs and try again." >&2
+    echo "Rust's cargo is required to build Mugen. Install the stable toolchain from https://rustup.rs and try again." >&2
     exit 1
   fi
   if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --atleast-version=4.12 gtk4; then
-    echo "GTK 4.12 development files are required to build OpenBoard." >&2
+    echo "GTK 4.12 development files are required to build Mugen." >&2
     echo "Install libgtk-4-dev (Ubuntu/Debian), gtk4 (Arch), or gtk4-devel (Fedora)." >&2
     exit 1
   fi
@@ -27,7 +27,7 @@ fi
 
 bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-id=io.github.igorsyrbu.OpenBoard
+id=io.github.nanaagyei.Mugen
 
 install -Dm755 "$binary" "$bin/openboard"
 # An icon already chosen in Settings stays.
@@ -37,7 +37,7 @@ mkdir -p "$data/applications"
 cat > "$data/applications/$id.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=OpenBoard
+Name=Mugen
 Comment=Plan. Organize. Execute.
 Exec=$bin/openboard
 Icon=$id

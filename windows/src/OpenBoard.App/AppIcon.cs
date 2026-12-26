@@ -28,7 +28,7 @@ public static partial class AppIcon
     public static string IconFile(AppSettings settings)
     {
         var (style, look) = Choice(settings);
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenBoard", "Icons");
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mugen", "Icons");
         return AppIconArt.EnsureIconFile(folder, style, look);
     }
 

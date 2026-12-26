@@ -181,7 +181,7 @@ mod tests {
         let src = root.join("Q4-Invoice.PDF");
         std::fs::write(&src, b"%PDF-1.4").unwrap();
 
-        let store = ProjectStore::open(root.join("OpenBoard.sqlite").to_string_lossy().into_owned()).unwrap();
+        let store = ProjectStore::open(root.join("Mugen.sqlite").to_string_lossy().into_owned()).unwrap();
         let project = store.create_project("Finance".into()).unwrap();
         let todo = store
             .lanes(project.id.clone())

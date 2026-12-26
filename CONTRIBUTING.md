@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. OpenBoard is kept small on purpose: one person's projects, on their own computer, with
+Thanks for helping. Mugen is kept small on purpose: one person's projects, on their own computer, with
 no accounts or servers. Changes that keep it lean are the easiest to take.
 
 ## Finding something to work on
@@ -26,13 +26,13 @@ taking, so two people don't build the same thing.
 3. A new stored field needs a migration appended to `MIGRATIONS` in `core/src/db.rs`, so existing
    data keeps loading.
 4. Check UI changes in light and dark mode. On macOS, run `mac/tools/snap.sh` and look at the light and dark screenshots in
-   `/tmp/OpenBoard-shots/`.
+   `/tmp/Mugen-shots/`.
 5. Every new action gets a menu item and a keyboard shortcut (on macOS, see `mac/Sources/OpenBoard/AppCommands.swift`).
 
 The native apps live in `mac/Sources/OpenBoard/` (SwiftUI), `windows/src/OpenBoard.App/` (WinUI 3),
 and `linux/src/` (GTK 4). They share the Rust core in `core/`.
 
-The second half of `AGENTS.md` (Working on OpenBoard's code) is the map of the code and its rules;
+The second half of `AGENTS.md` (Working on Mugen's code) is the map of the code and its rules;
 it's written for AI agents, and it's just as useful for people.
 
 Tests and snapshots use a store in `/tmp`; they never touch your real data.
@@ -55,7 +55,7 @@ can read in one sitting.
 
 ### Title prefix
 
-Start the title with the part of OpenBoard it changes, then a colon:
+Start the title with the part of Mugen it changes, then a colon:
 
 | Prefix     | For                                                                 |
 |------------|---------------------------------------------------------------------|

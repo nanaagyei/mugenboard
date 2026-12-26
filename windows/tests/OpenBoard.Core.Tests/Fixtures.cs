@@ -5,7 +5,7 @@ namespace OpenBoard.Core.Tests;
 public sealed class TempStore : IDisposable
 {
     public string Folder { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "openboard-tests-" + Guid.NewGuid().ToString("N"));
-    public string Path => System.IO.Path.Combine(Folder, "OpenBoard.sqlite");
+    public string Path => System.IO.Path.Combine(Folder, "Mugen.sqlite");
     public ProjectStore Store { get; }
 
     public TempStore(bool seeded = false)

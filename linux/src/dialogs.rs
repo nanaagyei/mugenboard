@@ -590,7 +590,7 @@ fn connectors(app: &A, parent: &gtk::Window) {
                 run.connect_clicked(move |button| {
                     status.set_visible(true);
                     let Ok(exe) = std::env::current_exe() else {
-                        status.set_text("Cannot locate OpenBoard.");
+                        status.set_text("Cannot locate Mugen.");
                         return;
                     };
                     // Use the same CLI and store as the desktop app, without starting a scheduler.
@@ -777,7 +777,7 @@ pub fn settings(app: &A) {
 }
 
 pub fn export(app: &A, project: Option<Project>) {
-    let name = project.as_ref().map(|p| format!("OpenBoard {}.json", p.key)).unwrap_or("OpenBoard.json".into());
+    let name = project.as_ref().map(|p| format!("Mugen {}.json", p.key)).unwrap_or("Mugen.json".into());
     let dialog = gtk::FileDialog::builder().title("Export").initial_name(name).build();
     let a = app.clone();
     dialog.save(Some(&app.win), gio::Cancellable::NONE, move |file| {

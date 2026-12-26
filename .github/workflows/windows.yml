@@ -64,7 +64,7 @@ jobs:
           $exe = Resolve-Path core/target/release/openboard.exe
           $guide = & $exe help 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { Write-Host $guide; exit 1 }
-          if ($guide -notmatch 'Working with OpenBoard tasks') { Write-Host $guide; exit 1 }
+          if ($guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
           $store = Join-Path $env:TEMP 'smoke.sqlite'
           $answer = & $exe --store $store projects 2>&1 | Out-String
           Write-Host "Expected refusal for a missing store: $answer"
@@ -86,7 +86,7 @@ jobs:
           $root = (Resolve-Path ..).Path
           dotnet publish src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 `
             -p:Version=${{ steps.version.outputs.value }} `
-            -p:CoreLibraryDir="$root/core/target/release/" -o "$root/dist/OpenBoard-windows-x64"
+            -p:CoreLibraryDir="$root/core/target/release/" -o "$root/dist/Mugen-windows-x64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publish the app (ARM64)
         working-directory: windows
@@ -95,21 +95,21 @@ jobs:
           $root = (Resolve-Path ..).Path
           dotnet publish src/OpenBoard.App -c Release -r win-arm64 -p:Platform=ARM64 `
             -p:Version=${{ steps.version.outputs.value }} `
-            -p:CoreLibraryDir="$root/core/target/aarch64-pc-windows-msvc/release/" -o "$root/dist/OpenBoard-windows-arm64"
+            -p:CoreLibraryDir="$root/core/target/aarch64-pc-windows-msvc/release/" -o "$root/dist/Mugen-windows-arm64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Check the published files
         shell: pwsh
         run: |
           foreach ($arch in 'x64', 'arm64') {
-            foreach ($file in 'OpenBoard.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
-              $path = "dist/OpenBoard-windows-$arch/$file"
+            foreach ($file in 'Mugen.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
+              $path = "dist/Mugen-windows-$arch/$file"
               if (-not (Test-Path $path)) { Write-Host "missing $path"; exit 1 }
             }
-            $size = (Get-ChildItem -Recurse "dist/OpenBoard-windows-$arch" | Measure-Object Length -Sum).Sum / 1MB
+            $size = (Get-ChildItem -Recurse "dist/Mugen-windows-$arch" | Measure-Object Length -Sum).Sum / 1MB
             Write-Host ("{0}: {1:N1} MB" -f $arch, $size)
           }
-          $guide = & dist/OpenBoard-windows-x64/bin/openboard.exe help 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with OpenBoard tasks') { Write-Host $guide; exit 1 }
+          $guide = & dist/Mugen-windows-x64/bin/openboard.exe help 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
 
       - uses: actions/setup-node@v7
         with:
@@ -122,7 +122,7 @@ jobs:
         shell: pwsh
         run: |
           $winapp = "$env:RUNNER_TEMP/openboard-winapp/node_modules/@microsoft/winappcli/bin/win-x64/winapp.exe"
-          ./windows/tests/ui/run.ps1 -App "$PWD/dist/OpenBoard-windows-x64" -Out "$PWD/artifacts/screenshots" -WinApp $winapp
+          ./windows/tests/ui/run.ps1 -App "$PWD/dist/Mugen-windows-x64" -Out "$PWD/artifacts/screenshots" -WinApp $winapp
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v7
@@ -135,13 +135,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Compress-Archive -Path dist/OpenBoard-windows-x64/* -DestinationPath artifacts/OpenBoard-windows-x64.zip
-          Compress-Archive -Path dist/OpenBoard-windows-arm64/* -DestinationPath artifacts/OpenBoard-windows-arm64.zip
+          Compress-Archive -Path dist/Mugen-windows-x64/* -DestinationPath artifacts/Mugen-windows-x64.zip
+          Compress-Archive -Path dist/Mugen-windows-arm64/* -DestinationPath artifacts/Mugen-windows-arm64.zip
       - uses: actions/upload-artifact@v7
         with:
-          name: OpenBoard-windows-x64
-          path: artifacts/OpenBoard-windows-x64.zip
+          name: Mugen-windows-x64
+          path: artifacts/Mugen-windows-x64.zip
       - uses: actions/upload-artifact@v7
         with:
-          name: OpenBoard-windows-arm64
-          path: artifacts/OpenBoard-windows-arm64.zip
+          name: Mugen-windows-arm64
+          path: artifacts/Mugen-windows-arm64.zip

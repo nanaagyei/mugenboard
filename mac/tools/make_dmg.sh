@@ -9,8 +9,8 @@ fi
 here=${0:A:h}
 app=${1:A}
 out_dmg=${2:A}
-volname=${3:-OpenBoard}
-scratch=${4:-"$HOME/Library/Developer/OpenBoard/build"}
+volname=${3:-Mugen}
+scratch=${4:-"$HOME/Library/Developer/Mugen/build"}
 app_name=${app:t}
 
 win_w=640

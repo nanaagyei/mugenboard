@@ -1,6 +1,6 @@
 # Inbox File
 
-A tiny OpenBoard connector, kept as the example for [CONNECTORS.md](../../../CONNECTORS.md). Each
+A tiny Mugen connector, kept as the example for [CONNECTORS.md](../../../CONNECTORS.md). Each
 line you write into a text file becomes a work item.
 
 ## What it does

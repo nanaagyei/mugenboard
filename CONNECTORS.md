@@ -1,7 +1,7 @@
-# Writing an OpenBoard connector
+# Writing a Mugen connector
 
-A connector links OpenBoard to something else: an issue tracker, a calendar, a backup folder, another
-computer. It is a folder with a `connector.json` and a program, in any language. OpenBoard runs the
+A connector links Mugen to something else: an issue tracker, a calendar, a backup folder, another
+computer. It is a folder with a `connector.json` and a program, in any language. Mugen runs the
 program; the program reads and changes the board through the `openboard` command, under the same
 rules and History as everything else.
 
@@ -65,10 +65,10 @@ inbox/
 | `every` | with `schedule` | How often at most: a duration (`30s`, `5m`, `1h`, `1d`; at least `1m`) or a cron line in local time (`0 9 * * 1-5`, `@daily`). People can pick a slower pace or their own cron line, never one that runs more often. |
 | `permissions` | yes | What it may do; below. |
 | `check` | no | `true` if it answers `check` (Validate). |
-| `on_remove` | no | `true` if it answers `remove`, to tidy up outside OpenBoard before it's removed or reset. |
+| `on_remove` | no | `true` if it answers `remove`, to tidy up outside Mugen before it's removed or reset. |
 | `settings`, `project_settings` | no | Fields people fill in; below. |
 | `actions` | no | Buttons: `{"id": "import", "label": "Import File…", "input": "file"}`; `input` is `file`, `folder`, or left out. `"hidden": true` gives it no button: it answers a question (below) or `--action`. |
-| `contract` | yes | `1`. A newer contract than OpenBoard knows is refused. |
+| `contract` | yes | `1`. A newer contract than Mugen knows is refused. |
 
 ### Modes
 
@@ -116,7 +116,7 @@ Each field: `key`, `label`, `type`, and optionally `help`, `link`, `placeholder`
 
 Types: `text`, `secret`, `url`, `number`, `toggle`, `choice`, `list` (lines), `folder`, `file`,
 `duration`, `project`, `lane`, `label`, `module` (names, as the command takes them), `mapping`
-(an object from outside values to OpenBoard ones, like `{"Open": "To Do"}`).
+(an object from outside values to Mugen ones, like `{"Open": "To Do"}`).
 
 - `settings` are the connector's own (a token, a server); `project_settings` are per project (which
   repository). Each project turns a connector on or off. A connector can't be turned on, and
@@ -140,7 +140,7 @@ The program gets one argument:
 | `remove` | before it's removed or reset, with `on_remove` and its required settings | status lines |
 
 `check` and `options` get a minute, `remove` 30 seconds. `remove` is for tidying up outside
-OpenBoard (S3 Sync takes this device out of the bucket's list); if it fails, the connector is
+Mugen (S3 Sync takes this device out of the bucket's list); if it fails, the connector is
 removed anyway and the error is shown.
 
 ### What it gets
@@ -209,8 +209,8 @@ openboard connector add FOLDER          # shows what it asks for
 openboard connector add FOLDER --yes    # copies it into the connectors folder
 ```
 
-Connectors live beside the store: `~/Library/Application Support/OpenBoard/Connectors/` on a Mac,
-`~/.local/share/OpenBoard/connectors/` on Linux, `%APPDATA%\OpenBoard\Connectors\` on Windows. Adding
+Connectors live beside the store: `~/Library/Application Support/Mugen/Connectors/` on a Mac,
+`~/.local/share/Mugen/connectors/` on Linux, `%APPDATA%\Mugen\Connectors\` on Windows. Adding
 a folder whose id is already there updates it: settings and secrets stay, and new permissions are
 asked for. On a Mac the quarantine flag is cleared after you confirm; sign and notarize what you
 ship. Links inside the folder, and a program outside it, are refused.

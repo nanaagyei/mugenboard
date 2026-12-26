@@ -30,7 +30,7 @@ pub fn run(mut args: Vec<String>) -> i32 {
     }
     // The app creates the store; an agent pointed at a missing file is most likely a typo.
     if !std::path::Path::new(&store_path).exists() {
-        return fail(&format!("No OpenBoard data at {store_path}. Open the app once, or pass --store <path>."));
+        return fail(&format!("No Mugen data at {store_path}. Open the app once, or pass --store <path>."));
     }
     let store = match ProjectStore::open(store_path.clone()) {
         Ok(store) => store,
@@ -255,10 +255,10 @@ pub fn default_store() -> String {
 }
 
 /// Where the app keeps its data on this platform, and so where the command looks by default:
-/// `~/Library/Application Support/OpenBoard` on macOS, `%APPDATA%\OpenBoard` on Windows, and the XDG
+/// `~/Library/Application Support/Mugen` on macOS, `%APPDATA%\Mugen` on Windows, and the XDG
 /// data folder elsewhere.
 pub fn default_store_path() -> PathBuf {
-    data_folder().join("OpenBoard").join("OpenBoard.sqlite")
+    data_folder().join("Mugen").join("Mugen.sqlite")
 }
 
 fn data_folder() -> PathBuf {
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn the_default_store_is_in_the_platform_data_folder() {
         let path = super::default_store_path();
-        assert!(path.ends_with("OpenBoard/OpenBoard.sqlite"), "{}", path.display());
+        assert!(path.ends_with("Mugen/Mugen.sqlite"), "{}", path.display());
         if cfg!(windows) {
             assert!(path.to_string_lossy().contains("AppData") || std::env::var_os("APPDATA").is_some());
         }

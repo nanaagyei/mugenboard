@@ -114,7 +114,7 @@ public class MarkdownTests
         Assert.Equal("Title", MarkdownStyler.SetHeading("## Title", 0));
         Assert.Equal("- item", MarkdownStyler.SetList("1. item", "- "));
         Assert.Equal("1. item", MarkdownStyler.SetList("- item", "1. "));
-        Assert.Equal("[OpenBoard](https://example.com)", MarkdownStyler.LinkMarkup("OpenBoard", "https://example.com"));
+        Assert.Equal("[Mugen](https://example.com)", MarkdownStyler.LinkMarkup("Mugen", "https://example.com"));
         Assert.Equal("![shot](attachments/shot.png)", MarkdownStyler.ImageMarkup("shot", "attachments/shot.png"));
     }
 }
@@ -438,16 +438,16 @@ public class AppIconTests
     [Fact]
     public void BuildsWindowsAndWslMcpCommands()
     {
-        Assert.Equal("/mnt/c/Users/Omar/OpenBoard/bin/openboard.exe",
-            McpCommand.WslPath(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("/mnt/c/Users/Omar/Mugen/bin/openboard.exe",
+            McpCommand.WslPath(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
         Assert.Equal("/mnt/d/tools/openboard.exe",
             McpCommand.WslPath(@"D:\tools\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- \"C:\\Users\\Omar\\OpenBoard\\bin\\openboard.exe\" mcp",
-            McpCommand.Windows(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- /mnt/c/Users/Omar/OpenBoard/bin/openboard.exe mcp",
-            McpCommand.Wsl(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- \"/mnt/c/Program Files/OpenBoard/bin/openboard.exe\" mcp",
-            McpCommand.Wsl(@"C:\Program Files\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"C:\\Users\\Omar\\Mugen\\bin\\openboard.exe\" mcp",
+            McpCommand.Windows(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- /mnt/c/Users/Omar/Mugen/bin/openboard.exe mcp",
+            McpCommand.Wsl(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"/mnt/c/Program Files/Mugen/bin/openboard.exe\" mcp",
+            McpCommand.Wsl(@"C:\Program Files\Mugen\bin\openboard.exe"));
     }
 }
 

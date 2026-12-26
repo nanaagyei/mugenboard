@@ -63,7 +63,7 @@ final class FoldedLaneTests: XCTestCase {
         let todo: Lane
         let done: Lane
         let task: TaskItem
-        let suite = "OpenBoard-folding-\(UUID().uuidString)"
+        let suite = "Mugen-folding-\(UUID().uuidString)"
         let defaults: UserDefaults
         let model: AppModel
 

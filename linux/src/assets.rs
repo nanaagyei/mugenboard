@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gtk4::glib;
 
-const APP_ID: &str = "io.github.igorsyrbu.OpenBoard";
+const APP_ID: &str = "io.github.nanaagyei.Mugen";
 const INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
 
 macro_rules! icons {
@@ -48,7 +48,7 @@ unsafe extern "C" {
 /// Makes Inter available to this process only (fontconfig's app fonts); nothing is installed.
 /// Call before GTK starts, so Pango's font map sees it. Fails quietly: the desktop font stands in.
 pub fn load_font() {
-    let path = glib::user_cache_dir().join("OpenBoard/InterVariable.ttf");
+    let path = glib::user_cache_dir().join("Mugen/InterVariable.ttf");
     let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == INTER.len() as u64);
     if !current && std::fs::create_dir_all(path.with_file_name("")).and_then(|_| std::fs::write(&path, INTER)).is_err()
     {

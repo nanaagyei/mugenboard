@@ -34,7 +34,7 @@ public sealed class MainWindow : Window
     private readonly Grid titleBar = new() { Height = 48 };
     // SemiBold, so the wordmark doesn't read as another menu and still matches the rest of the Windows UI. Same weight in both themes.
     private readonly Image titleBarIcon = new() { Width = 16, Height = 16, Margin = new Thickness(16, 0, 10, 0) };
-    private readonly TextBlock titleBarName = Ui.Text("OpenBoard", 14, FontWeights.SemiBold).Margin(0, 0, 12, 0);
+    private readonly TextBlock titleBarName = Ui.Text("Mugen", 14, FontWeights.SemiBold).Margin(0, 0, 12, 0);
     private readonly Border sidebarOutline = new()
     {
         Width = 17, Height = 14, BorderThickness = new Thickness(1.25), CornerRadius = new CornerRadius(3),
@@ -136,7 +136,7 @@ public sealed class MainWindow : Window
         Model = model;
         Launch = launch;
         preferredInspectorWidth = Settings.Double(SettingKey.InspectorWidth);
-        Title = "OpenBoard";
+        Title = "Mugen";
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         SystemBackdrop = new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.Base };
@@ -958,11 +958,11 @@ public sealed class MainWindow : Window
         settingsWindow?.Reveal(tab, settingId);
     }
 
-    public void ShowAbout() => _ = ShowAlert("About OpenBoard",
+    public void ShowAbout() => _ = ShowAlert("About Mugen",
         $"Version {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}\n\nA local project manager. Your data stays in\n{Model.StorePath}");
 
     public void ShowAgentGuide() => _ = ShowAlert("Agents and the openboard command",
-        "OpenBoard ships an openboard command next to the app. Agents read and change work items with it, or with its MCP server:\n\n" +
+        "Mugen ships an openboard command next to the app. Agents read and change work items with it, or with its MCP server:\n\n" +
         "claude mcp add openboard -- openboard mcp\n\nTurn on Settings › General › “Add openboard to PATH” to use it from any terminal. " +
         "Every change shows in the app within a second, and each edit is kept in the work item's History.");
 

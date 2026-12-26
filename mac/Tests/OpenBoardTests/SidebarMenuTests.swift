@@ -7,7 +7,7 @@ final class SidebarMenuTests: XCTestCase {
     @MainActor private func makeModel() throws -> (AppModel, Project) {
         let store = try ProjectStore.open(path: ":memory:")
         let project = try store.createProject(name: "Website")
-        let suite = "OpenBoard-tests-\(UUID().uuidString)"
+        let suite = "Mugen-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         return (AppModel(store: store, storePath: ":memory:", defaults: defaults), project)

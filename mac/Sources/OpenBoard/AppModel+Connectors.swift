@@ -43,7 +43,7 @@ extension AppModel {
     private func report(_ connector: ConnectorInfo, done: String, _ result: Result<String, Error>) {
         switch result {
         case .success(let untidy) where !untidy.isEmpty:
-            errorMessage = "\(connector.name) was \(done), but it couldn't tidy up outside OpenBoard: \(untidy)"
+            errorMessage = "\(connector.name) was \(done), but it couldn't tidy up outside Mugen: \(untidy)"
         case .success:
             break
         case .failure(let error):

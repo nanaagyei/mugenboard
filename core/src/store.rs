@@ -3659,7 +3659,7 @@ mod tests {
         let mem_task = memory.create_task(lane(&memory, &mem_project, TaskStatus::Todo).id, "T".into(), false).unwrap();
         assert!(memory.add_attachment(mem_task.id, pdf_src.to_string_lossy().into_owned(), None).is_err());
 
-        let store_path = root.join("OpenBoard.sqlite");
+        let store_path = root.join("Mugen.sqlite");
         let store = ProjectStore::open(store_path.to_string_lossy().into_owned()).unwrap();
         store.set_actor("tester");
         let p1 = store.create_project("One".into()).unwrap();

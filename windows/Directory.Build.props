@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Version Condition="'$(Version)' == ''">0.1.0</Version>
-    <Company>OpenBoard</Company>
-    <Product>OpenBoard</Product>
+    <Company>Mugen</Company>
+    <Product>Mugen</Product>
   </PropertyGroup>
 </Project>

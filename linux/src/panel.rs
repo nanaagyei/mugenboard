@@ -290,7 +290,7 @@ fn attachment_widget(app: &A, row: &AttachmentRow) -> gtk::Box {
         (app.clone(), row.attachment.id.clone(), row.attachment.filename.clone(), row.exists);
     let remove_btn = ui::button(&ui::icon("trash"), "bare", "Remove attachment", move || {
         let detail = if exists {
-            "This removes the attachment from this work item and deletes OpenBoard's local copy."
+            "This removes the attachment from this work item and deletes Mugen's local copy."
         } else {
             "The file is already missing on disk. This removes its record from this work item."
         };

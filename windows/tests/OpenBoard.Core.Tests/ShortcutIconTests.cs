@@ -8,11 +8,11 @@ public class ShortcutIconTests
     public void OnlyUpdatesMatchingDefaultOrPreviouslyGeneratedShortcutIcons()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var folder = Directory.CreateTempSubdirectory("OpenBoard icons ");
+        var folder = Directory.CreateTempSubdirectory("Mugen icons ");
         try
         {
             var exe = Environment.ProcessPath!;
-            var path = Path.Combine(folder.FullName, "OpenBoard.lnk");
+            var path = Path.Combine(folder.FullName, "Mugen.lnk");
             var first = AppIconArt.EnsureIconFile(folder.FullName, AppIconStyle.Stack, AppIconLook.Light);
             var second = AppIconArt.EnsureIconFile(folder.FullName, AppIconStyle.Roadmap, AppIconLook.Dark);
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;

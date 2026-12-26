@@ -5,7 +5,7 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <RootNamespace>OpenBoard.App</RootNamespace>
-    <AssemblyName>OpenBoard</AssemblyName>
+    <AssemblyName>Mugen</AssemblyName>
     <ApplicationIcon>Assets\OpenBoard.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64;ARM64</Platforms>

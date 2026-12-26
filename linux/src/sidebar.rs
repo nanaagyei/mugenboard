@@ -52,7 +52,7 @@ pub fn build(app: &A) {
         }
         None => brand.append(&ui::icon("kanban")),
     }
-    brand.append(&ui::lbl("OpenBoard", "brand"));
+    brand.append(&ui::lbl("Mugen", "brand"));
     top.append(&brand);
     let handle = gtk::WindowHandle::new();
     handle.set_child(Some(&top));

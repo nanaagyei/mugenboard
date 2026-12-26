@@ -184,7 +184,7 @@ public static class Commands
         {
             C("shortcuts", "Keyboard Shortcuts…", "", Slash, Ctrl, Always, () => shell.ShowShortcuts()),
             C("agent-guide", "Agents and the openboard Command…", "", VirtualKey.None, None, Always, () => shell.ShowAgentGuide()),
-            C("about", "About OpenBoard", "", VirtualKey.None, None, Always, () => shell.ShowAbout()),
+            C("about", "About Mugen", "", VirtualKey.None, None, Always, () => shell.ShowAbout()),
         };
 
         return new() { ("File", file), ("View", view), ("Project", project), ("Task", task), ("Help", help) };

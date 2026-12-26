@@ -28,7 +28,7 @@ enum Backups {
             .replacingOccurrences(of: ":", with: "-")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try json.write(to: folder.appending(path: "OpenBoard \(stamp).json"), atomically: true, encoding: .utf8)
+            try json.write(to: folder.appending(path: "Mugen \(stamp).json"), atomically: true, encoding: .utf8)
             model.defaults.set(Date.now.timeIntervalSince1970, forKey: SettingKey.lastBackupAt)
             prune(folder)
             backUpAttachments(model: model)

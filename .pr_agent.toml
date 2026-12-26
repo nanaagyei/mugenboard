@@ -24,12 +24,12 @@ enable_review_labels_effort = true
 enable_review_labels_security = true
 persistent_comment = true
 extra_instructions = """\
-OpenBoard is a local project manager for one person: no server, no accounts, data in one SQLite file, and no network \
+Mugen is a local project manager for one person: no server, no accounts, data in one SQLite file, and no network \
 use except by connectors (rule 1). A Rust core (core/, crate openboard-core: rusqlite, serde, UniFFI, a JSON C ABI in \
 core/src/ffi.rs) holds every rule, plus the openboard command and MCP server. Three apps sit on it: macOS SwiftUI \
 (mac/, macOS 15+, built without Xcode), Linux GTK 4 (linux/, gtk4-rs, no libadwaita) and Windows WinUI 3 in C# .NET 8 \
 with no XAML (windows/). site/ is the static website (plain HTML, CSS and JS), not the app: rules 1 and 4 to 9 don't \
-apply there. Review against AGENTS.md (its second part, "Working on OpenBoard's code", is the map of the code and its \
+apply there. Review against AGENTS.md (its second part, "Working on Mugen's code", is the map of the code and its \
 rules), CONTRIBUTING.md and CONNECTORS.md.
 
 Report only concrete bugs or broken rules in the changed lines. Name the rule and say in words what should change. Never \
@@ -50,7 +50,7 @@ click, analytics, crash reporters, update checks, ids sent anywhere, reads outsi
 keychain items other than the connector secrets item, clipboard, other apps' data), dlopen or Assembly.Load, base64 or \
 hex blobs, unexplained unsafe or include_bytes!.
 Connectors are the one exception to the no-network rule. A connector is a folder with a connector.json manifest and a \
-program in any language (samples/connector/) that OpenBoard runs to link the board to something outside it, such as an \
+program in any language (samples/connector/) that Mugen runs to link the board to something outside it, such as an \
 issue tracker or a sync bucket, and that reads and changes the board only through the openboard command. A connector \
 program may go online for what its manifest says it does, and then must list the "network" permission, which is how \
 people learn it goes online (nothing enforces it). Flag a connector that sends data its purpose doesn't need, reaches \
@@ -109,8 +109,8 @@ controls are Windows controls, never a macOS look. Linux: CSS classes carry the 
 icon theme or image files), and no libadwaita.
 9. Test code and the person's data. Test helpers, seed data and snapshot code live in mac/Sources/OpenBoard/Testing/ and \
 compile only with TEST_TOOLS, never into the shipped app. Tests and tools use a temporary store (APP_STORE, OPENBOARD_STORE or \
---store in /tmp, or in %TEMP% on Windows) and never touch the real store (~/Library/Application Support/OpenBoard/ on a Mac, \
-~/.local/share/OpenBoard/ on Linux, %APPDATA%\\OpenBoard\\ on Windows).
+--store in /tmp, or in %TEMP% on Windows) and never touch the real store (~/Library/Application Support/Mugen/ on a Mac, \
+~/.local/share/Mugen/ on Linux, %APPDATA%\\Mugen\\ on Windows).
 10. Tests. A new or changed rule in core/ comes with a Rust test in the same change; Windows core logic has xunit tests in \
 windows/tests/OpenBoard.Core.Tests, and the Linux app has cargo tests. Flag changed behavior without a test.
 11. Docs, scope and product fit. A feature added, finished, changed or removed in an app updates its FEATURE_PARITY.md row \
@@ -118,7 +118,7 @@ and the Summary counts. A change to the openboard command or MCP tools updates t
 what the second part describes (layout, rules, tools) updates that part. A pull request does one thing on one platform (a \
 core change may bring the app changes it needs): flag unrelated formatting, renames, moved files or another platform \
 riding along. Flag hard-coded paths, user names, locales and one-machine workarounds that won't work for every user. \
-OpenBoard stays lean: no team members, saved views, docs pages or analytics dashboards.
+Mugen stays lean: no team members, saved views, docs pages or analytics dashboards.
 """
 
 [pr_code_suggestions]
