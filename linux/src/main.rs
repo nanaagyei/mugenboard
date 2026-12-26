@@ -6,6 +6,7 @@
 
 mod assets;
 mod dialogs;
+mod due;
 mod icons;
 mod markdown;
 mod pages;
@@ -743,6 +744,7 @@ fn build(application: &gtk::Application) {
             ("l", true, false, false) => dialogs::links::show(&a),
             ("n", true, true, false) => dialogs::edit_project(&a, None),
             ("n", true, false, false) => dialogs::new_task(&a, None),
+            ("o", true, false, false) => dialogs::edit_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
