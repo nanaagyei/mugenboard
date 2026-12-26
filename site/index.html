@@ -3,135 +3,227 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mugen: a project board without limits</title>
-  <meta name="description" content="Mugen is a free project board for Mac, Windows, and Linux. It keeps your work on your own computer and lets your AI agents take tasks.">
-  <meta property="og:title" content="Mugen">
-  <meta property="og:description" content="A free project board for Mac, Windows, and Linux, for you and your AI agents.">
+  <title>Mugen · A project manager for Mac, Windows, and Linux</title>
+  <meta name="description" content="A free, open-source project manager for Mac, Windows, and Linux. Every project gets a board in its own colors, on your own computer, with no account.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f7b71d" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#17130a" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="shared/icons/columns-dark.png">
-  <link rel="preload" href="fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <svg width="0" height="0" class="defs" aria-hidden="true">
-    <symbol id="i-mac" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.1 2.5-1.8 3.1-.5 7.6 1.3 10.1.8 1.2 1.8 2.6 3.1 2.5 1.3-.1 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.4-.9-2.4-3.3zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z"/></symbol>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.1 2.5-1.8 3.1-.5 7.6 1.3 10.1.8 1.2 1.8 2.6 3.1 2.5 1.3-.1 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.4-.9-2.4-3.3zM14 5.5c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.3z"/></symbol>
     <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.3 10.4 4.3v7.1H3zm8.4-1.1L21 2.9v8.5h-9.6zM3 12.6h7.4v7.1L3 18.7zm8.4 0H21v8.5l-9.6-1.3z"/></symbol>
     <symbol id="i-linux" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2c-2.4 0-3.8 2-3.8 4.6 0 1.5.3 2.4-.6 3.9C6.4 12.4 5 14.4 5 16.9c0 .6.1 1.1.3 1.6-.9.3-1.8.9-1.8 1.7 0 1 1.6 1.4 3.4 1.6 1 .1 1.8-.3 2.3-.8h5.6c.5.5 1.3.9 2.3.8 1.8-.2 3.4-.6 3.4-1.6 0-.8-.9-1.4-1.8-1.7.2-.5.3-1 .3-1.6 0-2.5-1.4-4.5-2.6-6.4-.9-1.5-.6-2.4-.6-3.9C15.8 4 14.4 2 12 2Zm0 9.2c-1.9 0-3.4 2.3-3.4 5.1 0 1.2.3 2.2.7 2.9h5.4c.4-.7.7-1.7.7-2.9 0-2.8-1.5-5.1-3.4-5.1ZM10.6 5.4a.8 1 0 1 0 0 2 .8 1 0 0 0 0-2Zm2.8 0a.8 1 0 1 0 0 2 .8 1 0 0 0 0-2Zm-1.4 2.7c-.8 0-1.5.4-1.5.8s.7.9 1.5.9 1.5-.5 1.5-.9-.7-.8-1.5-.8Z"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.4" fill="none" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".18"/><path d="m7.5 12.3 3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></g></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-6 3 4-14"/></g></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></g></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.4"/></g></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M8 3h8l-1 6 3 4H6l3-4z"/></g></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></g></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></g></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></g></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></g></symbol>
+    <symbol id="i-keys" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></g></symbol>
+    <symbol id="i-glass" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7 10.5c1-1 2.5-1.5 4-1.5"/></g></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></g></symbol>
   </svg>
 
-  <header class="bar" id="bar">
-    <a href="#top">Mugen</a>
-    <a class="bar-get" href="#download">Get Mugen</a>
-  </header>
+
+  <section class="dark hero" id="top">
+    <header class="nav">
+      <a class="brand" href="#top"><img src="shared/icons/columns-dark.png" alt="" width="30" height="30">Mugen</a>
+      <nav aria-label="Sections"><a href="#features">Features</a><a href="#agents">Agents</a><a href="#yours">Your data</a><a href="#build">Developers</a><a href="#faq">Questions</a></nav>
+      <a class="gh" data-link="repo" href="https://github.com/nanaagyei/mugenboard" aria-label="Mugen on GitHub"><svg><use href="#i-github"/></svg></a>
+      <a class="btn btn-line btn-sm" href="#download">Download</a>
+    </header>
+    <div class="hero-in">
+      <h1>Every project, <em>in its own color.</em></h1>
+      <div class="hero-side">
+        <p>Mugen is a free project manager for Mac, Windows, and Linux. It lives on your computer, works offline, and needs no account.</p>
+        <div class="btns">
+          <a class="btn btn-main" id="hero-download" href="#download"><svg class="ico"><use href="#i-download"/></svg><span>Download</span></a>
+          <a class="btn btn-line" data-link="repo" href="https://github.com/nanaagyei/mugenboard">View the code</a>
+        </div>
+      </div>
+    </div>
+    <div class="stage" id="themes">
+      <div class="mini" id="mini" role="group" aria-label="A small Mugen window wearing the theme you set">
+        <div class="mini-bg"></div>
+        <div class="mini-grain"></div>
+        <div class="mini-lights"><i></i><i></i><i></i></div>
+        <div class="mini-side">
+          <div class="mini-search">Search <span>⌘K</span></div>
+          <p class="mini-name" id="mini-name"></p>
+          <p class="mini-row">Overview</p><p class="mini-row on">Board</p><p class="mini-row">Modules</p><p class="mini-row">Labels</p>
+          <p class="mini-head">Labels</p>
+          <div id="mini-labels"></div>
+          <div class="mini-spaces" id="spaces" role="radiogroup" aria-label="Project"></div>
+        </div>
+        <div class="mini-page">
+          <div class="mini-headbar"><b id="mini-title"></b><span>› Board</span></div>
+          <div class="mini-lanes" id="lanes" tabindex="0" aria-label="Board"></div>
+        </div>
+      </div>
+      <div class="editor" id="editor" role="group" aria-label="Theme editor">
+        <div class="ed-pad">
+          <div class="ed-modes" role="radiogroup" aria-label="Light or dark">
+            <button type="button" data-mode="auto" aria-label="Follow the system"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M11 3c.4 3.6 2.4 5.6 6 6-3.6.4-5.6 2.4-6 6-.4-3.6-2.4-5.6-6-6 3.6-.4 5.6-2.4 6-6Zm7 9c.2 1.8 1.2 2.8 3 3-1.8.2-2.8 1.2-3 3-.2-1.8-1.2-2.8-3-3 1.8-.2 2.8-1.2 3-3Z"/></svg></button>
+            <button type="button" data-mode="light" aria-label="Light"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></svg></button>
+            <button type="button" data-mode="dark" aria-label="Dark"><svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
+          </div>
+          <div class="ed-field" id="field" role="group" tabindex="0" aria-label="Colors: arrow keys change the hue and strength"><canvas id="dots"></canvas></div>
+          <div class="ed-count">
+            <button type="button" id="remove" aria-label="Remove the selected color">−</button>
+            <button type="button" id="add" aria-label="Add a color">+</button>
+          </div>
+        </div>
+        <div class="ed-presets">
+          <button type="button" id="prev" aria-label="Previous colors">‹</button>
+          <div id="swatches"></div>
+          <button type="button" id="next" aria-label="Next colors">›</button>
+        </div>
+        <div class="ed-bottom">
+          <div class="ed-wave" id="wave" role="slider" aria-label="Intensity" aria-valuemin="0" aria-valuemax="100" tabindex="0">
+            <svg viewBox="0 0 160 24" preserveAspectRatio="none"><path d="M4 12 Q 11 2 18 12 T 32 12 T 46 12 T 60 12 T 74 12 T 88 12 T 102 12 T 116 12 T 130 12 T 144 12 T 156 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+            <i id="thumb"></i>
+          </div>
+          <div class="ed-dial" id="dial" role="slider" aria-label="Grain" aria-valuemin="0" aria-valuemax="100" tabindex="0"><i></i></div>
+        </div>
+      </div>
+      <div class="try-note" aria-hidden="true">
+        <svg viewBox="0 0 90 90" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 84C44 80 66 56 62 12"/><path d="M48 26 62 10l14 15"/></svg>
+        <span>Try it out!</span>
+      </div>
+    </div>
+  </section>
 
   <main>
-    <section class="hero" id="top">
-      <div class="plane" id="plane" aria-hidden="true"></div>
-      <div class="band">
-        <h1>Mugen</h1>
-        <p class="lead">The project board <em>without limits,</em> for you and your AI agents.</p>
-        <div class="tray" id="tray">
-          <div class="lane" id="todo">
-            <p class="lane-name"><svg><use href="#i-todo"/></svg>To do</p>
-            <div class="slots">
-              <a class="card get" data-os="mac" href="https://github.com/nanaagyei/mugenboard/releases"><svg class="os"><use href="#i-mac"/></svg><b>Download for Mac</b><span>Apple silicon, macOS 15 or later</span></a>
-              <a class="card get" data-os="windows" href="https://github.com/nanaagyei/mugenboard/releases"><svg class="os"><use href="#i-windows"/></svg><b>Download for Windows</b><span>Windows 10 (2004) or later</span></a>
-              <a class="card get" data-os="linux" href="https://github.com/nanaagyei/mugenboard/releases"><svg class="os"><use href="#i-linux"/></svg><b>Download for Linux</b><span>Ubuntu 24.04 or later</span></a>
-            </div>
-          </div>
-          <div class="lane" id="done">
-            <p class="lane-name"><svg class="ok"><use href="#i-check"/></svg>Done</p>
-            <div class="slots"></div>
-          </div>
-        </div>
-        <p class="note" id="note" role="status"></p>
+    <div class="facts">
+      <div><b>Free and open source</b><span>MIT license, no paid tier</span></div>
+      <div><b>Built native</b><span>Three desktop apps, one Rust core</span></div>
+      <div><b>On your computer</b><span>One file you can copy and keep</span></div>
+      <div><b>Agents welcome</b><span>Command and MCP server built in</span></div>
+    </div>
+
+    <section class="row" id="features">
+      <div class="row-copy">
+        <h2>A space for <em>every project.</em></h2>
+        <p>Each project keeps its own colors, pins, modules, and labels. Swipe between them on the trackpad and the window changes color under your fingers, or press <kbd>⌃1</kbd> to <kbd>⌃9</kbd>.</p>
       </div>
+      <div class="row-media f1"><div class="clip"><video data-clip="spaces" data-clip-label="Swiping from one project to the next"></video></div></div>
     </section>
 
-    <section class="open" id="open">
-      <div class="open-stage">
-        <figure class="window"><video data-clip="hero" data-clip-label="The Mugen app: a card is dragged from To Do to In Progress"></video></figure>
-        <h2>One window, <em>as many projects as you like.</em></h2>
+    <section class="row row-flip">
+      <div class="row-copy">
+        <h2>Drag it <em>where it belongs.</em></h2>
+        <p>Cards lift under your hand, lanes make room, and the card lands where you let go. Or leave the mouse alone: <kbd>⌘]</kbd> moves the selected item a lane on and <kbd>⌘↩</kbd> marks it done.</p>
       </div>
+      <div class="row-media f2"><div class="clip"><video data-clip="board" data-clip-label="Dragging a card from To Do to In Progress"></video></div></div>
     </section>
 
-    <section aria-labelledby="inside">
-      <h2 class="visually-hidden" id="inside">What's inside</h2>
-      <div class="strip" id="strip" tabindex="0" role="region" aria-labelledby="inside">
-        <div class="lane">
-          <h3 class="lane-name">Plan</h3>
-          <article class="card shot"><video data-clip="spaces" data-clip-label="Swiping from one project to the next; the window changes color"></video><b>Every project has its own space and colors</b></article>
-          <article class="card"><b>See work as a board or a list</b></article>
-          <article class="card"><b>Group bigger pieces into modules</b></article>
-        </div>
-        <div class="lane">
-          <h3 class="lane-name">Find</h3>
-          <article class="card"><b>Home shows what's overdue, due soon, and in progress</b></article>
-          <article class="card shot"><video data-clip="command" data-clip-label="Searching every project from the command bar"></video><b>Search every project from one bar</b></article>
-        </div>
-        <div class="lane">
-          <h3 class="lane-name">Remember</h3>
-          <article class="card shot"><video data-clip="history" data-clip-label="Changing a priority, then reading the task's History"></video><b>Every change is written down</b></article>
-          <article class="card"><b>Notes in Markdown, formatted as you type</b></article>
-        </div>
-        <div class="lane">
-          <h3 class="lane-name">Make it yours</h3>
-          <article class="card"><b>Light or dark, and ten app icons</b></article>
-          <article class="card shot"><video data-clip="theme" data-clip-label="Dragging colors in the theme editor"></video><b>Mix up to three colors for each project</b></article>
-        </div>
-        <div class="lane">
-          <h3 class="lane-name">Keep</h3>
-          <article class="card"><b>Your boards stay in one file on your computer</b></article>
-          <article class="card"><b>No account</b></article>
-          <article class="card"><b>A backup every day</b></article>
-          <article class="card"><b>Export everything whenever you like</b></article>
-          <article class="card"><b>Open source, free</b></article>
-        </div>
+    <section class="row">
+      <div class="row-copy">
+        <h2>Find anything. <em>Run anything.</em></h2>
+        <p>Press <kbd>⌘K</kbd> and one bar searches the work items in every project, along with the app's own commands and settings. Words match in any order and any language.</p>
       </div>
+      <div class="row-media f3"><div class="clip"><video data-clip="command" data-clip-label="Searching every project with Command K"></video></div></div>
     </section>
 
-    <section class="agents">
-      <div class="agents-copy">
-        <h2>Your agents can <em>take a card, too.</em></h2>
-        <p>Claude, Codex, or any agent that speaks MCP can claim a task, work on it, and mark it done. The board shows who has what.</p>
-        <pre tabindex="0" aria-label="Commands"><code>claude mcp add openboard -- openboard mcp
-openboard next WEB
-openboard claim WEB-12 --agent claude
-openboard done WEB-12</code></pre>
+    <section class="row row-flip">
+      <div class="row-copy">
+        <h2>Every change, <em>written down.</em></h2>
+        <p>Open an item beside the board to set its priority, labels, and due date, and to write notes in Markdown that formats as you type. Its History lists each edit, and you can set an old value back.</p>
       </div>
-      <figure class="window"><video data-clip="agent" data-clip-label="A command in a terminal adds a card, and it appears on the board"></video></figure>
-    </section>
-
-    <section class="download" id="download">
-      <h2>Pick yours.</h2>
-      <ul class="rows">
-        <li>
-          <a data-os="mac" href="https://github.com/nanaagyei/mugenboard/releases">Mac</a>
-          <p>Open the file and drag Mugen into Applications. The first time, macOS stops it: go to System Settings › Privacy &amp; Security and choose Open Anyway.</p>
-        </li>
-        <li>
-          <a data-os="windows" href="https://github.com/nanaagyei/mugenboard/releases">Windows</a>
-          <p>Unzip it and run Mugen.exe. If SmartScreen asks, choose More info, then Run anyway. <a data-os="windowsArm" href="https://github.com/nanaagyei/mugenboard/releases">Get the ARM version</a></p>
-        </li>
-        <li>
-          <a data-os="linux" href="https://github.com/nanaagyei/mugenboard/releases">Linux</a>
-          <p>Unpack it and run <code>./install.sh</code>. It needs an x86_64 computer and GTK 4.12 or later.</p>
-        </li>
-      </ul>
+      <div class="row-media f1"><div class="clip"><video data-clip="history" data-clip-label="Raising a priority, then reading the History tab"></video></div></div>
     </section>
   </main>
 
-  <footer>
-    <p>Mugen is free software under the MIT license. It grew out of <a href="https://github.com/igorsyrbu/openboard">OpenBoard</a> by igorsyrbu and its contributors.</p>
-    <nav aria-label="More"><a href="https://github.com/nanaagyei/mugenboard">GitHub</a><a href="https://github.com/nanaagyei/mugenboard/releases">Releases</a><a href="https://github.com/nanaagyei/mugenboard/blob/dev/AGENTS.md">Agent guide</a></nav>
-  </footer>
+  <section class="agents" id="agents">
+    <div class="agents-in">
+      <div class="agents-copy">
+        <h2>Your agents, <em>on your board.</em></h2>
+        <p>Claude, Codex, or any other agent can read the board, claim a task, and mark it done. You see it happen within a second, History keeps a record, and agents archive items instead of deleting them.</p>
+        <button class="copy" id="copy" type="button"><code>claude mcp add openboard -- openboard mcp</code><span>Copy</span></button>
+      </div>
+      <div class="agents-media"><div class="clip"><video data-clip="agent" data-clip-label="An agent adding a work item from a terminal"></video></div></div>
+    </div>
+  </section>
+
+  <main>
+    <section class="rest">
+      <h2>Everything you'd expect, <em>already there.</em></h2>
+      <div class="rest-grid">
+        <div><svg><use href="#i-notes"/></svg><b>Live Markdown notes</b><span>The line you're on shows its Markdown; the rest reads formatted.</span></div>
+        <div><svg><use href="#i-code"/></svg><b>Code blocks</b><span>Fenced blocks with syntax colors for about 25 languages and a copy button.</span></div>
+        <div><svg><use href="#i-box"/></svg><b>Modules</b><span>Group work like an epic and see how far each one is.</span></div>
+        <div><svg><use href="#i-tag"/></svg><b>Labels</b><span>Colored, per project, with their own page of progress.</span></div>
+        <div><svg><use href="#i-pin"/></svg><b>Pins</b><span>Keep a work item or module at the top of its project's sidebar.</span></div>
+        <div><svg><use href="#i-archive"/></svg><b>Archive</b><span>Done with it? It leaves the board and waits, history and all.</span></div>
+        <div><svg><use href="#i-list"/></svg><b>List or Kanban</b><span>The same work items as lanes or rows, with filters and display options.</span></div>
+        <div><svg><use href="#i-moon"/></svg><b>Light and dark</b><span>The app, each project's sidebar, and the Dock icon each pick their own.</span></div>
+        <div><svg><use href="#i-keys"/></svg><b>Keyboard everywhere</b><span>Every action has a menu item and a shortcut.</span></div>
+      </div>
+    </section>
+
+    <section class="yours" id="yours">
+      <div>
+        <h2>Your data <em>stays yours.</em></h2>
+        <p>There is nothing to sign up for. Your boards sit in a file on your computer, and Mugen saves a copy of them each day. Export everything, or one project, whenever you like.</p>
+      </div>
+      <dl class="paths">
+        <div><dt><svg><use href="#i-apple"/></svg>Mac</dt><dd>~/Library/Application Support/Mugen/<b>Mugen.sqlite</b></dd></div>
+        <div><dt><svg><use href="#i-windows"/></svg>Windows</dt><dd>%APPDATA%\Mugen\<b>Mugen.sqlite</b></dd></div>
+        <div><dt><svg><use href="#i-linux"/></svg>Linux</dt><dd>~/.local/share/Mugen/<b>Mugen.sqlite</b></dd></div>
+      </dl>
+    </section>
+
+    <section class="dev" id="build">
+      <div class="dark dev-in">
+        <div>
+          <h2>Take it apart. <em>Make it yours.</em></h2>
+          <p>A Rust core holds the storage and the rules. Each app on top uses its system's own controls: SwiftUI on Mac, WinUI 3 on Windows, GTK 4 on Linux. You can build the Mac app without Xcode.</p>
+          <a class="more" data-link="build" href="https://github.com/nanaagyei/mugenboard#build-from-source">Read the build steps <svg><use href="#i-arrow"/></svg></a>
+        </div>
+        <pre tabindex="0" aria-label="Commands to build Mugen on a Mac"><span>git clone https://github.com/nanaagyei/mugenboard
+cd mugenboard
+./build.sh --open</span></pre>
+      </div>
+    </section>
+
+    <section class="faq" id="faq">
+      <h2>Good <em>to know.</em></h2>
+      <dl class="faq-list">
+        <div><dt>Is it really free?</dt><dd>Yes. It's open source under the MIT license, with no paid tier and no account.</dd></div>
+        <div><dt>Why does macOS stop it the first time?</dt><dd>Apple hasn't notarized the app. The first time you open it, go to System Settings › Privacy &amp; Security and click Open Anyway. After that it opens like any other app.</dd></div>
+        <div><dt>Does it work with a team?</dt><dd>Not yet. A board lives on one computer. You can hand a project to someone by exporting it.</dd></div>
+        <div><dt>Does it update itself?</dt><dd>No. Download the new version and replace the app; your data stays put.</dd></div>
+        <div><dt>Is this OpenBoard?</dt><dd>It started as a copy of <a href="https://github.com/igorsyrbu/openboard">OpenBoard</a> by Igor Syrbu, and much of the app is their work. Mugen is developed separately and keeps its own data.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <section class="dark get" id="download">
+    <h2>Give your projects <em>some color.</em></h2>
+    <p class="get-sub" id="get-sub">Free, open source, and yours.</p>
+    <div class="platforms">
+      <div data-platform="mac"><svg><use href="#i-apple"/></svg><h3>Mac</h3><p>Apple silicon, macOS 15 or later</p><a class="btn btn-line" data-os="mac" href="https://github.com/nanaagyei/mugenboard#build-from-source">Download</a><small>Open the DMG and drag Mugen into Applications. The first time, allow it in Privacy &amp; Security.</small></div>
+      <div data-platform="windows"><svg><use href="#i-windows"/></svg><h3>Windows</h3><p>Windows 10 (2004) or later</p><a class="btn btn-line" data-os="windows" href="https://github.com/nanaagyei/mugenboard#build-from-source-1">Download</a><small>Unzip it and run Mugen.exe. On an ARM computer, take <a data-os="windowsArm" href="https://github.com/nanaagyei/mugenboard#build-from-source-1">the ARM64 version</a>.</small></div>
+      <div data-platform="linux"><svg><use href="#i-linux"/></svg><h3>Linux</h3><p>x86_64, Ubuntu 24.04 or later</p><a class="btn btn-line" data-os="linux" href="https://github.com/nanaagyei/mugenboard#build-from-source-2">Download</a><small>Unpack it and run ./install.sh.</small></div>
+    </div>
+    <footer class="foot">
+      <span>Mugen, free software under the MIT license</span>
+      <nav aria-label="More"><a data-link="repo" href="https://github.com/nanaagyei/mugenboard">GitHub</a><a href="https://github.com/nanaagyei/mugenboard/releases">Releases</a><a href="https://github.com/nanaagyei/mugenboard/blob/dev/AGENTS.md">Agent guide</a><a href="https://github.com/nanaagyei/mugenboard/blob/dev/LICENSE">License</a></nav>
+    </footer>
+  </section>
 
   <script src="shared/facts.js"></script>
-  <script src="shared/clips.js" defer></script>
-  <script src="main.js" defer></script>
+  <script src="theme.js"></script>
+  <script src="shared/clips.js"></script>
+  <script src="main.js"></script>
 </body>
 </html>

@@ -1,19 +1,22 @@
 # Website
 
-One page, plain HTML, CSS, and JavaScript with no build step: a kanban board the color of a kanban
-card that runs past every edge of the screen, because *mugen* means "without limit". The three
-download cards sit in To do; choosing one (a click, or a drag to Done) starts the download and moves it.
+One page, plain HTML, CSS, and JavaScript with no build step. It started as OpenBoard's page; here the
+app's theme editor sits in the opening screen, and the whole page wears the theme you set in it.
 
-- `index.html`, `styles.css`, `main.js`: the page. It follows the system's light or dark look, and
-  stays still with reduced motion.
+- `index.html`, `styles.css`, `main.js`: the page, its downloads, and the copy button.
+- `theme.js`: the theme editor, with the app's math, over a small window with three projects. The page's
+  colors are worked out from the theme in OKLCH: lightness is fixed per role, so text stays readable in
+  every hue. `styles.css` starts with the first project's colors for the moment before it runs; when you
+  change that theme or `pageColors`, copy the new values there.
 - `shared/facts.js`: the version and links. The Pages workflow writes the latest release's version
-  into it; while there is no release the cards lead to the build steps.
+  into it; while there is no release the download buttons lead to the build steps.
 - `shared/clips/`: clips of the app, light and dark, as MP4 with a still. `shared/clips.js` plays
   them (only on screen, never with reduced motion).
 - `shared/shots/`: app screenshots for the README; the site doesn't publish them.
 - `shared/icons/`: the ten app icons, from `mac/tools/make_icon --tiles`. The Linux app carries them too.
-- `fonts/`: Unbounded, Instrument Sans, and Newsreader, under the SIL Open Font License (`OFL.txt`).
-  They're served from here: the page makes no request to anyone else, and counts no visitors.
+- `fonts/`: Schibsted Grotesk, Newsreader, and the letters of one note in Caveat, under the SIL Open Font
+  License (`OFL.txt`). They're served from here: the page makes no request to anyone else, and counts
+  no visitors.
 
 ## Preview
 
