@@ -1,7 +1,7 @@
 <!--
 Thanks for helping! Please read CONTRIBUTING.md first.
 
-Title: start with the part of OpenBoard this changes, then a colon. It becomes a changelog line.
+Title: start with the part of Mugen this changes, then a colon. It becomes a changelog line.
   Core: · Mac: · Windows: · Linux: · Agents: · Site: · Docs: · Build:
   Example: "Mac: Add due-date reminders"
 If it seems to need two prefixes, it probably should be two pull requests.

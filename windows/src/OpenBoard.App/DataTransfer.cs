@@ -11,7 +11,7 @@ public static class DataTransfer
         shell.Launch.IsTest && Environment.GetEnvironmentVariable("APP_PICK_FILE") is { Length: > 0 } file ? file : null;
 
     public static Task Export(MainWindow shell, Window? owner = null) =>
-        Save(shell, owner, $"OpenBoard Export {Day.Today}", () => shell.Model.ExportJson());
+        Save(shell, owner, $"Mugen Export {Day.Today}", () => shell.Model.ExportJson());
 
     public static Task ExportProject(MainWindow shell, Project project) =>
         Save(shell, null, $"{project.Name} {Day.Today}", () => shell.Model.ExportProjectJson(project));

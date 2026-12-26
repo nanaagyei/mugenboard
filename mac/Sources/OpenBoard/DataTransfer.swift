@@ -6,7 +6,7 @@ enum DataTransfer {
     static func exportFile(from model: AppModel) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "OpenBoard Export \(Day.today).json"
+        panel.nameFieldStringValue = "Mugen Export \(Day.today).json"
         guard panel.runModal() == .OK, let url = panel.url, let json = model.exportJSON() else { return }
         do {
             try json.write(to: url, atomically: true, encoding: .utf8)

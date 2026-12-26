@@ -4,16 +4,17 @@
 #
 #   git tag v0.2.0 && git push origin v0.2.0
 #
-# The DMG is attached twice: OpenBoard-0.2.0.dmg, and OpenBoard.dmg, which the
+# The DMG is attached twice: Mugen-0.2.0.dmg, and Mugen.dmg, which the
 # site's download links point at through releases/latest, so they never change.
-# The Linux app goes beside it the same way: OpenBoard-0.2.0-linux-x86_64.tar.gz and
-# OpenBoard-linux-x86_64.tar.gz. Unpack it and run ./install.sh; the font and icons are inside.
+# The Linux app goes beside it the same way: Mugen-0.2.0-linux-x86_64.tar.gz and
+# Mugen-linux-x86_64.tar.gz. Unpack it and run ./install.sh; the font and icons are inside.
 # The Windows zips (x64 and arm64) attach the same way after the DMG job creates the release.
 #
-# The Mac app is signed with the project's own certificate ("OpenBoard Release Signing", self-signed,
+# The Mac app is signed with the project's own certificate ("Mugen Release Signing", self-signed,
 # from the MACOS_CERT_P12 and MACOS_CERT_PASSWORD secrets), so every release has the same signature
 # and the Keychain's "Always Allow" for connector secrets carries over from update to update. It is
-# not a Developer ID: macOS still asks to Open Anyway the first time.
+# not a Developer ID: macOS still asks to Open Anyway the first time. Without the secrets the app is
+# signed ad hoc: it installs the same way, but the Keychain asks again after each update.
 name: Release
 
 on:
@@ -50,7 +51,11 @@ jobs:
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: |
           set -euo pipefail
-          [[ -n "${MACOS_CERT_P12:-}" ]] || { echo "::error::The MACOS_CERT_P12 secret is missing."; exit 1; }
+          if [[ -z "${MACOS_CERT_P12:-}" ]]; then
+            echo "SIGN_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "::warning title=Signing::No MACOS_CERT_P12 secret, so this release is signed ad hoc."
+            exit 0
+          fi
           kc="$RUNNER_TEMP/signing.keychain-db"
           kc_pass=$(openssl rand -hex 16)
           echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
@@ -61,22 +66,22 @@ jobs:
           rm "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$kc" > /dev/null
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
-          id=$(security find-certificate -c "OpenBoard Release Signing" -Z "$kc" | awk '/SHA-1/ {print $3}')
-          [[ -n $id ]] || { echo "::error::No OpenBoard Release Signing certificate in MACOS_CERT_P12."; exit 1; }
+          id=$(security find-certificate -c "Mugen Release Signing" -Z "$kc" | awk '/SHA-1/ {print $3}')
+          [[ -n $id ]] || { echo "::error::No Mugen Release Signing certificate in MACOS_CERT_P12."; exit 1; }
           echo "SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
-          echo "::notice title=Signing::OpenBoard Release Signing ($id)"
+          echo "::notice title=Signing::Mugen Release Signing ($id)"
       - name: Build the app and the DMG
         run: |
           [[ "$GITHUB_REF_TYPE" == tag ]] || { echo "Run this on a tag (Use workflow from › Tags), like v0.1.0."; exit 1; }
           version="${GITHUB_REF_NAME#v}"
           VERSION="$version" mac/build.sh --dmg
-          cp "dist/OpenBoard-$version.dmg" dist/OpenBoard.dmg
-          codesign -d -r- "$HOME/Applications/OpenBoard.app" 2>&1 | grep -q 'certificate leaf' \
+          cp "dist/Mugen-$version.dmg" dist/Mugen.dmg
+          [[ "$SIGN_IDENTITY" == "-" ]] || codesign -d -r- "$HOME/Applications/Mugen.app" 2>&1 | grep -q 'certificate leaf' \
             || { echo "::error::The app is not signed with the release certificate."; exit 1; }
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg --title "OpenBoard ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg --title "Mugen ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
 
   linux:
     needs: dmg
@@ -94,11 +99,11 @@ jobs:
       - name: Pack
         run: |
           version="${GITHUB_REF_NAME#v}"
-          mkdir -p dist/OpenBoard
-          cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/OpenBoard/
-          cp site/shared/icons/columns-dark.png dist/OpenBoard/openboard.png
-          tar -C dist -czf "dist/OpenBoard-$version-linux-x86_64.tar.gz" OpenBoard
-          cp "dist/OpenBoard-$version-linux-x86_64.tar.gz" dist/OpenBoard-linux-x86_64.tar.gz
+          mkdir -p dist/Mugen
+          cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
+          cp site/shared/icons/columns-dark.png dist/Mugen/openboard.png
+          tar -C dist -czf "dist/Mugen-$version-linux-x86_64.tar.gz" Mugen
+          cp "dist/Mugen-$version-linux-x86_64.tar.gz" dist/Mugen-linux-x86_64.tar.gz
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,31 +145,31 @@ jobs:
           $version = $env:GITHUB_REF_NAME.Substring(1)
           $root = (Resolve-Path ..).Path
           dotnet publish src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 `
-            -p:Version=$version -p:CoreLibraryDir="$root/core/target/release/" -o "$root/dist/OpenBoard-windows-x64"
+            -p:Version=$version -p:CoreLibraryDir="$root/core/target/release/" -o "$root/dist/Mugen-windows-x64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet publish src/OpenBoard.App -c Release -r win-arm64 -p:Platform=ARM64 `
-            -p:Version=$version -p:CoreLibraryDir="$root/core/target/aarch64-pc-windows-msvc/release/" -o "$root/dist/OpenBoard-windows-arm64"
+            -p:Version=$version -p:CoreLibraryDir="$root/core/target/aarch64-pc-windows-msvc/release/" -o "$root/dist/Mugen-windows-arm64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Check the published files
         shell: pwsh
         run: |
           foreach ($arch in 'x64', 'arm64') {
-            foreach ($file in 'OpenBoard.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
-              $path = "dist/OpenBoard-windows-$arch/$file"
+            foreach ($file in 'Mugen.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
+              $path = "dist/Mugen-windows-$arch/$file"
               if (-not (Test-Path $path)) { Write-Host "missing $path"; exit 1 }
             }
           }
-          $guide = & dist/OpenBoard-windows-x64/bin/openboard.exe help 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with OpenBoard tasks') { Write-Host $guide; exit 1 }
+          $guide = & dist/Mugen-windows-x64/bin/openboard.exe help 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
       - name: Pack
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Compress-Archive -Path dist/OpenBoard-windows-x64/* -DestinationPath "artifacts/OpenBoard-$version-windows-x64.zip"
-          Copy-Item "artifacts/OpenBoard-$version-windows-x64.zip" artifacts/OpenBoard-windows-x64.zip
-          Compress-Archive -Path dist/OpenBoard-windows-arm64/* -DestinationPath "artifacts/OpenBoard-$version-windows-arm64.zip"
-          Copy-Item "artifacts/OpenBoard-$version-windows-arm64.zip" artifacts/OpenBoard-windows-arm64.zip
+          Compress-Archive -Path dist/Mugen-windows-x64/* -DestinationPath "artifacts/Mugen-$version-windows-x64.zip"
+          Copy-Item "artifacts/Mugen-$version-windows-x64.zip" artifacts/Mugen-windows-x64.zip
+          Compress-Archive -Path dist/Mugen-windows-arm64/* -DestinationPath "artifacts/Mugen-$version-windows-arm64.zip"
+          Copy-Item "artifacts/Mugen-$version-windows-arm64.zip" artifacts/Mugen-windows-arm64.zip
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}

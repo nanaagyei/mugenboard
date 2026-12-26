@@ -178,7 +178,7 @@ fn grain_tile(dark: bool, permille: i64) -> Option<String> {
         return None;
     }
     let path =
-        glib::user_cache_dir().join(format!("OpenBoard/grain-{}-{permille}.png", if dark { "dark" } else { "light" }));
+        glib::user_cache_dir().join(format!("Mugen/grain-{}-{permille}.png", if dark { "dark" } else { "light" }));
     if !path.exists() {
         const SIDE: usize = 128;
         let strength = permille as f64 / 1000.0 * if dark { 0.08 } else { 0.14 };

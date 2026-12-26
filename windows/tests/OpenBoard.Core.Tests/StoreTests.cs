@@ -110,7 +110,7 @@ public class StoreTests
     public void GuideAndDefaultPathAreAvailable()
     {
         Assert.Contains("openboard", ProjectStore.AgentGuide());
-        Assert.EndsWith("OpenBoard.sqlite", ProjectStore.DefaultPath());
+        Assert.EndsWith("Mugen.sqlite", ProjectStore.DefaultPath());
     }
 
     [Fact]

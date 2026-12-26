@@ -10,7 +10,7 @@ $winappCli = if ($WinApp) {
 } else {
     (Get-Command winapp -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
-$exe = Join-Path $App 'OpenBoard.exe'
+$exe = Join-Path $App 'Mugen.exe'
 $command = Join-Path $App 'bin/openboard.exe'
 foreach ($file in $exe, $command) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing published file: $file" }
@@ -541,7 +541,7 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'menu-file'
         Invoke-Ui 'command-settings'
         $script:main = $script:appId
-        $script:appId = 'OpenBoard Settings'
+        $script:appId = 'Mugen Settings'
         try {
             Wait 'settings-window' 15000
             foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'icon') {

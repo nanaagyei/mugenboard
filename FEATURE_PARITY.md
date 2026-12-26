@@ -1,4 +1,4 @@
-# OpenBoard — Feature Parity Matrix
+# Mugen — Feature Parity Matrix
 
 Features are listed vertically, platforms horizontally: **macOS** (SwiftUI app in
 `mac/Sources/OpenBoard/`), **Windows** (WinUI 3 app in `windows/src/OpenBoard.App/` +

@@ -11,7 +11,7 @@ final class FilterAutoAssignTests: XCTestCase {
         let bug = try store.createLabel(projectId: project.id, name: "Bug", color: "red")
         let design = try store.createLabel(projectId: project.id, name: "Design", color: "pink")
         let launch = try store.createModule(projectId: project.id, name: "Launch", description: "")
-        let suite = "OpenBoard-filter-auto-assign-\(UUID().uuidString)"
+        let suite = "Mugen-filter-auto-assign-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)
         model.destination = .project(project.id)

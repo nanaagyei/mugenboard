@@ -304,7 +304,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "add_attachment",
-        description: "Copy a local file (up to 100 MB) into OpenBoard's attachments directory and attach it to a work item.",
+        description: "Copy a local file (up to 100 MB) into Mugen's attachments directory and attach it to a work item.",
         schema: || {
             json!({
                 "type": "object",
@@ -2246,9 +2246,9 @@ mod tests {
     #[test]
     fn the_built_in_guide_stops_before_the_notes_for_code_changes() {
         let guide = super::guide();
-        assert!(guide.starts_with("# Working with OpenBoard tasks"));
+        assert!(guide.starts_with("# Working with Mugen tasks"));
         assert!(guide.contains("## Where the data is"));
-        assert!(!guide.contains("Working on OpenBoard's code"));
+        assert!(!guide.contains("Working on Mugen's code"));
         assert!(!guide.contains("<!--"));
     }
 
@@ -3333,7 +3333,7 @@ mod tests {
     fn agents_attach_list_detach_and_show_attachments() {
         let root = std::env::temp_dir().join(format!("openboard-agent-attach-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
-        let store_path = root.join("OpenBoard.sqlite");
+        let store_path = root.join("Mugen.sqlite");
         let source_a = root.join("spec.pdf");
         let source_b = root.join("notes.txt");
         std::fs::write(&source_a, b"%PDF-1.4 spec").unwrap();

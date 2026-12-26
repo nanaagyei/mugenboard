@@ -70,7 +70,7 @@ public static class Backups
         try
         {
             Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, $"OpenBoard {stamp}.json");
+            var path = Path.Combine(folder, $"Mugen {stamp}.json");
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, json);
             File.Move(temporary, path, overwrite: true);

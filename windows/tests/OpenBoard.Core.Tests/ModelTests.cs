@@ -656,7 +656,7 @@ public class ModelTests
             }
             var files = Directory.GetFiles(Backups.Folder(temp.Path), "*.json");
             Assert.Equal(Backups.Kept, files.Length);
-            Assert.Contains(files, file => file.EndsWith("OpenBoard 2026-01-16T09-00-00.json"));
+            Assert.Contains(files, file => file.EndsWith("Mugen 2026-01-16T09-00-00.json"));
             settings.Set(SettingKey.AutomaticBackups, false);
             Day.Now = () => start.AddDays(40);
             Assert.False(Backups.RunIfDue(model));

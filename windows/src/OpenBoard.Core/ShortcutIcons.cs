@@ -11,7 +11,7 @@ public static partial class ShortcutIcons
         if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe) return;
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (programs.Length > 0) Update(Path.Combine(programs, "OpenBoard.lnk"), exe, icon);
+        if (programs.Length > 0) Update(Path.Combine(programs, "Mugen.lnk"), exe, icon);
         if (roaming.Length == 0) return;
         var pins = Path.Combine(roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
         try

@@ -83,7 +83,7 @@ fn prepare_with(conn: &Connection, upstream: &[Migration], fork: &[Migration]) -
         let applied = usize::try_from(applied).unwrap_or(usize::MAX);
         if applied > upstream.len() {
             return Err(CoreError::Storage {
-                message: format!("The data file was written by a newer OpenBoard (schema {applied})."),
+                message: format!("The data file was written by a newer Mugen (schema {applied})."),
             });
         }
         let Some(migrate) = upstream.get(applied) else {

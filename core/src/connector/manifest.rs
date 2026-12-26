@@ -120,7 +120,7 @@ impl Permission {
         match self {
             Permission::Read => "Read projects, work items, and their history",
             Permission::WriteTasks => "Create and change work items",
-            Permission::Links => "Tie work items to items outside OpenBoard",
+            Permission::Links => "Tie work items to items outside Mugen",
             Permission::Create => "Create and edit projects, lanes, labels, and modules",
             Permission::Delete => "Delete work items for good",
             Permission::Apply => "Apply changes from other devices",
@@ -219,7 +219,7 @@ impl Manifest {
         match raw.get("contract").and_then(Value::as_u64) {
             Some(contract) if contract > u64::from(CONTRACT) => {
                 return Err(invalid(format!(
-                    "it needs a newer OpenBoard (contract {contract}; this one knows {CONTRACT})"
+                    "it needs a newer Mugen (contract {contract}; this one knows {CONTRACT})"
                 )));
             }
             Some(0) | None => return Err(invalid(format!("'contract' is required, now {CONTRACT}"))),
@@ -436,7 +436,7 @@ mod tests {
 
         type Change = Box<dyn FnOnce(&mut Value)>;
         let refused: [(&str, Change); 15] = [
-            ("newer OpenBoard", Box::new(|v| v["contract"] = json!(2))),
+            ("newer Mugen", Box::new(|v| v["contract"] = json!(2))),
             ("'contract' is required", Box::new(|v| v["contract"] = json!(0))),
             ("not a connector id", Box::new(|v| v["id"] = json!("GitHub"))),
             ("not a version", Box::new(|v| v["version"] = json!("1.0"))),

@@ -15,7 +15,7 @@ extension AppModel {
             commitBeingViewed = ViewedCommit(details: details)
         case .github:
             guard let address = details.githubUrl, let url = URL(string: address) else {
-                errorMessage = "This repository has no GitHub origin. Choose OpenBoard in Settings to view the local commit."
+                errorMessage = "This repository has no GitHub origin. Choose Mugen in Settings to view the local commit."
                 return
             }
             NSWorkspace.shared.open(url)
@@ -25,7 +25,7 @@ extension AppModel {
             components.host = "commit"
             components.queryItems = [URLQueryItem(name: "repository", value: details.repository), URLQueryItem(name: "id", value: details.id)]
             guard let url = components.url, NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
-                errorMessage = "Install a GitNav version with commit-link support, or choose OpenBoard in Settings."
+                errorMessage = "Install a GitNav version with commit-link support, or choose Mugen in Settings."
                 return
             }
             NSWorkspace.shared.open(url)

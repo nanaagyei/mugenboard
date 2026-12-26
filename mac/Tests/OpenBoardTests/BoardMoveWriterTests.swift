@@ -57,7 +57,7 @@ final class BoardMoveWriterTests: XCTestCase {
         let target = try XCTUnwrap(lanes.first { $0.status == .doing })
         let first = try store.createTask(laneId: target.id, title: "First", atTop: false)
         let task = try store.createTask(laneId: source.id, title: "Move", atTop: false)
-        let suite = "OpenBoard-tests-\(UUID().uuidString)"
+        let suite = "Mugen-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)
@@ -100,7 +100,7 @@ final class BoardMoveWriterTests: XCTestCase {
         _ = try store.createTask(laneId: target.id, title: "Visible", atTop: false)
         _ = try store.archiveTask(id: archived.id)
         let task = try store.createTask(laneId: source.id, title: "Move", atTop: false)
-        let suite = "OpenBoard-tests-\(UUID().uuidString)"
+        let suite = "Mugen-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)

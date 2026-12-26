@@ -386,8 +386,8 @@ mod tests {
     #[test]
     fn resolves_attachments_dir_beside_store_and_rejects_memory() {
         assert_eq!(dir_for_store(crate::store::IN_MEMORY), None);
-        assert_eq!(dir_for_store("/tmp/foo/OpenBoard.sqlite"), Some(PathBuf::from("/tmp/foo/attachments")));
-        assert_eq!(dir_for_store("OpenBoard.sqlite"), Some(PathBuf::from("./attachments")));
+        assert_eq!(dir_for_store("/tmp/foo/Mugen.sqlite"), Some(PathBuf::from("/tmp/foo/attachments")));
+        assert_eq!(dir_for_store("Mugen.sqlite"), Some(PathBuf::from("./attachments")));
     }
 
     #[test]

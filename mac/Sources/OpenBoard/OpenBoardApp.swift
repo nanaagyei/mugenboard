@@ -7,7 +7,7 @@ struct OpenBoardApp: App {
     @ViewState private var launch = Launch.start()
 
     var body: some Scene {
-        Window("OpenBoard", id: "main") {
+        Window("Mugen", id: "main") {
             Group {
                 switch launch {
                 case .ready(let model):
@@ -78,7 +78,7 @@ enum Launch {
     static let defaults: UserDefaults = {
         let defaults: UserDefaults
         if let testStore, isTemporary(testStore) {
-            let suite = "com.igorsyrbu.openboard.test"
+            let suite = "io.github.nanaagyei.mugen.test"
             defaults = UserDefaults(suiteName: suite) ?? .standard
             defaults.removePersistentDomain(forName: suite)
             // `APP_SET=cardStyle=solid,workLayout=list` starts a test run with other settings.
@@ -125,8 +125,8 @@ enum Launch {
 
     private static func defaultStorePath() -> String {
         URL.applicationSupportDirectory
-            .appending(path: "OpenBoard", directoryHint: .isDirectory)
-            .appending(path: "OpenBoard.sqlite")
+            .appending(path: "Mugen", directoryHint: .isDirectory)
+            .appending(path: "Mugen.sqlite")
             .path(percentEncoded: false)
     }
 }

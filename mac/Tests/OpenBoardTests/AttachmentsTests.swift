@@ -13,7 +13,7 @@ final class AttachmentsTests: XCTestCase {
         let project = try store.createProject(name: "Attachments Test")
         let todo = try XCTUnwrap(store.lanes(projectId: project.id).first { $0.status == .todo })
         let task = try store.createTask(laneId: todo.id, title: "Has files", atTop: false)
-        let suite = "OpenBoard-attachments-tests-\(UUID().uuidString)"
+        let suite = "Mugen-attachments-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: store, storePath: storePath, defaults: defaults)
         model.destination = .project(project.id)
@@ -75,7 +75,7 @@ final class AttachmentsTests: XCTestCase {
         let project = try store.createProject(name: "Memory")
         let todo = try XCTUnwrap(store.lanes(projectId: project.id).first { $0.status == .todo })
         let task = try store.createTask(laneId: todo.id, title: "Task", atTop: false)
-        let suite = "OpenBoard-attachments-mem-\(UUID().uuidString)"
+        let suite = "Mugen-attachments-mem-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)
@@ -97,7 +97,7 @@ final class AttachmentsTests: XCTestCase {
     }
 
     @MainActor func testClipboardPNGDataExtraction() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("OpenBoard-paste-test-\(UUID().uuidString)"))
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("Mugen-paste-test-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
 
         let image = NSImage(size: NSSize(width: 8, height: 8))

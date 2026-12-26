@@ -58,12 +58,12 @@ internal static partial class Native
         }
         catch (DllNotFoundException error)
         {
-            throw new CoreException(CoreErrorKind.Storage, $"The OpenBoard core library is missing: {error.Message}");
+            throw new CoreException(CoreErrorKind.Storage, $"The Mugen core library is missing: {error.Message}");
         }
         if (version != AbiVersion)
         {
             throw new CoreException(CoreErrorKind.Storage,
-                $"The OpenBoard core library is version {version}; this app needs version {AbiVersion}.");
+                $"The Mugen core library is version {version}; this app needs version {AbiVersion}.");
         }
     }
 

@@ -12,7 +12,7 @@ public class RecoveryTests
         var folder = Directory.CreateTempSubdirectory("openboard-recovery-");
         try
         {
-            var path = Path.Combine(folder.FullName, "OpenBoard.sqlite");
+            var path = Path.Combine(folder.FullName, "Mugen.sqlite");
             File.WriteAllText(path, string.Concat(Enumerable.Repeat("not a database ", 400)));
             var error = Assert.Throws<CoreException>(() => ProjectStore.Open(path));
             Assert.Contains("recent backup", Recovery.Hint(error.Message));

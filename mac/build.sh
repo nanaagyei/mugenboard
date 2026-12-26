@@ -1,12 +1,12 @@
 #!/bin/zsh
 # Builds the Rust core, regenerates the Swift bindings, builds the SwiftUI app,
-# and installs ~/Applications/OpenBoard.app. Build output stays outside the repo, except the DMG,
+# and installs ~/Applications/Mugen.app. Build output stays outside the repo, except the DMG,
 # which goes to dist/ at the repo root. Runs from anywhere; ./build.sh at the root calls it.
 #
 # Usage: mac/build.sh            release build, install
 #        mac/build.sh --debug    debug Swift build, install
 #        mac/build.sh --open     install, then restart the app
-#        mac/build.sh --dmg      install, then write dist/OpenBoard-<version>.dmg
+#        mac/build.sh --dmg      install, then write dist/Mugen-<version>.dmg
 #        mac/build.sh --clean    remove all build output and stop (the installed app and your data stay)
 #        VERSION=1.2.0 mac/build.sh --dmg   the version to stamp (the release workflow passes the tag)
 #        SIGN_IDENTITY=- mac/build.sh      sign ad hoc (see the codesign step for the default)
@@ -15,7 +15,9 @@ here=${0:A:h}
 root=${here:h}
 cd "$here"
 
-name=OpenBoard
+name=Mugen
+# The Swift product and its folder keep the upstream name, so upstream fixes still merge.
+product=OpenBoard
 version=${VERSION:-0.1.0}
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
@@ -64,11 +66,11 @@ else
   swift_scratch="$scratch"
   test_tools=(-Xswiftc -DTEST_TOOLS)
 fi
-bin="$swift_scratch/$config/$name"
+bin="$swift_scratch/$config/$product"
 # SwiftPM does not track the Rust archive, so force a relink when it changed.
 [[ -f "$bin" && "$rust_lib.a" -nt "$bin" ]] && rm -f "$bin"
 build_log=$(mktemp)
-swift_build() { swift build -c "$config" --product "$name" --scratch-path "$swift_scratch" "${test_tools[@]}" > "$build_log" 2>&1; }
+swift_build() { swift build -c "$config" --product "$product" --scratch-path "$swift_scratch" "${test_tools[@]}" > "$build_log" 2>&1; }
 if ! swift_build; then
   # A Swift compiler that crashes (a signal) on the size optimizer gets one more try with -O.
   if [[ "$config" == release ]] && grep -q "due to signal" "$build_log"; then
@@ -99,11 +101,11 @@ stale=$(find Sources -name '*.swift' -newer "$bin" | head -1)
 [[ -z "$stale" ]] || { echo "build failed: binary is older than $stale"; exit 1; }
 
 # The icon style and look chosen in Settings › Icon, unless APP_ICON and APP_ICON_LOOK name them.
-icon_style=${APP_ICON:-$(defaults read com.igorsyrbu.openboard appIcon 2>/dev/null || echo columns)}
-icon_look=${APP_ICON_LOOK:-$(defaults read com.igorsyrbu.openboard appIconLook 2>/dev/null || echo light)}
+icon_style=${APP_ICON:-$(defaults read io.github.nanaagyei.mugen appIcon 2>/dev/null || echo columns)}
+icon_look=${APP_ICON_LOOK:-$(defaults read io.github.nanaagyei.mugen appIconLook 2>/dev/null || echo light)}
 icon_tool="$scratch/make_icon"
-if [[ ! -x "$icon_tool" || tools/make_icon.swift -nt "$icon_tool" || Sources/$name/AppIconArt.swift -nt "$icon_tool" ]]; then
-  swiftc -parse-as-library -O tools/make_icon.swift Sources/$name/AppIconArt.swift -o "$icon_tool"
+if [[ ! -x "$icon_tool" || tools/make_icon.swift -nt "$icon_tool" || Sources/$product/AppIconArt.swift -nt "$icon_tool" ]]; then
+  swiftc -parse-as-library -O tools/make_icon.swift Sources/$product/AppIconArt.swift -o "$icon_tool"
 fi
 icon="$scratch/AppIcon-$icon_style-$icon_look.icns"
 if [[ ! -f "$icon" || "$icon_tool" -nt "$icon" ]]; then
@@ -123,8 +125,8 @@ cp "$bin" "$app/Contents/MacOS/$name"
 cp "$icon" "$app/Contents/Resources/AppIcon.icns"
 cp -R Resources/TilePictures "$app/Contents/Resources/"
 # The command agents use (`openboard help`): a link to the app's own executable, which runs the
-# command when started under that name (Entry.swift), so the core ships once. Helpers/, not MacOS/:
-# the disk ignores case, and MacOS/openboard would overwrite MacOS/OpenBoard.
+# command when started under that name (Entry.swift), so the core ships once. It sits in
+# Helpers/, apart from the app's own executable.
 mkdir -p "$app/Contents/Helpers"
 ln -s "../MacOS/$name" "$app/Contents/Helpers/openboard"
 sed -e "s/__VERSION__/$version/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__ICON__/$icon_style/" -e "s/__ICON_LOOK__/$icon_look/" Info.plist.in > "$app/Contents/Info.plist"

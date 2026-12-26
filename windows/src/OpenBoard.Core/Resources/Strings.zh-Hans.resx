@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Common_AppName" xml:space="preserve">
-    <value>OpenBoard</value>
+    <value>Mugen</value>
     <comment>Brand name; keep untranslated.</comment>
   </data>
   <data name="Common_Add" xml:space="preserve">
@@ -789,7 +789,7 @@
     <comment>Help command</comment>
   </data>
   <data name="Cmd_About" xml:space="preserve">
-    <value>关于 OpenBoard</value>
+    <value>关于 Mugen</value>
     <comment>Help command</comment>
   </data>
   <data name="Palette_EditThemeOf" xml:space="preserve">
@@ -1629,7 +1629,7 @@
     <comment>{0} = counted projects, {1} = counted tasks</comment>
   </data>
   <data name="Help_AboutTitle" xml:space="preserve">
-    <value>关于 OpenBoard</value>
+    <value>关于 Mugen</value>
     <comment>About dialog title</comment>
   </data>
   <data name="Help_AboutBody" xml:space="preserve">
@@ -1644,7 +1644,7 @@
     <comment>Agent guide dialog title</comment>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>OpenBoard 随附 openboard 命令。智能体可通过该命令或其 MCP 服务器读取和更改工作项。
+    <value>Mugen 随附 openboard 命令。智能体可通过该命令或其 MCP 服务器读取和更改工作项。
 
 {0}
 
@@ -1776,7 +1776,7 @@
     <comment>{0} = percentage</comment>
   </data>
   <data name="Settings_WindowTitle" xml:space="preserve">
-    <value>OpenBoard 设置</value>
+    <value>Mugen 设置</value>
     <comment>Settings window title</comment>
   </data>
   <data name="Settings_Caption" xml:space="preserve">
@@ -1892,7 +1892,7 @@
     <comment>Setting title</comment>
   </data>
   <data name="Setting_CopyMcpCommand_Desc" xml:space="preserve">
-    <value>复制在 Windows 或 WSL 中将 Claude Code 连接到 OpenBoard MCP 服务器的命令。</value>
+    <value>复制在 Windows 或 WSL 中将 Claude Code 连接到 Mugen MCP 服务器的命令。</value>
     <comment>Setting description</comment>
   </data>
   <data name="Setting_Appearance" xml:space="preserve">

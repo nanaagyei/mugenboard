@@ -38,7 +38,7 @@ final class BoardDragRecoveryTests: XCTestCase {
         let source = try XCTUnwrap(lanes.first { $0.status == .todo })
         let target = try XCTUnwrap(lanes.first { $0.status == .doing })
         let task = try store.createTask(laneId: source.id, title: "Recover", atTop: false)
-        let suite = "OpenBoard-recovery-\(UUID().uuidString)"
+        let suite = "Mugen-recovery-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)

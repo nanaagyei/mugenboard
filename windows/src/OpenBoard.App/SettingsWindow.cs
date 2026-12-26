@@ -78,7 +78,7 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(MainWindow shell)
     {
         this.shell = shell;
-        Title = "OpenBoard Settings";
+        Title = "Mugen Settings";
         ExtendsContentIntoTitleBar = true;
         SystemBackdrop = new MicaBackdrop();
         var owned = WindowSizing.AttachOwner(this, shell);
@@ -178,7 +178,7 @@ public sealed class SettingsWindow : Window
         Grid.SetRow(errorBar, 1);
         Canvas.SetZIndex(errorBar, 100);
         root.Children.Add(errorBar);
-        root.Id("settings-window", "OpenBoard Settings");
+        root.Id("settings-window", "Mugen Settings");
         root.RequestedTheme = shell.Root.RequestedTheme;
         var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, e) =>
@@ -455,7 +455,7 @@ public sealed class SettingsWindow : Window
         var copyWin = CopyMcpButton("Windows", () => McpCommand.Windows(CommandPath.Executable), "setting-copy-mcp-windows");
         var copyWsl = CopyMcpButton("WSL", () => McpCommand.Wsl(CommandPath.Executable), "setting-copy-mcp-wsl");
         yield return Card(SettingEntry.CopyMcpCommand,
-            "Copies the command to connect Claude Code to OpenBoard's MCP server on Windows or from WSL.",
+            "Copies the command to connect Claude Code to Mugen's MCP server on Windows or from WSL.",
             Ui.Row(8, copyWin, copyWsl), "");
     }
 

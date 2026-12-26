@@ -1,6 +1,6 @@
 //! Connector secrets (tokens, passwords), kept outside the store: the Keychain on a Mac, Credential
 //! Manager on Windows, Secret Service on Linux. Every connector's secrets share one item there,
-//! "OpenBoard connectors", holding a JSON map of `connector/account` to value, so the system asks
+//! "Mugen connectors", holding a JSON map of `connector/account` to value, so the system asks
 //! for access once, not once per field. Each change reads, edits, and writes that item back under a
 //! lock file beside it (`.secrets.lock`), so two processes (the app, the command, `connector
 //! serve`) can't lose each other's writes; the write itself replaces the item at once.
@@ -11,7 +11,7 @@
 //! but locked, or an unlock prompt that was dismissed, is an error: the secret never lands in the
 //! file for that.
 //!
-//! Older versions kept one item per secret ("OpenBoard connector <id>"); a read that misses a
+//! Older versions kept one item per secret ("Mugen connector <id>"); a read that misses a
 //! secret looks there, moves what it finds into the shared item, and deletes the old one.
 
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use crate::error::CoreError;
 
-const SERVICE: &str = "OpenBoard connectors";
+const SERVICE: &str = "Mugen connectors";
 const ACCOUNT: &str = "secrets";
 
 /// Where the shared item lives: the system's password store, or a stand-in in tests.
@@ -75,7 +75,7 @@ impl Vault for SystemVault {
 }
 
 fn legacy_entry(connector: &str, account: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(&format!("OpenBoard connector {connector}"), account)
+    keyring::Entry::new(&format!("Mugen connector {connector}"), account)
 }
 
 #[derive(Clone)]

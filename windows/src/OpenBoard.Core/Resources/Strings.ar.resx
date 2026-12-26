@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Common_AppName" xml:space="preserve">
-    <value>OpenBoard</value>
+    <value>Mugen</value>
   </data>
   <data name="Common_Add" xml:space="preserve">
     <value>إضافة</value>
@@ -599,7 +599,7 @@
     <value>الوكلاء وأمر openboard…</value>
   </data>
   <data name="Cmd_About" xml:space="preserve">
-    <value>حول OpenBoard</value>
+    <value>حول Mugen</value>
   </data>
   <data name="Palette_EditThemeOf" xml:space="preserve">
     <value>تعديل مظهر {0}…</value>
@@ -1229,7 +1229,7 @@
     <value>تم استيراد {0} و{1}.</value>
   </data>
   <data name="Help_AboutTitle" xml:space="preserve">
-    <value>حول OpenBoard</value>
+    <value>حول Mugen</value>
   </data>
   <data name="Help_AboutBody" xml:space="preserve">
     <value>الإصدار {0}
@@ -1241,7 +1241,7 @@
     <value>الوكلاء وأمر openboard</value>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>يتضمّن OpenBoard أداة openboard بجانب التطبيق، ليقرأ الوكلاء عناصر العمل ويعدّلوها عبرها أو عبر خادم MCP:
+    <value>يتضمّن Mugen أداة openboard بجانب التطبيق، ليقرأ الوكلاء عناصر العمل ويعدّلوها عبرها أو عبر خادم MCP:
 
 {0}
 
@@ -1341,7 +1341,7 @@
     <value>التحبيب · {0}%</value>
   </data>
   <data name="Settings_WindowTitle" xml:space="preserve">
-    <value>إعدادات OpenBoard</value>
+    <value>إعدادات Mugen</value>
   </data>
   <data name="Settings_Caption" xml:space="preserve">
     <value>الإعدادات</value>
@@ -1428,7 +1428,7 @@
     <value>نسخ أمر MCP</value>
   </data>
   <data name="Setting_CopyMcpCommand_Desc" xml:space="preserve">
-    <value>ينسخ الأمر لربط Claude Code بخادم MCP لـ OpenBoard على Windows أو من WSL.</value>
+    <value>ينسخ الأمر لربط Claude Code بخادم MCP لـ Mugen على Windows أو من WSL.</value>
   </data>
   <data name="Setting_Appearance" xml:space="preserve">
     <value>مظهر التطبيق</value>
@@ -2006,7 +2006,7 @@
     <comment>Button.</comment>
   </data>
   <data name="Recovery_HintNotDatabase" xml:space="preserve">
-    <value>لا يستطيع OpenBoard قراءة هذا الملف كقاعدة بيانات. تأكد من أنه الملف الصحيح أو ابحث عن نسخة احتياطية حديثة.</value>
+    <value>لا يستطيع Mugen قراءة هذا الملف كقاعدة بيانات. تأكد من أنه الملف الصحيح أو ابحث عن نسخة احتياطية حديثة.</value>
     <comment>What to do about a damaged file.</comment>
   </data>
   <data name="Recovery_HintLocked" xml:space="preserve">

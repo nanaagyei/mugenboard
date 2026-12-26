@@ -2,21 +2,21 @@
   <img src="site/shared/icons/columns-light.png" alt="" width="96" height="96">
 </p>
 
-<h1 align="center">OpenBoard</h1>
+<h1 align="center">Mugen</h1>
 
 <p align="center"><b>Plan. Organize. Execute.</b><br>
 A small, native project manager for one person on macOS, Windows, and Linux, with room for your AI agents.</p>
 
 <p align="center">
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-windows-x64.zip">Windows x64</a> ·
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-windows-arm64.zip">Windows ARM64</a> ·
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard-linux-x86_64.tar.gz">Linux x86_64</a> ·
+  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg">Download for Mac</a> ·
+  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-x64.zip">Windows x64</a> ·
+  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-arm64.zip">Windows ARM64</a> ·
+  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-linux-x86_64.tar.gz">Linux x86_64</a> ·
   <a href="#build-from-source">Build for Mac</a> ·
-  <a href="https://igorsyrbu.github.io/openboard/">Website</a>
+  <a href="https://nanaagyei.github.io/mugenboard/">Website</a>
 </p>
 
-<p align="center"><img src="site/shared/shots/readme-board.webp" alt="OpenBoard: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
+<p align="center"><img src="site/shared/shots/readme-board.webp" alt="Mugen: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
 
 No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it as
 JSON whenever you like.
@@ -50,7 +50,7 @@ shows seven characters; Copy Full Commit ID (⌥⌘C) copies the full hash. The 
 read-only and right-aligned. The card shows Completed, Committed, and Commit ID with
 matching property-row separators; dates use `dd MMM yyyy HH:mm` in the local timezone.
 Click the ID to copy the full hash; right-click to change it.
-Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects OpenBoard,
+Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects Mugen,
 GitHub, or GitNav (requires its commit-link handler). Creation and update timestamps
 remain in History. Agents use
 `openboard repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
@@ -70,13 +70,13 @@ Try it with test data: File › Import… and pick `samples/sample-data.json`.
 
 ## macOS
 
-**Download** the [latest DMG](https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg),
-open it, and drag OpenBoard into Applications. The app isn't notarized, so the first time you open
+**Download** the [latest DMG](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg),
+open it, and drag Mugen into Applications. The app isn't notarized, so the first time you open
 it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
 down, and click **Open Anyway**. You only do this once.
 
 Updates will install themselves in a later release. Until then, download the new DMG from
-[Releases](https://github.com/igorsyrbu/openboard/releases) and replace the app; your data stays
+[Releases](https://github.com/nanaagyei/mugenboard/releases) and replace the app; your data stays
 where it is.
 
 | The whole app | CPU when idle | Memory when idle | Accounts to make |
@@ -86,7 +86,7 @@ where it is.
 Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
 then CPU and memory a minute after launch with the window open.
 
-Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`.
+Data lives in `~/Library/Application Support/Mugen/Mugen.sqlite`.
 
 ### Build from source
 
@@ -94,26 +94,26 @@ Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --i
 Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
 
 ```bash
-git clone https://github.com/igorsyrbu/openboard
-cd openboard
+git clone https://github.com/nanaagyei/mugenboard
+cd mugenboard
 mac/build.sh --open
 ```
 
 This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
-`mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
+`~/Applications/Mugen.app`, and links the agent command to `~/.local/bin/openboard`.
+`mac/build.sh --dmg` also writes `dist/Mugen-<version>.dmg`; `mac/build.sh --clean` removes all
 build output.
 
 ## Windows
 
-Download `OpenBoard-windows-x64.zip` or
-`OpenBoard-windows-arm64.zip` from
-[Releases](https://github.com/igorsyrbu/openboard/releases), unzip it anywhere, and run
-`OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
+Download `Mugen-windows-x64.zip` or
+`Mugen-windows-arm64.zip` from
+[Releases](https://github.com/nanaagyei/mugenboard/releases), unzip it anywhere, and run
+`Mugen.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
 The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
 `bin\openboard.exe` is the agent command.
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
-`%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
+`%APPDATA%\Mugen\Mugen.sqlite`, in the same format as the Mac app's.
 
 To connect an MCP client on Windows, use the full path to `bin\openboard.exe` as the
 command and `mcp` as its only argument. It uses the same local database as the app.
@@ -124,10 +124,10 @@ From WSL, run the Windows `bin\openboard.exe` directly through WSL interop rathe
 the Linux `openboard` binary:
 
 ```bash
-claude mcp add openboard -- /mnt/c/path/to/OpenBoard/bin/openboard.exe mcp
+claude mcp add openboard -- /mnt/c/path/to/Mugen/bin/openboard.exe mcp
 ```
 
-Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/OpenBoard/`,
+Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/Mugen/`,
 so edits never appear in the Windows app. Pointing the Linux binary at `/mnt/c/...` with `--store`
 is also unsafe because SQLite WAL mode is not safe across the WSL filesystem bridge. Running the
 Windows `.exe` from WSL avoids both issues and talks directly to the Windows app's store.
@@ -144,23 +144,23 @@ Push-Location core
 cargo build --release --locked --lib --bin openboard
 Pop-Location
 Push-Location windows
-dotnet publish src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 -o ../dist/OpenBoard-windows-x64
+dotnet publish src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 -o ../dist/Mugen-windows-x64
 Pop-Location
-& .\dist\OpenBoard-windows-x64\OpenBoard.exe
+& .\dist\Mugen-windows-x64\Mugen.exe
 ```
 
 ## Linux
 
 The same Rust core with a GTK 4 window, in `linux/`. Ubuntu 24.04 or later (GTK 4.12 or later).
 
-Download `OpenBoard-linux-x86_64.tar.gz` from the
-[Releases page](https://github.com/igorsyrbu/openboard/releases), unpack it, and run
-`./install.sh` in the `OpenBoard` folder.
+Download `Mugen-linux-x86_64.tar.gz` from the
+[Releases page](https://github.com/nanaagyei/mugenboard/releases), unpack it, and run
+`./install.sh` in the `Mugen` folder.
 
 That installs `~/.local/bin/openboard`, a desktop entry, and the icon. The Inter font and the app icons
 are inside the binary, so it looks the same on any desktop. `openboard` alone opens the
 app; with arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is
-`~/.local/share/OpenBoard/OpenBoard.sqlite`, with a daily JSON backup in `Backups` beside it.
+`~/.local/share/Mugen/Mugen.sqlite`, with a daily JSON backup in `Backups` beside it.
 
 | The whole app | CPU when idle | Memory when idle | Video memory |
 | --- | --- | --- | --- |
@@ -182,8 +182,8 @@ icon is chosen in Settings.
 
 ```bash
 sudo apt install build-essential libgtk-4-dev   # and Rust: https://rustup.rs
-git clone https://github.com/igorsyrbu/openboard
-cd openboard
+git clone https://github.com/nanaagyei/mugenboard
+cd mugenboard
 linux/install.sh
 ```
 
@@ -212,9 +212,9 @@ agent command.
 
 | Platform | Data file |
 | --- | --- |
-| macOS | `~/Library/Application Support/OpenBoard/OpenBoard.sqlite` |
-| Windows | `%APPDATA%\OpenBoard\OpenBoard.sqlite` |
-| Linux | `~/.local/share/OpenBoard/OpenBoard.sqlite` |
+| macOS | `~/Library/Application Support/Mugen/Mugen.sqlite` |
+| Windows | `%APPDATA%\Mugen\Mugen.sqlite` |
+| Linux | `~/.local/share/Mugen/Mugen.sqlite` |
 
 The website is in [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of
 the code and its rules, for people and agents changing it.
@@ -223,13 +223,13 @@ the code and its rules, for people and agents changing it.
 
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Repo activity
+## Credits
 
-![OpenBoard Repo Activity](https://repobeats.axiom.co/api/embed/c986704891da7946e12423e900b9b187aec0a350.svg "Repobeats analytics image")
-
-## The people behind OpenBoard
-
-[![OpenBoard contributors](https://contrib.rocks/image?repo=igorsyrbu/openboard)](https://github.com/igorsyrbu/openboard/graphs/contributors)
+Mugen is a fork of [OpenBoard](https://github.com/igorsyrbu/openboard) by igorsyrbu and its
+[contributors](https://github.com/igorsyrbu/openboard/graphs/contributors), who built the core and all
+three apps. The two apps keep their data apart; move a board across with Export and Import. The
+`openboard` command, its `OPENBOARD_*` settings, and the names inside the code are the same as
+OpenBoard's, so only one of the two can own the command on a computer: the last one installed.
 
 ## License
 

@@ -6,7 +6,7 @@ final class ItemLinksTests: XCTestCase {
     @MainActor private func makeModel() throws -> (AppModel, ProjectStore, Project, () -> Void) {
         let store = try ProjectStore.open(path: ":memory:")
         let project = try store.createProject(name: "Links Test")
-        let suite = "OpenBoard-tests-\(UUID().uuidString)"
+        let suite = "Mugen-tests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)
         model.destination = .project(project.id)

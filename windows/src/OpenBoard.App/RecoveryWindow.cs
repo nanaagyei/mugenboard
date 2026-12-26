@@ -13,7 +13,7 @@ internal sealed class RecoveryWindow : Window
 
     public RecoveryWindow(AppSettings settings)
     {
-        Title = "OpenBoard";
+        Title = "Mugen";
         ExtendsContentIntoTitleBar = true;
         AppIcon.Apply(this, settings);
         AppWindow.TitleBar.ButtonForegroundColor = Ui.TextPrimaryColor;
