@@ -1,6 +1,7 @@
 // The theme editor from the app, working on the page: the same math as ThemeEditor.swift and
 // SpaceTheme.swift. The small window wears the theme as the app does, and the page takes its own
-// colors from it, worked out in OKLCH so text keeps its contrast whatever the hue.
+// colors from it, worked out in OKLCH so text keeps its contrast whatever the hue. The page is always light; light or dark in the
+// editor is the window's own look, as in the app.
 (() => {
   const root = document.getElementById("themes");
   const mini = document.getElementById("mini");
@@ -38,7 +39,7 @@
       labels: [["Writing", BLUE], ["Reading", GREEN], ["Lab", PINK]],
       lanes: [["Backlog", ["Draft the conclusion", 0]], ["To Do", ["Redraw figure three", 2], ["Read the two new papers", 1], ["Fix the references", 0]], ["In Progress", ["Write chapter four", 0]], ["Done", ["Repeat the second trial", 2], ["Outline every chapter", 0], ["Book the lab", 2]]] },
   ];
-  const state = { project: 0, handles: [], selected: 0, mode: "auto", intensity: 0, grain: 0, page: 0 };
+  const state = { project: 0, handles: [], selected: 0, mode: "light", intensity: 0, grain: 0, page: 0 };
 
   // Color math -----------------------------------------------------------------
   const rgb = ({ h, s, b }) => {
@@ -74,17 +75,15 @@
     }
   };
   /** The page's colors for a theme. Lightness is fixed per role; the theme gives hue and strength. */
-  function pageColors(handles, intensity, grain, dark) {
+  function pageColors(handles, intensity, grain) {
     const [a, b = a, c = b] = handles.map(oklchOf).map(({ c, h }) => ({ h, k: Math.min(1, c / 0.13) * (0.45 + 0.55 * intensity) }));
     const at = (L, C, t) => ok(L, C * t.k, t.h);
     return {
-      "--ground": at(dark ? 0.26 : 0.33, 0.115, a), "--ground-2": at(dark ? 0.31 : 0.385, 0.12, a),
-      "--on-ground": at(0.97, 0.012, a), "--on-ground-2": at(0.85, 0.035, a),
+      "--ground": at(0.925, 0.06, a), "--deep": at(0.33, 0.115, a), "--on-deep": at(0.97, 0.012, a),
       "--main": at(0.86, 0.15, b), "--on-main": at(0.24, 0.05, b),
-      "--paper": at(dark ? 0.18 : 0.98, dark ? 0.018 : 0.008, a), "--card": at(dark ? 0.225 : 1, dark ? 0.022 : 0, a),
-      "--ink": at(dark ? 0.96 : 0.23, dark ? 0.01 : 0.04, a), "--text": at(dark ? 0.8 : 0.42, 0.025, a),
-      "--line": at(dark ? 0.32 : 0.89, 0.02, a), "--accent": at(dark ? 0.83 : 0.46, 0.14, a),
-      "--f1": at(dark ? 0.36 : 0.86, 0.085, a), "--f2": at(dark ? 0.38 : 0.88, 0.1, b), "--f3": at(dark ? 0.36 : 0.84, 0.085, c.h === b.h ? { h: (a.h + b.h) / 2, k: a.k } : c),
+      "--paper": at(0.985, 0.006, a), "--card": "rgb(255, 255, 255)",
+      "--ink": at(0.23, 0.04, a), "--text": at(0.4, 0.03, a), "--line": at(0.89, 0.02, a), "--accent": at(0.46, 0.14, a),
+      "--f1": at(0.86, 0.085, a), "--f2": at(0.89, 0.1, b), "--f3": at(0.86, 0.085, c.h === b.h ? { h: (a.h + b.h) / 2, k: a.k } : c),
       "--grain": (grain * 0.3).toFixed(3),
     };
   }
@@ -153,10 +152,7 @@
     bg.style.background = `linear-gradient(155deg, ${stops.map((c) => css(c, strength)).join(", ")}), linear-gradient(${base}, ${base}), ${dark ? "#1b1a20" : "#d9d7e0"}`;
     mini.toggleAttribute("data-dark", dark);
     editor.toggleAttribute("data-dark", dark);
-    const page = document.documentElement;
-    for (const [name, value] of Object.entries(pageColors(state.handles, state.intensity, state.grain, dark))) page.style.setProperty(name, value);
-    const look = dark ? "dark" : "light";
-    if (page.dataset.theme !== look) { page.dataset.theme = look; window.refreshClips?.(); }
+    for (const [name, value] of Object.entries(pageColors(state.handles, state.intensity, state.grain))) document.documentElement.style.setProperty(name, value);
     [...spaces.children].forEach((b, i) => { b.setAttribute("aria-checked", String(i === state.project)); b.tabIndex = i === state.project ? 0 : -1; });
     grainLayer.style.opacity = String(state.grain * (dark ? 0.22 : 0.35));
   }

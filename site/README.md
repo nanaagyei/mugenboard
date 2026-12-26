@@ -7,7 +7,8 @@ app's theme editor sits in the opening screen, and the whole page wears the them
   The "Coming next" section is a promise: move an item up to the features when it ships.
 - `theme.js`: the theme editor, with the app's math, over a small window with three projects. The page's
   colors are worked out from the theme in OKLCH: lightness is fixed per role, so text stays readable in
-  every hue. `styles.css` starts with the first project's colors for the moment before it runs; when you
+  every hue. The page is always light; the editor's light and dark buttons
+  change the small window, as they do in the app. `styles.css` starts with the first project's colors for the moment before it runs; when you
   change that theme or `pageColors`, copy the new values there.
 - `shared/facts.js`: the version and links. The Pages workflow writes the latest release's version
   into it; while there is no release the download buttons lead to the build steps.
