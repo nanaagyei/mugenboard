@@ -29,7 +29,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 |---|---|---|---|---|
 | macOS | 104 | 11 | 13 | 128 |
 | Windows | 96 | 21 | 11 | 128 |
-| Linux | 41 | 52 | 35 | 128 |
+| Linux | 42 | 53 | 33 | 128 |
 
 Headline gaps:
 
@@ -41,7 +41,7 @@ Headline gaps:
 - **Windows** matches macOS on everyday features but is capped by its bridge:
   `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
-  management, commits, menu bar, settings search, edit sheet). Its single binary delegates all arguments to the core CLI, so it is
+  management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
 - **Cycles are missing in all three GUIs and in the CLI/MCP**: the core store has full CRUD
   (reachable only through UniFFI/FFI, called by no GUI); cycle data round-trips through
@@ -78,7 +78,7 @@ Headline gaps:
 | Archive / restore project | ✅ | ✅ | ◐ restore via Settings list only |
 | Delete project with confirmation | ✅ cascading-delete warning | ✅ | ✅ |
 | Project Settings | ◐ name/key/notes/repo/icon/label renames/new label atomic on Save; label color and delete write immediately | ◐ labels write immediately; refused key does not roll them back | ◐ name/key/icon/theme only; no notes, repo, or label editing |
-| Git repository linking in GUI | ✅ path field + folder chooser | ✅ Git Repository… in the project menu, path field | ❌ CLI |
+| Git repository linking in GUI | ✅ path field + folder chooser | ✅ Git Repository… in the project menu, path field | ✅ Git repository… in the project menu, path field + folder chooser |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in both tabs; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
 | Tabs Overview/Board/Modules/Labels with shortcuts | ✅ ⌘1–4 | ✅ Ctrl+1–4 | ◐ tabs exist, no shortcuts |
@@ -112,13 +112,13 @@ Headline gaps:
 |---|---|---|---|
 | Inspector panel with Details/History tabs | ✅ 330pt right-side panel, Board tab (Kanban or List) | ✅ 356px column, resizable from 320px and persisted, Board tab (Kanban or List) | ✅ 360px column beside the page |
 | Inspector panel resize by dragging its edge | ✅ from 300pt until the page has 400pt left, persisted | ✅ from 320px, persisted | ❌ fixed 360px |
-| Expand panel to full edit sheet (⌘O) | ✅ | ✅ Ctrl+O | ❌ no expand sheet anywhere |
+| Expand panel to full edit sheet (⌘O) | ✅ | ✅ Ctrl+O | ◐ Edit in the panel or Ctrl+O opens the form (640px); no commit field |
 | Title/notes autosave with dirty indicator | ✅ 2s pause, Return, blur, or ✓ | ✅ 2s pause, ✓ buttons, Return, blur | ◐ Return or focus-leave only (title, notes, due); no ✓, no timer |
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
 | Labels editor in panel | ✅ chips + "+" toggle menu | ✅ chips + toggle menu | ✅ checkboxes, saved when popover closes |
 | Due date editing | ✅ calendar picker with Today / No Due Date in panel; quick presets in sheet | ✅ calendar, Today and clear in panel; presets in sheet | ◐ calendar with Today, Clear and keyboard entry in the panel, no sheet presets |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
-| New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create-only dialog (no edit mode); no labels or commit fields; free-text due; create-then-update in two steps, always at the lane end |
+| New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create, 640px edit; labels; calendar for the due date, a wrong date is marked in place; no commit field; create-then-update in two steps, always at the lane end |
 | "Create more" (keep entering tasks) | ✅ | ✅ | ❌ |
 | Copy task ID | ✅ panel, menus (⌥⌘C for full commit hash) | ✅ panel and card menu | ✅ click the ID in the panel or use the card and row context menus |
 | Delete task with optional confirmation | ✅ setting "Ask before deleting" | ✅ same setting | ◐ always confirms; no setting |

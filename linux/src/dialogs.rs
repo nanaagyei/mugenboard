@@ -12,6 +12,7 @@ use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
 use openboard_core::{ImportMode, NewProject, Project, TaskItem, TaskStatus, ThemeMode};
 
+use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Item, Rgb};
 use crate::{A, View, pickers};
 
@@ -120,15 +121,50 @@ pub fn prompt(app: &A, title: &str, initial: &str, f: impl Fn(String) + 'static)
 
 /// The New work item form. `lane` picks the lane; without one it is the first To Do lane.
 pub fn new_task(app: &A, lane: Option<String>) {
-    let (lanes, modules) = {
+    task_form(app, lane, None);
+}
+
+/// The same form on an existing item. Nothing is saved before Save, and only what was changed in
+/// the form is, so an edit an agent makes meanwhile to another field stays.
+pub fn edit_task(app: &A, id: &str) {
+    // A panel field saves as it loses the focus: let it, so the form starts from what was typed.
+    gtk::prelude::GtkWindowExt::set_focus(&app.win, None::<&gtk::Widget>);
+    match app.store.task(id.to_string()) {
+        Ok(Some(task)) => task_form(app, None, Some(task)),
+        Ok(None) => app.refresh(),
+        Err(error) => app.error(&error.to_string()),
+    }
+}
+
+pub fn edit_selected(app: &A) {
+    let selected = app.st.borrow().selected.clone();
+    if let Some(id) = selected {
+        edit_task(app, &id);
+    }
+}
+
+/// `labels` with the ones checked and unchecked in a form that started from `base`.
+fn edited_labels(now: &[String], base: &[String], chosen: &[String]) -> Vec<String> {
+    let mut labels: Vec<String> = now.iter().filter(|id| chosen.contains(id) || !base.contains(id)).cloned().collect();
+    labels.extend(chosen.iter().filter(|id| !base.contains(id) && !now.contains(id)).cloned());
+    labels
+}
+
+fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
+    let (lanes, modules, labels, seed_module, seed_labels) = {
         let s = app.st.borrow();
-        (s.lanes.clone(), s.modules.clone())
+        let (seed_module, seed_labels) = match &editing {
+            Some(task) => (task.module_id.clone(), task.label_ids.clone()),
+            None => s.filter.assign_context(&s.modules, &s.labels),
+        };
+        (s.lanes.clone(), s.modules.clone(), s.labels.clone(), seed_module, seed_labels)
     };
     if lanes.is_empty() {
         app.error("Create a project first.");
         return;
     }
-    let (window, body) = modal(app, "New work item", 520);
+    let heading = if editing.is_some() { "Edit work item" } else { "New work item" };
+    let (window, body) = modal(app, heading, if editing.is_some() { 640 } else { 520 });
     let title = gtk::Entry::new();
     title.set_placeholder_text(Some("Title"));
     body.append(&title);
@@ -138,9 +174,16 @@ pub fn new_task(app: &A, lane: Option<String>) {
     body.append(&copy_code);
     notes.set_wrap_mode(gtk::WrapMode::WordChar);
     notes.add_css_class("ob-notes");
-    notes.set_size_request(-1, 110);
-    body.append(&notes);
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(if editing.is_some() { 220 } else { 110 })
+        .max_content_height(360)
+        .propagate_natural_height(true)
+        .child(&notes)
+        .build();
+    body.append(&scroller);
 
+    let lane = editing.as_ref().map(|task| task.lane_id.clone()).or(lane);
     let lane_at = lane
         .and_then(|id| lanes.iter().position(|l| l.id == id))
         .or_else(|| lanes.iter().position(|l| l.status == TaskStatus::Todo))
@@ -159,42 +202,150 @@ pub fn new_task(app: &A, lane: Option<String>) {
     let mut module_names = vec!["None"];
     module_names.extend(modules.iter().map(|m| m.name.as_str()));
     let module_menu = gtk::DropDown::from_strings(&module_names);
+    let module_at =
+        seed_module.as_ref().and_then(|id| modules.iter().position(|m| &m.id == id)).map_or(0, |at| at as u32 + 1);
+    module_menu.set_selected(module_at);
     body.append(&field("Module", &module_menu));
-    let due = gtk::Entry::new();
-    due.set_placeholder_text(Some("YYYY-MM-DD"));
-    body.append(&field("Due date", &due));
+    let mut label_checks = Vec::new();
+    if !labels.is_empty() {
+        // Wraps: a project can have more labels than fit on one line.
+        let label_row = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .max_children_per_line(6)
+            .column_spacing(8)
+            .build();
+        for label in &labels {
+            let check = gtk::CheckButton::with_label(&label.name);
+            check.set_active(seed_labels.contains(&label.id));
+            label_row.append(&check);
+            label_checks.push((label.id.clone(), check));
+        }
+        body.append(&field("Labels", &label_row));
+    }
+    let due = DueField::new(editing.as_ref().and_then(|t| t.due_date.as_deref()), Leaving::Keep, |_| {});
+    body.append(&field("Due date", &due.row));
+    if let Some(task) = &editing {
+        title.set_text(&task.title);
+        notes.buffer().set_text(&task.notes);
+        kind_menu.set_selected(ui::KINDS.iter().position(|k| *k == task.kind).unwrap_or(0) as u32);
+        prio_menu.set_selected(ui::PRIOS.iter().position(|p| *p == task.priority).unwrap_or(0) as u32);
+    }
 
+    let action = if editing.is_some() { "Save" } else { "Create" };
     let (a, weak, title_field) = (app.clone(), window.downgrade(), title.clone());
-    let create = Rc::new(move || {
+    let submit = Rc::new(move || {
+        // Checked first, so a wrong date leaves no half-made item behind.
+        let Ok(due_date) = due.value() else { return };
         let lane = &lanes[(lane_menu.selected() as usize).min(lanes.len() - 1)];
-        let Some(created) = a.act(a.store.create_task(lane.id.clone(), title_field.text().to_string(), false)) else {
-            return;
+        let base = match &editing {
+            Some(task) => task.clone(),
+            None => match a.act(a.store.create_task(lane.id.clone(), title_field.text().to_string(), false)) {
+                Some(created) => created,
+                None => return,
+            },
         };
         let buffer = notes.buffer();
-        let due = due.text().trim().to_string();
         let edited = TaskItem {
+            title: if editing.is_some() { title_field.text().trim().to_string() } else { base.title.clone() },
             notes: buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string(),
             kind: ui::KINDS[(kind_menu.selected() as usize).min(3)],
             priority: ui::PRIOS[(prio_menu.selected() as usize).min(4)],
-            module_id: (module_menu.selected() as usize)
-                .checked_sub(1)
-                .and_then(|i| modules.get(i))
-                .map(|m| m.id.clone()),
-            due_date: (!due.is_empty()).then_some(due),
-            ..created.clone()
+            // Left alone, it stays, also when it's a module the menu can't list (an archived one).
+            module_id: match module_menu.selected() {
+                at if editing.is_some() && at == module_at => base.module_id.clone(),
+                at => (at as usize).checked_sub(1).and_then(|i| modules.get(i)).map(|m| m.id.clone()),
+            },
+            due_date,
+            ..base.clone()
         };
-        // The item exists either way; a refused detail (a bad date) is shown and can be fixed in the panel.
-        if edited != created {
-            a.act(a.store.update_task(edited));
+        let mut task = base.clone();
+        if edited != base {
+            match a.act(a.store.update_task_from(base.clone(), edited)) {
+                Some(updated) => task = updated,
+                // Refused (an empty title, say): the form stays open. A new item exists already.
+                None if editing.is_some() => return,
+                None => {}
+            }
         }
-        a.open_task(&created);
+        if lane.id != base.lane_id
+            && let Some(moved) = a.act(a.store.move_task(task.id.clone(), lane.id.clone(), 0))
+        {
+            task = moved;
+        }
+        let chosen: Vec<String> =
+            label_checks.iter().filter(|(_, check)| check.is_active()).map(|(id, _)| id.clone()).collect();
+        let labels = edited_labels(&task.label_ids, &base.label_ids, &chosen);
+        if labels != task.label_ids
+            && let Some(labeled) = a.act(a.store.set_task_labels(task.id.clone(), labels))
+        {
+            task = labeled;
+        }
+        let keep_filter = a.st.borrow().filter.matches(&task);
+        if keep_filter {
+            a.select(Some(task.id));
+        } else {
+            a.open_task(&task);
+        }
         if let Some(window) = weak.upgrade() {
             window.close();
         }
     });
-    let on_enter = create.clone();
+    let on_enter = submit.clone();
     title.connect_activate(move |_| on_enter());
-    body.append(&buttons(&window, "Create", move || create()));
+    body.append(&buttons(&window, action, move || submit()));
+    window.present();
+}
+
+/// Links a project to a local Git working tree, for commit ids. An empty path unlinks it.
+pub fn link_repository(app: &A, project: &Project) {
+    let current = match app.store.project_repository(project.id.clone()) {
+        Ok(path) => path.unwrap_or_default(),
+        Err(error) => return app.error(&error.to_string()),
+    };
+    let (window, body) = modal(app, "Git repository", 480);
+    let path = gtk::Entry::new();
+    path.set_text(&current);
+    path.set_placeholder_text(Some("/path/to/repository"));
+    path.set_hexpand(true);
+    let row = ui::hbox(8);
+    row.append(&path);
+    let (weak, entry) = (window.downgrade(), path.clone());
+    row.append(&ui::text_button("Choose…", "pill", move || {
+        let dialog = gtk::FileDialog::builder().title("Choose a repository").build();
+        let entry = entry.clone();
+        dialog.select_folder(weak.upgrade().as_ref(), gio::Cancellable::NONE, move |folder| {
+            if let Some(folder) = folder.ok().and_then(|f| f.path()) {
+                entry.set_text(&folder.to_string_lossy());
+            }
+        });
+    }));
+    body.append(&row);
+    body.append(&ui::lbl("Kept on this computer only. Leave it empty to unlink.", "dim small"));
+    let problem = ui::lbl("", "small problem");
+    problem.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    problem.set_wrap(true);
+    problem.set_max_width_chars(60);
+    problem.set_visible(false);
+    body.append(&problem);
+    let (a, pid, weak, entry) = (app.clone(), project.id.clone(), window.downgrade(), path.clone());
+    let save = Rc::new(move || {
+        let text = entry.text().trim().to_string();
+        match a.store.set_project_repository(pid.clone(), (!text.is_empty()).then_some(text)) {
+            Ok(()) => {
+                a.refresh();
+                if let Some(window) = weak.upgrade() {
+                    window.close();
+                }
+            }
+            Err(error) => {
+                problem.set_text(&error.to_string());
+                problem.set_visible(true);
+            }
+        }
+    });
+    let on_enter = save.clone();
+    path.connect_activate(move |_| on_enter());
+    body.append(&buttons(&window, "Save", move || save()));
     window.present();
 }
 
@@ -364,6 +515,8 @@ pub fn project_items(app: &A, project: &Project) -> Vec<Item> {
     items.push(ui::item("Edit Theme…", move || edit_theme(&a, &p)));
     let (a, p) = (app.clone(), project.clone());
     items.push(ui::item("Project Settings…", move || edit_project(&a, Some(p.clone()))));
+    let (a, p) = (app.clone(), project.clone());
+    items.push(ui::item("Git repository…", move || link_repository(&a, &p)));
     let (at, count) = {
         let s = app.st.borrow();
         (s.projects.iter().position(|p| p.id == project.id).unwrap_or(0), s.projects.len())
@@ -749,9 +902,10 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 11] = [
+            let commands: [Command; 12] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
+                ("Edit work item", "Ctrl O", edit_selected),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Show as Kanban", "", |a| a.set_list(false)),
@@ -834,4 +988,19 @@ pub fn palette(app: &A) {
     });
     window.add_controller(keys);
     window.present();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edited_labels;
+
+    #[test]
+    fn a_form_changes_only_the_labels_it_touched() {
+        let ids = |text: &str| text.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        // The form started from bug and design, dropped design, and added docs; an agent added perf.
+        assert_eq!(edited_labels(&ids("bug design perf"), &ids("bug design"), &ids("bug docs")), ids("bug perf docs"));
+        assert_eq!(edited_labels(&ids("bug perf"), &ids("bug"), &ids("bug")), ids("bug perf"));
+        // An agent removed bug meanwhile, and the form left it alone.
+        assert_eq!(edited_labels(&ids("perf"), &ids("bug"), &ids("bug")), ids("perf"));
+    }
 }

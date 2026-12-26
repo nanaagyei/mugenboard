@@ -85,8 +85,12 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_task",
-        description: "Get one work item by id (WEB-12), with its notes and its change history.",
-        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+        description: "Get one work item by id (WEB-12). Set brief to true for current state, links, attachments and the last 600 characters of notes without history.",
+        schema: || {
+            json!({ "type": "object", "properties": {
+            "id": { "type": "string" }, "brief": { "type": "boolean" }
+        }, "required": ["id"] })
+        },
     },
     Tool {
         name: "search_tasks",
@@ -333,6 +337,19 @@ pub const TOOLS: &[Tool] = &[
         schema: || json!({"type":"object", "properties":{"id":{"type":"string"}, "actor":{"type":"string"}}, "required":["id"]}),
     },
     Tool {
+        name: "list_changes",
+        description: "What changed on work items since you last looked, oldest first: created, archived, restored, deleted, and changes to title, notes, lane, priority, type, due date, labels, and module. Pass the answer's `latest` as `since` next time; `more` means call again now. Without `since`, the newest changes. `not_actor` leaves out your own.",
+        schema: || {
+            json!({"type":"object", "properties":{
+                "since":{"type":"integer", "minimum":0},
+                "project":{"type":"string"},
+                "actor":{"type":"string"},
+                "not_actor":{"type":"string"},
+                "limit":{"type":"integer", "minimum":1, "maximum":200, "description":"50 when left out"}
+            }})
+        },
+    },
+    Tool {
         name: "restore_change",
         description: "Set back the value a History entry set (its `change` id, t12 or e12), as a new edit that every device takes. Brings back an item deleted on another device too.",
         schema: || json!({"type":"object", "properties":{"change":{"type":"string"}}, "required":["change"]}),
@@ -455,6 +472,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "remove_attachment" => remove_attachment(store, &args),
         "import_file" => import_file(store, &args),
         "get_history" => get_history(store, &args),
+        "list_changes" => list_changes(store, &args),
         // Connector links are on the command only until connectors get permissions; agents see
         // them read-only in `get_task`.
         "connect_task" => connect_task(store, &args),
@@ -529,13 +547,23 @@ impl Args {
         self.0.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn list(&self, key: &str) -> Option<Vec<String>> {
-        match self.0.get(key)? {
-            Value::Array(items) => Some(items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()),
-            Value::String(text) => {
-                Some(text.split(',').map(|part| part.trim().to_string()).filter(|p| !p.is_empty()).collect())
+    // An empty list clears labels, so never turn a malformed array into a shorter list.
+    fn list(&self, key: &str) -> Result<Option<Vec<String>>, CoreError> {
+        match self.0.get(key) {
+            Some(Value::Array(items)) => {
+                let mut values = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    let text = item
+                        .as_str()
+                        .ok_or_else(|| CoreError::invalid(format!("'{key}[{index}]' must be a string.")))?;
+                    values.push(text.to_string());
+                }
+                Ok(Some(values))
             }
-            _ => None,
+            Some(Value::String(text)) => {
+                Ok(Some(text.split(',').map(|part| part.trim().to_string()).filter(|p| !p.is_empty()).collect()))
+            }
+            _ => Ok(None),
         }
     }
 }
@@ -594,6 +622,21 @@ impl Context {
             value["has_notes"] = json!(true);
         }
         value
+    }
+
+    /// A raw value of a task's field as people see it: names for ids. One deleted since shows as null.
+    fn shown(&self, field: &str, value: &Value) -> Value {
+        let id = value.as_str().unwrap_or_default();
+        match field {
+            "lane_id" => json!(self.lanes.iter().find(|lane| lane.id == id).map(|lane| &lane.name)),
+            "module_id" => json!(self.modules.iter().find(|module| module.id == id).map(|module| &module.name)),
+            "label_ids" => {
+                let ids: Vec<&str> = value.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let named = self.labels.iter().filter(|label| ids.contains(&label.id.as_str()));
+                json!(named.map(|label| &label.name).collect::<Vec<_>>())
+            }
+            _ => value.clone(),
+        }
     }
 
     /// A lane by name ("In Progress") or status word ("doing", "to do", "done").
@@ -903,7 +946,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
     let lanes = args.text("status").filter(|s| !s.is_empty()).map(|s| context.lanes_matching(&s)).transpose()?;
     // The command sends `labels` (from --label); MCP sends `label`.
-    let label_names = args.text("label").filter(|s| !s.is_empty()).map(|s| vec![s]).or_else(|| args.list("labels"));
+    let label_names = args.text("label").filter(|s| !s.is_empty()).map(|s| vec![s]).or(args.list("labels")?);
     let label = label_names.filter(|names| !names.is_empty()).map(|names| context.label_ids(&names)).transpose()?;
     let module = args.text("module").filter(|s| !s.is_empty()).map(|s| context.module_id(&s)).transpose()?.flatten();
     let agent = args.name("agent")?.map(|s| normalize_agent(&s)).transpose()?;
@@ -913,8 +956,12 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         .filter(|s| !s.is_empty())
         .map(|s| parse_session(&s))
         .transpose()?;
-    let held = |task: &&TaskItem| {
-        agent.as_ref().is_none_or(|agent| &task.agent == agent)
+    // The filters both lists take.
+    let matches = |task: &&TaskItem| {
+        lanes.as_ref().is_none_or(|ids| ids.contains(&task.lane_id))
+            && label.as_ref().is_none_or(|ids| ids.iter().all(|id| task.label_ids.contains(id)))
+            && module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
+            && agent.as_ref().is_none_or(|agent| &task.agent == agent)
             && session.is_none_or(|session| task.agent_session == session)
     };
     let include_done = args.flag("include_done")
@@ -923,7 +970,9 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         });
     if args.flag("archived") {
         let archived = store.archived_tasks(context.project.id.clone())?;
-        return Ok(json!(archived.iter().filter(held).map(|task| context.task_json(task, false)).collect::<Vec<_>>()));
+        return Ok(json!(
+            archived.iter().filter(matches).map(|task| context.task_json(task, false)).collect::<Vec<_>>()
+        ));
     }
     // Board order: lane by lane, then each lane's order.
     let mut tasks = store.tasks(context.project.id.clone())?;
@@ -936,10 +985,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         .iter()
         .filter(|task| include_done || task.status != TaskStatus::Done)
         .filter(|task| !only_blocked || blocked_ids.contains(&task.id))
-        .filter(|task| lanes.as_ref().is_none_or(|ids| ids.contains(&task.lane_id)))
-        .filter(|task| label.as_ref().is_none_or(|ids| ids.iter().all(|id| task.label_ids.contains(id))))
-        .filter(|task| module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id)))
-        .filter(held)
+        .filter(matches)
         .map(|task| {
             let mut item = context.task_json(task, false);
             if blocked_ids.contains(&task.id) {
@@ -953,7 +999,8 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 
 fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
-    let mut value = context.task_json(&task, true);
+    let brief = args.flag("brief");
+    let mut value = context.task_json(&task, !brief);
     let blocked_ids: HashSet<String> = store.blocked_task_ids(Some(context.project.id.clone()))?.into_iter().collect();
     if blocked_ids.contains(&task.id) {
         value["blocked"] = json!(true);
@@ -973,7 +1020,24 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let attachments = store.attachments(task.id.clone())?;
     value["attachments"] =
         json!(attachments.iter().map(|attachment| format_attachment_json(store, attachment)).collect::<Vec<_>>());
-    value["history"] = json!(task_history(store, &task, None)?);
+    if brief {
+        // Appended handoffs are at the end. Slice at a character boundary, even for non-ASCII notes.
+        let start = task.notes.char_indices().rev().nth(599).map_or(0, |(i, _)| i);
+        value["notes"] = json!(&task.notes[start..]);
+        if start > 0 {
+            value["notes_truncated"] = json!(true);
+        }
+        if let Some(fields) = value.as_object_mut() {
+            fields.retain(|key, v| key != "has_notes" && !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()));
+        }
+        if let Some(links) = value.get_mut("links").and_then(Value::as_array_mut) {
+            for link in links {
+                *link = json!({ "relation": link["relation"], "target": link["target"] });
+            }
+        }
+    } else {
+        value["history"] = json!(task_history(store, &task, None)?);
+    }
     Ok(value)
 }
 
@@ -1019,6 +1083,94 @@ fn get_history(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(json!({ "project": project.key, "history": entries }))
 }
 
+/// A whole number, as MCP sends it or as the command does (text).
+fn number(args: &Args, key: &str) -> Result<Option<i64>, CoreError> {
+    let wrong = || CoreError::invalid(format!("'{key}' must be a whole number, 0 or more."));
+    let found = match args.0.get(key) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) => text.trim().parse().ok(),
+        Some(value) => value.as_i64(),
+    };
+    found.filter(|number| *number >= 0).map(Some).ok_or_else(wrong)
+}
+
+/// The change feed for agents: work items by their ids, with names instead of internal ids, and
+/// only what a person sees on an item.
+fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let since = number(args, "since")?;
+    let limit = number(args, "limit")?.unwrap_or(50).clamp(1, 200) as u32;
+    let project = args.text("project").filter(|p| !p.is_empty()).map(|p| project_by_key(store, &p)).transpose()?;
+    let (actor, not_actor) = (args.text("actor").unwrap_or_default(), args.text("not_actor").unwrap_or_default());
+    let (mut rows, newest) = {
+        let connection = store.connection();
+        // The newest number first: what is written after it comes next time, never not at all.
+        let newest = crate::feed::latest(&connection)?;
+        let wanted = crate::feed::TaskChanges {
+            since,
+            limit: limit + 1,
+            project_id: project.as_ref().map_or("", |project| &project.id),
+            actor: actor.trim(),
+            not_actor: not_actor.trim(),
+        };
+        (crate::feed::task_changes(&connection, &wanted)?, newest)
+    };
+    let cut = rows.len() > limit as usize;
+    if cut && since.is_some() {
+        rows.truncate(limit as usize);
+    } else if cut {
+        rows.remove(0);
+    }
+    // Only a list read from `since` goes on; the newest changes are complete at their end.
+    let more = cut && since.is_some();
+    let latest = rows.last().map(|row| row.seq).filter(|_| more).unwrap_or(newest);
+
+    let mut contexts: std::collections::HashMap<String, Context> = std::collections::HashMap::new();
+    for project in store.projects(true)? {
+        if rows.iter().any(|row| row.project_id == project.id) {
+            contexts.insert(project.id.clone(), Context::load(store, project)?);
+        }
+    }
+    let mut changes = Vec::new();
+    for row in &rows {
+        let context = contexts.get(&row.project_id);
+        let (number, title) = match store.task(row.task_id.clone())? {
+            Some(task) => (Some(task.number), Some(task.title)),
+            None => crate::feed::remembered_task(&store.connection(), &row.task_id)?,
+        };
+        let id = context.zip(number).map(|(context, number)| format!("{}-{number}", context.project.key));
+        let mut change = json!({ "seq": row.seq, "at": row.at, "actor": row.actor, "id": id, "title": title });
+        if row.op == "set" {
+            let shown = |value: &Value| context.map_or(Value::Null, |context| context.shown(&row.field, value));
+            change["field"] = json!(match row.field.as_str() {
+                "kind" => "type",
+                "due_date" => "due",
+                "lane_id" => "lane",
+                "module_id" => "module",
+                "label_ids" => "labels",
+                field => field,
+            });
+            // Notes can be long, and `get_task` has them.
+            if row.field != "notes" {
+                change["from"] = shown(&row.old);
+                change["to"] = shown(&row.new);
+            }
+        } else {
+            change["field"] = json!(match row.op.as_str() {
+                "create" => "created",
+                "archive" => "archived",
+                "restore" => "restored",
+                _ => "deleted",
+            });
+        }
+        changes.push(change);
+    }
+    let mut answer = json!({ "changes": changes, "latest": latest });
+    if more {
+        answer["more"] = json!(true);
+    }
+    Ok(answer)
+}
+
 fn search_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let limit = args.0.get("limit").and_then(Value::as_u64).unwrap_or(20).min(100) as u32;
     let found = store.search(args.required("query")?, limit)?;
@@ -1053,7 +1205,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         None => context.lane("todo").or_else(|_| context.lane("backlog"))?.clone(),
     };
     // Check everything before creating, so a bad label leaves no half-made task behind.
-    let labels = args.list("labels").map(|names| context.label_ids(&names)).transpose()?;
+    let labels = args.list("labels")?.map(|names| context.label_ids(&names)).transpose()?;
     let module_id = args.text("module").map(|name| context.module_id(&name)).transpose()?.flatten();
     let priority = args.text("priority").map(|p| parse_priority(&p)).transpose()?;
     let kind = args.text("type").map(|k| parse_kind(&k)).transpose()?;
@@ -1140,15 +1292,15 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         task.module_id = context.module_id(&module)?;
     }
     let mut labels = task.label_ids.clone();
-    if let Some(names) = args.list("labels") {
+    if let Some(names) = args.list("labels")? {
         labels = context.label_ids(&names)?;
     }
-    for id in args.list("add_labels").map(|names| context.label_ids(&names)).transpose()?.unwrap_or_default() {
+    for id in args.list("add_labels")?.map(|names| context.label_ids(&names)).transpose()?.unwrap_or_default() {
         if !labels.contains(&id) {
             labels.push(id);
         }
     }
-    let removed = args.list("remove_labels").map(|names| context.label_ids(&names)).transpose()?.unwrap_or_default();
+    let removed = args.list("remove_labels")?.map(|names| context.label_ids(&names)).transpose()?.unwrap_or_default();
     labels.retain(|id| !removed.contains(id));
     let lane =
         args.text("status").filter(|s| !s.is_empty()).map(|status| context.lane(&status).cloned()).transpose()?;
@@ -1427,7 +1579,7 @@ fn connector_state(store: &ProjectStore, args: &Args) -> Result<Value, CoreError
         let seq = seq.ok_or_else(|| CoreError::invalid("'position' is a change number (`seq`), 0 or more."))?;
         set.insert("position".into(), seq.to_string());
     }
-    let unset = args.list("unset").unwrap_or_default();
+    let unset = args.list("unset")?.unwrap_or_default();
     let clear = args.flag("clear");
     let state = if set.is_empty() && unset.is_empty() && !clear {
         store.connector_state(connector.clone())?
@@ -1707,6 +1859,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
+                "brief" if command == "show" || command == "changes" => {
+                    options.insert(key, json!(true));
+                }
                 "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear" => {
                     options.insert(key, json!(true));
                 }
@@ -1804,7 +1959,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "next_task"
         }
         "show" => {
-            exactly(1, "show <ID>")?;
+            exactly(1, "show <ID> [--brief]")?;
             options.insert("id".into(), json!(positional[0]));
             "get_task"
         }
@@ -1985,6 +2140,19 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             }
             options.insert("id".into(), json!(positional[0]));
             "delete_task"
+        }
+        "changes" if options.contains_key("brief") => {
+            let usage = "changes --brief [--since SEQ] [--project WEB] [--actor NAME] [--not-actor NAME] [--limit 50]";
+            exactly(0, usage)?;
+            options.remove("brief");
+            let known = ["since", "project", "actor", "not_actor", "limit"];
+            if let Some(other) = options.keys().find(|key| !known.contains(&key.as_str())) {
+                return Err(CoreError::invalid(format!(
+                    "Unexpected --{}. Usage: openboard {usage}",
+                    other.replace('_', "-")
+                )));
+            }
+            "list_changes"
         }
         "changes" => {
             exactly(0, "changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]")?;
@@ -2169,6 +2337,7 @@ mod tests {
             json!({ "position": "x" }),
             json!({ "set": ["novalue"] }),
             json!({ "set": ["=1"] }),
+            json!({ "unset": ["cursor", false] }),
         ] {
             let mut args = bad.clone();
             args["connector"] = json!("github");
@@ -2378,6 +2547,40 @@ mod tests {
         let cleared = run(&store, "update_task", json!({"id":"WEB-1", "commit_id":""})).unwrap();
         assert!(cleared["commit_id"].is_null() && cleared["commit_date"].is_null());
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_label_lists_leave_the_task_and_history_unchanged() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Fix the header" })).unwrap();
+        let get = || run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        run(&store, "update_task", json!({ "id": "WEB-1", "labels": ["Bug", "Design"] })).unwrap();
+        let before = get();
+        assert_eq!(before["labels"].as_array().unwrap().len(), 2);
+
+        for (key, values) in [
+            ("labels", json!([123])),
+            ("labels", json!(["Bug", 123])),
+            ("add_labels", json!(["Design", null])),
+            ("remove_labels", json!(["Bug", false])),
+        ] {
+            let args = json!({ "id": "WEB-1", "title": "Should not change", (key): values });
+            let error = run(&store, "update_task", args).unwrap_err();
+            assert!(error.to_string().contains(key), "{error}");
+            assert_eq!(get(), before);
+        }
+
+        run(&store, "update_task", json!({ "id": "WEB-1", "labels": [] })).unwrap();
+        assert_eq!(get()["labels"], json!([]));
+    }
+
+    #[test]
+    fn invalid_label_lists_are_refused_before_creating_or_filtering_tasks() {
+        let store = store();
+        let args = json!({ "project": "WEB", "title": "Bad labels", "labels": ["Bug", {}] });
+        assert!(run(&store, "create_task", args).is_err());
+        assert!(run(&store, "list_tasks", json!({ "project": "WEB", "labels": [123] })).is_err());
+        assert_eq!(run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap(), json!([]));
     }
 
     #[test]
@@ -2613,6 +2816,101 @@ mod tests {
     }
 
     #[test]
+    fn agents_list_what_changed_since_they_looked() {
+        let store = store();
+        let list = |args: Value| run(&store, "list_changes", args).unwrap();
+        let seen = |answer: &Value| {
+            let changes = answer["changes"].as_array().unwrap().iter();
+            changes
+                .map(|c| format!("{} {}", c["id"].as_str().unwrap(), c["field"].as_str().unwrap()))
+                .collect::<Vec<_>>()
+        };
+        run(&store, "create_task", json!({ "project": "WEB", "title": "First" })).unwrap();
+        let start = list(json!({}))["latest"].as_i64().unwrap();
+        assert_eq!(list(json!({ "since": start })), json!({ "changes": [], "latest": start }));
+
+        store.set_actor("claude");
+        run(&store, "update_task", json!({ "id": "WEB-1", "priority": "high" })).unwrap();
+        store.set_actor("");
+        run(&store, "update_task", json!({ "id": "WEB-1", "status": "done", "labels": ["Bug"], "notes": "Secret" }))
+            .unwrap();
+        run(&store, "update_task", json!({ "id": "WEB-1", "module": "Launch", "title": "Renamed" })).unwrap();
+        run(&store, "archive_task", json!({ "id": "WEB-1" })).unwrap();
+
+        let answer = list(json!({ "since": start }));
+        let find = |field: &str| {
+            answer["changes"].as_array().unwrap().iter().find(|c| c["field"] == field).unwrap_or(&Value::Null).clone()
+        };
+        assert_eq!((&find("lane")["from"], &find("lane")["to"]), (&json!("To Do"), &json!("Done")));
+        assert_eq!((&find("labels")["from"], &find("labels")["to"]), (&json!([]), &json!(["Bug"])));
+        assert_eq!(find("module")["to"], "Launch");
+        assert_eq!(find("priority")["actor"], "claude");
+        assert_eq!(find("archived")["title"], "Renamed");
+        assert!(!find("notes").is_null() && !answer.to_string().contains("Secret"));
+        // Nothing twice: a lane change isn't a status change too.
+        assert_eq!(answer["changes"].as_array().unwrap().len(), 7);
+        assert_eq!(seen(&list(json!({ "since": start, "actor": "Claude" }))), ["WEB-1 priority"]);
+        assert_eq!(seen(&list(json!({ "since": start, "not_actor": "claude" }))).len(), 6);
+
+        // In parts, following `latest`, gives the same list.
+        let (mut since, mut parts) = (start, Vec::new());
+        loop {
+            let part = list(json!({ "since": since, "limit": 3 }));
+            parts.extend(part["changes"].as_array().unwrap().clone());
+            since = part["latest"].as_i64().unwrap();
+            if part.get("more").is_none() {
+                break;
+            }
+        }
+        assert_eq!(json!(parts), answer["changes"]);
+        assert_eq!(since, answer["latest"]);
+
+        // Without `since`, the newest ones; a deleted item keeps its id and title.
+        run(&store, "delete_task", json!({ "id": "WEB-1" })).unwrap();
+        let newest = list(json!({ "limit": 2 }));
+        assert_eq!(seen(&newest), ["WEB-1 archived", "WEB-1 deleted"]);
+        assert_eq!(newest["changes"][1]["title"], "Renamed");
+        assert!(newest.get("more").is_none());
+
+        for bad in [json!({ "since": -1 }), json!({ "since": "x" }), json!({ "project": "NOPE" })] {
+            assert!(run(&store, "list_changes", bad).is_err());
+        }
+        let Command::Tool(tool, args) = parse_command(&argv("changes|--brief|--since|4|--not-actor|claude")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((tool, &args), ("list_changes", &json!({ "since": "4", "not_actor": "claude" })));
+        assert!(run(&store, tool, args).is_ok());
+        assert!(parse_command(&argv("changes|--brief|--follow")).is_err());
+    }
+
+    #[test]
+    fn the_archived_list_filters_by_module_label_and_lane() {
+        let store = store();
+        for args in [
+            json!({ "project": "WEB", "title": "In a module", "module": "Launch" }),
+            json!({ "project": "WEB", "title": "Labelled", "labels": ["Bug"] }),
+            json!({ "project": "WEB", "title": "Finished", "status": "done" }),
+        ] {
+            let id = run(&store, "create_task", args).unwrap()["id"].clone();
+            run(&store, "archive_task", json!({ "id": id })).unwrap();
+        }
+        let ids = |filter: &str, value: Value| {
+            let mut args = json!({ "project": "WEB", "archived": true });
+            args[filter] = value;
+            let listed = run(&store, "list_tasks", args).unwrap();
+            let mut ids: Vec<String> =
+                listed.as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids("module", json!("Launch")), ["WEB-1"]);
+        assert_eq!(ids("label", json!("Bug")), ["WEB-2"]);
+        assert_eq!(ids("status", json!("done")), ["WEB-3"]);
+        assert_eq!(ids("archived", json!(true)), ["WEB-1", "WEB-2", "WEB-3"]);
+    }
+
+    #[test]
     fn mcp_requires_the_agent_to_release() {
         let store = store();
         run(&store, "create_task", json!({ "project": "WEB", "title": "Fix header" })).unwrap();
@@ -2794,6 +3092,7 @@ mod tests {
                 "add_attachment",
                 "remove_attachment",
                 "get_history",
+                "list_changes",
                 "restore_change"
             ]
         );
@@ -2867,6 +3166,28 @@ mod tests {
         assert_eq!(shown["history"][0]["actor"], "codex");
         assert_eq!(shown["history"][1]["actor"], "claude-code");
         assert_eq!(shown["history"][2]["actor"], "");
+    }
+
+    #[test]
+    fn brief_task_keeps_dependencies_and_the_unicode_note_tail_without_history() {
+        let store = store();
+        let notes = format!("{}🦀", "ş".repeat(600));
+        run(&store, "create_task", json!({ "project": "WEB", "title": "First" })).unwrap();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Second", "notes": notes })).unwrap();
+        run(&store, "link_task", json!({ "id": "WEB-1", "kind": "blocks", "target": "WEB-2" })).unwrap();
+        let Command::Tool(tool, args) = parse_command(&argv("show|WEB-2|--brief")).unwrap() else { panic!() };
+        let short = run(&store, tool, args).unwrap();
+        assert_eq!(short["notes"], &notes["ş".len()..]);
+        assert_eq!(short["notes_truncated"], true);
+        assert_eq!(short["blocked"], true);
+        assert_eq!(short["links"], json!([{"relation":"blocked_by","target":"WEB-1"}]));
+        assert!(short.get("history").is_none());
+        let full = run(&store, "get_task", json!({ "id": "WEB-2" })).unwrap();
+        assert_eq!(full["notes"], notes);
+        assert!(full["history"].is_array());
+        let first = run(&store, "get_task", json!({ "id":"WEB-1", "brief":true })).unwrap();
+        assert_eq!(first["notes"], "");
+        assert!(first.get("notes_truncated").is_none());
     }
 
     #[test]

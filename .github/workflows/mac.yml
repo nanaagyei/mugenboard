@@ -4,7 +4,7 @@ name: Mac
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "mac/**"
       - "core/**"

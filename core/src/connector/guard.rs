@@ -11,8 +11,8 @@ use crate::error::CoreError;
 /// The permission a tool needs, or `None` for tools no connector may use.
 fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
-        "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_connections"
-        | "list_attachments" | "export_data" => Permission::Read,
+        "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_changes"
+        | "list_connections" | "list_attachments" | "export_data" => Permission::Read,
         "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task" | "archive_task"
         | "restore_task" | "link_task" | "unlink_task" | "add_attachment" | "remove_attachment" | "restore_change" => {
             Permission::WriteTasks
