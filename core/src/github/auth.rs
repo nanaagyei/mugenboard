@@ -14,8 +14,8 @@ use super::http::{Answer, Http};
 use crate::connector::{Connectors, secrets::Secrets};
 use crate::error::CoreError;
 
-/// The client id of Mugen's GitHub App. Public, not a secret. Empty until the app is registered.
-const CLIENT_ID: &str = "";
+/// The client id of Mugen's GitHub App. Public, not a secret.
+const CLIENT_ID: &str = "Iv23liN6uiJMcd2onlu6";
 
 /// Where the session sits among the secrets. The space keeps it apart from any connector's id.
 const OWNER: &str = "mugen github";
