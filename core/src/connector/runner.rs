@@ -359,12 +359,13 @@ pub fn format_time(millis: i64) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-/// The `openboard` command a connector calls back: this executable when it is the command, or the
-/// command beside the app (`Contents/Helpers/openboard`) when the app itself is running.
+/// The command a connector calls back: this executable when it is the command (installed as `mugen`,
+/// also reachable as `openboard`), or the command beside the app (`Contents/Helpers/mugen`) when the
+/// app itself is running.
 pub fn helper_path() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("openboard"));
-    let name = if cfg!(windows) { "openboard.exe" } else { "openboard" };
-    if exe.file_name().is_some_and(|file| file == name) {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("mugen"));
+    let name = if cfg!(windows) { "mugen.exe" } else { "mugen" };
+    if exe.file_stem().is_some_and(|file| file == "mugen" || file == "openboard") {
         return exe;
     }
     let beside_app = exe.parent().and_then(Path::parent).map(|contents| contents.join("Helpers").join(name));

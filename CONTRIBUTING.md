@@ -64,7 +64,7 @@ Start the title with the part of Mugen it changes, then a colon:
 | `Mac:`     | the macOS app in `mac/`                                             |
 | `Windows:` | the Windows app in `windows/`                                       |
 | `Linux:`   | the Linux app in `linux/`                                           |
-| `Agents:`  | the `openboard` command and MCP server, and `AGENTS.md`             |
+| `Agents:`  | the `mugen` command and MCP server, and `AGENTS.md`             |
 | `Site:`    | the website in `site/`                                              |
 | `Docs:`    | the README, this guide, and other documentation                     |
 | `Build:`   | `build.sh`, the scripts in `mac/tools/`, CI workflows, and packaging |

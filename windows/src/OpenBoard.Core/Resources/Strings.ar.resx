@@ -596,7 +596,7 @@
     <value>اختصارات لوحة المفاتيح…</value>
   </data>
   <data name="Cmd_AgentGuide" xml:space="preserve">
-    <value>الوكلاء وأمر openboard…</value>
+    <value>الوكلاء وأمر mugen…</value>
   </data>
   <data name="Cmd_About" xml:space="preserve">
     <value>حول Mugen</value>
@@ -1238,14 +1238,14 @@
 {1}</value>
   </data>
   <data name="Help_AgentsTitle" xml:space="preserve">
-    <value>الوكلاء وأمر openboard</value>
+    <value>الوكلاء وأمر mugen</value>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>يتضمّن Mugen أداة openboard بجانب التطبيق، ليقرأ الوكلاء عناصر العمل ويعدّلوها عبرها أو عبر خادم MCP:
+    <value>يتضمّن Mugen أداة mugen بجانب التطبيق، ليقرأ الوكلاء عناصر العمل ويعدّلوها عبرها أو عبر خادم MCP:
 
 {0}
 
-فعّل الإعدادات › عام › «إضافة openboard إلى PATH» لاستخدامه من أي طرفية. يظهر كل تعديل في التطبيق خلال ثانية ويُحفظ في سجل عنصر العمل.</value>
+فعّل الإعدادات › عام › «إضافة mugen إلى PATH» لاستخدامه من أي طرفية. يظهر كل تعديل في التطبيق خلال ثانية ويُحفظ في سجل عنصر العمل.</value>
   </data>
   <data name="Help_ShortcutsTitle" xml:space="preserve">
     <value>اختصارات لوحة المفاتيح</value>
@@ -1419,10 +1419,10 @@
     <value>التأكيد قبل حذف المهام</value>
   </data>
   <data name="Setting_CommandPath" xml:space="preserve">
-    <value>إضافة openboard إلى PATH</value>
+    <value>إضافة mugen إلى PATH</value>
   </data>
   <data name="Setting_CommandPath_Desc" xml:space="preserve">
-    <value>يتيح للوكلاء والطرفيات تشغيل أمر openboard وخادم MCP التابع له (openboard mcp). المجلد: {0}</value>
+    <value>يتيح للوكلاء والطرفيات تشغيل أمر mugen وخادم MCP التابع له (mugen mcp). المجلد: {0}</value>
   </data>
   <data name="Setting_CopyMcpCommand" xml:space="preserve">
     <value>نسخ أمر MCP</value>

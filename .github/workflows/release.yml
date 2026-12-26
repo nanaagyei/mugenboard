@@ -100,8 +100,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist/Mugen
-          cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
-          cp site/shared/icons/mugen-dark.png dist/Mugen/openboard.png
+          cp linux/target/release/openboard dist/Mugen/mugen
+          cp linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/Mugen/
+          cp site/shared/icons/mugen-dark.png dist/Mugen/mugen.png
           tar -C dist -czf "dist/Mugen-$version-linux-x86_64.tar.gz" Mugen
           cp "dist/Mugen-$version-linux-x86_64.tar.gz" dist/Mugen-linux-x86_64.tar.gz
       - name: Attach to the release
@@ -154,12 +155,12 @@ jobs:
         shell: pwsh
         run: |
           foreach ($arch in 'x64', 'arm64') {
-            foreach ($file in 'Mugen.exe', 'bin/openboard.exe', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
+            foreach ($file in 'Mugen.exe', 'bin/mugen.exe', 'bin/openboard.cmd', 'openboard_core.dll', 'Microsoft.UI.Xaml.dll', 'resources.pri') {
               $path = "dist/Mugen-windows-$arch/$file"
               if (-not (Test-Path $path)) { Write-Host "missing $path"; exit 1 }
             }
           }
-          $guide = & dist/Mugen-windows-x64/bin/openboard.exe help 2>&1 | Out-String
+          $guide = & dist/Mugen-windows-x64/bin/mugen.exe help 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
       - name: Pack
         shell: pwsh

@@ -1,7 +1,7 @@
 # Working with Mugen tasks
 
-Mugen is a local project manager. You can read and change its work items with the `openboard`
-command, or with its MCP server (`openboard mcp`). Both use the same rules as the app, every change
+Mugen is a local project manager. You can read and change its work items with the `mugen`
+command, or with its MCP server (`mugen mcp`). Both use the same rules as the app, every change
 shows in the app within a second, and each edit is kept in the task's History.
 
 ## Names
@@ -11,114 +11,114 @@ shows in the app within a second, and each edit is kept in the task's History.
 - Status is a lane. Use the lane name ("In Progress", "Review") or a status word:
   `backlog`, `todo`, `doing`, `done`. A project may have several lanes of one status.
 - Labels and modules are named per project. Unknown names are refused with the list of real ones;
-  run `openboard projects` to see them, or create them with `label-add` / `module-add` (`create_label` / `create_module`).
+  run `mugen projects` to see them, or create them with `label-add` / `module-add` (`create_label` / `create_module`).
 - Priority: `none`, `low`, `medium`, `high`, `urgent`. Type: `task`, `bug`, `feature`, `improvement`.
 - Due dates are `YYYY-MM-DD`.
 
 ## Command
 
-Every command prints JSON. Errors go to stderr with exit code 1 and say what to fix.
+The command is `mugen`; `openboard`, its first name, runs the same thing. Every command prints JSON. Errors go to stderr with exit code 1 and say what to fix.
 
 ```
-openboard projects                                  projects, keys, lanes, labels, modules
-openboard repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
-openboard tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
+mugen projects                                  projects, keys, lanes, labels, modules
+mugen repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
+mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
               [--agent claude] [--session working]
                                                     open work items in board order (--blocked shows only blocked items,
                                                     --all adds done, --archived lists the archived ones instead)
-openboard next [WEB] [--label Bug] [--module Launch] top open To Do item by priority, due date, and position
-openboard show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`)
-openboard show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
-openboard search "header bug" [--limit 20]          search every project
-openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
+mugen next [WEB] [--label Bug] [--module Launch] top open To Do item by priority, due date, and position
+mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`)
+mugen show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
+mugen search "header bug" [--limit 20]          search every project
+mugen add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--commit-id abc1234]
               [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch] [--top]
-openboard label-add WEB "Perf" [--color orange]     create a label in a project
-openboard module-add WEB "Checkout" [--description …] create a module in a project
-openboard label-edit WEB Bug [--name …] [--color …] rename or recolor a label
-openboard module-edit WEB Launch [--name …] [--description …]
-openboard project-add "Mobile App" [--key APP] [--icon …] [--color teal]
-openboard project-edit WEB [--name …] [--key …] [--icon …] [--color …] [--notes …]
-openboard lane-add WEB Review --status doing [--index N]
+mugen label-add WEB "Perf" [--color orange]     create a label in a project
+mugen module-add WEB "Checkout" [--description …] create a module in a project
+mugen label-edit WEB Bug [--name …] [--color …] rename or recolor a label
+mugen module-edit WEB Launch [--name …] [--description …]
+mugen project-add "Mobile App" [--key APP] [--icon …] [--color teal]
+mugen project-edit WEB [--name …] [--key …] [--icon …] [--color …] [--notes …]
+mugen lane-add WEB Review --status doing [--index N]
                                                     a board lane (todo, doing, done); N counts from
                                                     0 after the backlog
-openboard lane-edit WEB Review [--name …] [--status …] [--index N]
+mugen lane-edit WEB Review [--name …] [--status …] [--index N]
                                                     tasks in it follow a new status
-openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
+mugen edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--commit-id abc1234 | --no-commit-id]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
               [--agent-session blocked | working --agent claude --claim KEY]
-openboard claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
+mugen claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
                                                     prints the claim KEY, yours alone
-openboard release WEB-12 [--agent claude --claim KEY]
+mugen release WEB-12 [--agent claude --claim KEY]
                                                     hand it back unfinished, for another agent
-openboard move WEB-12 "In Progress"                 same as edit --status
-openboard done WEB-12                               move to the Done lane
-openboard archive WEB-12                            hide it from the board; kept, with its history
-openboard restore WEB-12                            bring an archived item back to its lane
-openboard history WEB-12 [--actor codex]            the item's History; each entry has a `change` id
-openboard history WEB [--actor codex]               History of the project, its lanes, labels, modules
-openboard restore-change t12                        set back the value that History entry set, as a
+mugen move WEB-12 "In Progress"                 same as edit --status
+mugen done WEB-12                               move to the Done lane
+mugen archive WEB-12                            hide it from the board; kept, with its history
+mugen restore WEB-12                            bring an archived item back to its lane
+mugen history WEB-12 [--actor codex]            the item's History; each entry has a `change` id
+mugen history WEB [--actor codex]               History of the project, its lanes, labels, modules
+mugen restore-change t12                        set back the value that History entry set, as a
                                                     new edit (brings back an item deleted elsewhere)
-openboard link WEB-12 blocks WEB-15                 link items (`blocks`, `relates`) or add `evidence` (<url-or-path>)
-openboard unlink WEB-12 <link-id>                   remove a link by its id from `show`
-openboard attach WEB-12 /path/to/file [--name …]    copy a local file (up to 100 MB) onto an item
-openboard attachments WEB-12                        list an item's attachments with `path` and `exists`
-openboard detach WEB-12 <attachment-id>             remove an attachment by its id from `show` or `attachments`
-openboard connect WEB-12 github "o/r#24" [--url …]  for connectors (command only): tie an item to one
+mugen link WEB-12 blocks WEB-15                 link items (`blocks`, `relates`) or add `evidence` (<url-or-path>)
+mugen unlink WEB-12 <link-id>                   remove a link by its id from `show`
+mugen attach WEB-12 /path/to/file [--name …]    copy a local file (up to 100 MB) onto an item
+mugen attachments WEB-12                        list an item's attachments with `path` and `exists`
+mugen detach WEB-12 <attachment-id>             remove an attachment by its id from `show` or `attachments`
+mugen connect WEB-12 github "o/r#24" [--url …]  for connectors (command only): tie an item to one
                                                     outside item per connector (again moves it)
-openboard connections [WEB-12] [--connector github] [--outside-id "o/r#24"]
+mugen connections [WEB-12] [--connector github] [--outside-id "o/r#24"]
                                                     outside links; with --outside-id, the item it's tied to
-openboard connect-state WEB-12 github '{"title":"…"}'
+mugen connect-state WEB-12 github '{"title":"…"}'
                                                     what both sides last agreed on ('' clears)
-openboard disconnect WEB-12 github                  untie it; nothing changes over there
-openboard delete WEB-12 --yes                       delete for good (no undo); prefer archive
-openboard export [FILE] [--project WEB]             all data, or one project, as an export file
+mugen disconnect WEB-12 github                  untie it; nothing changes over there
+mugen delete WEB-12 --yes                       delete for good (no undo); prefer archive
+mugen export [FILE] [--project WEB]             all data, or one project, as an export file
                                                     (printed when there is no FILE)
-openboard import FILE [--replace --yes]             add an export file's items (same ids are
+mugen import FILE [--replace --yes]             add an export file's items (same ids are
                                                     overwritten); --replace deletes everything first;
                                                     attached files come back from `attachments/`
                                                     beside FILE or from the app's backups
-openboard import-file WEB export.csv                import Jira CSV, Linear CSV, or GitHub gh JSON offline
-openboard changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]
+mugen import-file WEB export.csv                import Jira CSV, Linear CSV, or GitHub gh JSON offline
+mugen changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]
                                                     every change after SEQ, one JSON line each
                                                     (--follow keeps printing new ones; leave out
                                                     what device ID made), for sync and connectors;
                                                     --connector starts at its saved position and
                                                     leaves out its own writes (OPENBOARD_ACTOR=NAME)
-openboard changes --brief [--since SEQ] [--project WEB] [--actor codex] [--not-actor claude] [--limit 50]
+mugen changes --brief [--since SEQ] [--project WEB] [--actor codex] [--not-actor claude] [--limit 50]
                                                     what people see change on work items, by id and name;
                                                     pass its `latest` as --since next time
-openboard connector-state github [--position SEQ] [--set KEY=VALUE]… [--unset KEY]… [--clear]
+mugen connector-state github [--position SEQ] [--set KEY=VALUE]… [--unset KEY]… [--clear]
                                                     what a connector keeps on this device: its place
                                                     in the feed and small values (not synced or
                                                     exported); in a batch it saves with the writes
-openboard apply < CHANGES                           apply change lines from another device: per
+mugen apply < CHANGES                           apply change lines from another device: per
                                                     field the newest edit wins, older ones are kept
                                                     in History
-openboard discard-changes --after SEQ               take back this device's own changes after SEQ
+mugen discard-changes --after SEQ               take back this device's own changes after SEQ
                                                     that were never sent (for sync connectors)
-openboard batch < CALLS                             many calls, one transaction: JSON lines like
+mugen batch < CALLS                             many calls, one transaction: JSON lines like
                                                     {"tool": "update_task", "args": {"id": "WEB-12", …}};
                                                     "$1.id" is call 1's answer's id; the first failure
                                                     saves nothing (no delete, detach, export, or import)
-openboard connector list | show ID                  installed connectors, their settings and last run
-openboard connector add FOLDER [--yes]              shows what it asks for; --yes adds it (an update
+mugen connector list | show ID                  installed connectors, their settings and last run
+mugen connector add FOLDER [--yes]              shows what it asks for; --yes adds it (an update
                                                     keeps its settings and secrets)
-openboard connector set ID KEY [VALUE] [--project P] [--unset]
+mugen connector set ID KEY [VALUE] [--project P] [--unset]
                                                     a setting; a secret is read from stdin
-openboard connector enable|disable ID [--project P] turn it, or its work for a project, on or off
-openboard connector every ID 10m|"0 9 * * 1-5"|default
+mugen connector enable|disable ID [--project P] turn it, or its work for a project, on or off
+mugen connector every ID 10m|"0 9 * * 1-5"|default
                                                     run a scheduled connector less often, or at the
                                                     times of a cron line (local time)
-openboard connector run ID [--check | --options NAME | --action ID [--input PATH]]
-openboard connector log ID | remove ID --yes
-openboard connector reset ID --yes                  back to just added: settings, secrets, schedule,
+mugen connector run ID [--check | --options NAME | --action ID [--input PATH]]
+mugen connector log ID | remove ID --yes
+mugen connector reset ID --yes                  back to just added: settings, secrets, schedule,
                                                     and what it keeps (`connector-state`) go; it's off
-openboard connector serve                           run turned-on connectors by their mode until stopped
+mugen connector serve                           run turned-on connectors by their mode until stopped
                                                     (when the app isn't open; one of the two at a time)
-openboard mcp                                       run as an MCP server on stdin and stdout
+mugen mcp                                       run as an MCP server on stdin and stdout
 ```
 
 A connector is a folder with `connector.json` and a program, kept beside the store (`Connectors/`).
@@ -130,7 +130,7 @@ Notes are Markdown (headings, lists, `- [ ]` checklists, quotes, code, bold, ita
 
 Attachments are local copies (up to 100 MB) stored in `attachments/` beside the database; `attachments` and `show` include each file's `path` and `exists` flag, and `detach` / `remove_attachment` refuse ids from another item.
 
-Link each project to a local Git working tree in Project Settings or with `openboard repository`. Commit IDs resolve to a full commit hash and Git's exact committer timestamp (ISO 8601 with timezone). The timestamp is read-only; only its visibility changes. The UI shows seven characters and copies the full hash; agent output and exports retain the full hash. `--no-commit-id` unlinks the commit and clears its derived timestamp. Repository paths are machine-local and excluded from exports. Existing resolved commits remain readable when the repository is offline.
+Link each project to a local Git working tree in Project Settings or with `mugen repository`. Commit IDs resolve to a full commit hash and Git's exact committer timestamp (ISO 8601 with timezone). The timestamp is read-only; only its visibility changes. The UI shows seven characters and copies the full hash; agent output and exports retain the full hash. `--no-commit-id` unlinks the commit and clears its derived timestamp. Repository paths are machine-local and excluded from exports. Existing resolved commits remain readable when the repository is offline.
 
 `--label` repeats; on `edit` it replaces all labels, while `--add-label` and `--remove-label`
 change some. `--append-notes` adds a paragraph to the notes; prefer it to rewriting `--notes`.
@@ -139,7 +139,7 @@ while MCP records the client's `clientInfo.name` and app edits record `""`.
 
 ## MCP
 
-Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `set_project_repository`, `list_projects`,
+Add it to Claude Code with `claude mcp add mugen -- mugen mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
 `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
 `list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `list_changes`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
@@ -179,7 +179,7 @@ and `session`.
 on Linux, and `%APPDATA%\Mugen\Mugen.sqlite` on Windows. Pass `--store <path>` or set
 `OPENBOARD_STORE` to use another file, for example a copy in `/tmp` for trying things out.
 
-<!-- The app's built-in guide (`openboard help`, the MCP server's instructions) ends above this line. -->
+<!-- The app's built-in guide (`mugen help`, the MCP server's instructions) ends above this line. -->
 
 # Working on Mugen's code
 
@@ -188,14 +188,14 @@ The macOS, Windows, and Linux apps share a Rust core and SQLite file format.
 
 Mugen is a fork of OpenBoard. People see the name Mugen, and the app ids, data folder, and download
 names use it. Names inside the code stay OpenBoard's (`mac/Sources/OpenBoard/`, `OpenBoardCore`,
-`openboard_core`, `OPENBOARD_*`, the `openboard` command, a connector's `.openboard/`), so upstream
+`openboard_core`, `OPENBOARD_*`, the `openboard` executable that Cargo builds, a connector's `.openboard/`), so upstream
 changes keep merging: don't rename them, and give new text people read the name Mugen.
 
 ## Layout
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
-  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
+  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the command, installed as `mugen` (`mugen mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`mugen help`, MCP `instructions`), so keep it in step with the tools.
 - `mac/` the macOS app: `Package.swift`, `Info.plist.in`, `build.sh`, `Sources/`, `Tests/`, `tools/` (`snap.sh`, `stress.sh`, `make_icon.swift`). Run `swift build` and `swift test` from inside it. A `build.sh` at the repo root only calls `mac/build.sh`, and the DMG still goes to `dist/` at the root. Names below that don't start with `core/`, `linux/`, `windows/`, `samples/`, or `site/` (`Sources/`, `tools/`, `build.sh`) are inside `mac/`.
 - `mac/Sources/OpenBoardCore/` and `mac/Sources/OpenBoardCoreFFI/include/` are generated by `mac/build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `mac/Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.
@@ -204,7 +204,7 @@ changes keep merging: don't rename them, and give new text people read the name 
   - Board dragging (`BoardDrag.swift`) is a plain `DragGesture`, not system drag and drop: the lifted card is a live overlay. On release the task moves at once (lanes reflow while the overlay glides, 0.17 s on a timing curve, not a spring, so it ends on time), the real card waits invisible in its slot, and it takes the overlay's place in the same frame. System drag and drop drops its image on mouse-up and the card reappears elsewhere, which reads as a jump. Lane items carry their own bottom gap instead of stack spacing, so a collapsed dragged card leaves no gap. `mac/tools/snap.sh` logs `DROP` lines; every gap must be 0.
   - The Dock icon (`DockIcon.swift`) is always set at run time (256 px in an 8-bit context, 256 KB), even when it matches the icon `mac/build.sh` baked in (`OAIconStyle`, `OAIconLook`), so it never shows in macOS 26's gray box for icons it can't use as they are. The bundle's `.icns` (`AppIconBundleArt`) stays out of that box too: full-color PNGs (macOS 26 boxes grayscale ones), the tile on the 824-in-1024 grid, no shadow or outline. Check with `NSWorkspace.shared.icon(forFile:)` on a fresh copy with its own bundle id (icons are cached).
   - App icons: Mugen's own mark (an m whose legs are lanes, with a card dropping into the last one), gold and green, and 10 styles in black and white from OpenBoard; each in a Light look (light tile) and a Dark look (dark tile, the default), in `AppIconArt.swift` (shared with `mac/tools/make_icon.swift`, so SwiftUI only, no SF Symbols: their license bars icon use). Settings › Icon picks style and look; the look is the user's choice and doesn't follow the system's dark mode. `DockIcon.swift` shows the choice in the Dock. `mac/build.sh` bakes the choice (or `APP_ICON=<style>`, `APP_ICON_LOOK=light|dark`) into the `.icns`.
-  - Settings: keys, defaults, and option enums in `Settings.swift`; the window in `SettingsView.swift`, laid out like System Settings: the panes in a fixed 200 pt sidebar under a search field (⌘F), the pane on the right on one surface with its title (the toolbar background is hidden), in an 880 by 700 window that resizes down to 720 by about 400 (Esc clears a search, then closes it); a pane taller than that scrolls. The sidebar doesn't resize or fold: `navigationSplitViewColumnWidth` (min = max; it only takes effect as the sidebar's outermost modifier) fixes its width, and `FixedSidebar` (`AppKit/`) keeps the AppKit split view item from collapsing, which SwiftUI turns back on as it updates. `SettingsWindowSetup` (`AppKit/`) makes the window resizable. The search field (`SidebarSearchField`, an `NSSearchField` in `AppKit/`) sits above the panes' list, not in it: `.searchable(placement: .sidebar)` makes it the list's first row, which scrolls and bounces with the panes. `SettingsCatalog.swift` lists every control with its label, pane, and search keywords; the window takes its labels from it and each row carries `.settingAnchor` (an id to scroll to and the highlight). Typing in the sidebar lists the matches by pane, and picking one, or Return for the first, opens its pane, scrolls to the row, and highlights it; ⌘K finds settings too and hands one over through `model.revealedSetting`. `SETTINGS` lines check both; per-project name, key, icon, color, and labels in `ProjectSettingsView.swift`; its Save and Edit Theme… write the project, renamed labels, and a typed new label in one transaction (`save_project_settings`), so a refused key writes none of it and the typed text stays. Views read settings with `@AppStorage`; the model reads `model.defaults`. Test runs use their own cleared defaults suite. Connectors: Settings › Connectors (`ConnectorsSettings.swift`, the manifest-drawn fields in `ConnectorFields.swift`, per project in `ProjectConnectors.swift`) goes through `AppModel+Connectors.swift` to the core's `ConnectorHub` (`core/src/connector/app.rs`); connector secrets live in one shared item in the system's password store (`core/src/connector/secrets.rs`; one access prompt, changes under a lock file), the app runs the scheduler while it's open unless `openboard connector serve` holds it, polls `generation()` in its 1 s loop, and adds each connector's fields to `SettingEntry.connectorEntries` for search and ⌘K.
+  - Settings: keys, defaults, and option enums in `Settings.swift`; the window in `SettingsView.swift`, laid out like System Settings: the panes in a fixed 200 pt sidebar under a search field (⌘F), the pane on the right on one surface with its title (the toolbar background is hidden), in an 880 by 700 window that resizes down to 720 by about 400 (Esc clears a search, then closes it); a pane taller than that scrolls. The sidebar doesn't resize or fold: `navigationSplitViewColumnWidth` (min = max; it only takes effect as the sidebar's outermost modifier) fixes its width, and `FixedSidebar` (`AppKit/`) keeps the AppKit split view item from collapsing, which SwiftUI turns back on as it updates. `SettingsWindowSetup` (`AppKit/`) makes the window resizable. The search field (`SidebarSearchField`, an `NSSearchField` in `AppKit/`) sits above the panes' list, not in it: `.searchable(placement: .sidebar)` makes it the list's first row, which scrolls and bounces with the panes. `SettingsCatalog.swift` lists every control with its label, pane, and search keywords; the window takes its labels from it and each row carries `.settingAnchor` (an id to scroll to and the highlight). Typing in the sidebar lists the matches by pane, and picking one, or Return for the first, opens its pane, scrolls to the row, and highlights it; ⌘K finds settings too and hands one over through `model.revealedSetting`. `SETTINGS` lines check both; per-project name, key, icon, color, and labels in `ProjectSettingsView.swift`; its Save and Edit Theme… write the project, renamed labels, and a typed new label in one transaction (`save_project_settings`), so a refused key writes none of it and the typed text stays. Views read settings with `@AppStorage`; the model reads `model.defaults`. Test runs use their own cleared defaults suite. Connectors: Settings › Connectors (`ConnectorsSettings.swift`, the manifest-drawn fields in `ConnectorFields.swift`, per project in `ProjectConnectors.swift`) goes through `AppModel+Connectors.swift` to the core's `ConnectorHub` (`core/src/connector/app.rs`); connector secrets live in one shared item in the system's password store (`core/src/connector/secrets.rs`; one access prompt, changes under a lock file), the app runs the scheduler while it's open unless `mugen connector serve` holds it, polls `generation()` in its 1 s loop, and adds each connector's fields to `SettingEntry.connectorEntries` for search and ⌘K.
   - Design: task ids like `WEB-12`, type icons, colored state icons, signal-bar priorities, bordered property chips, Filters and Display menus, cycles and modules. Keep it lean: no members, views, pages, or analytics dashboards.
 - `linux/` the Linux app, crate `openboard-linux`: GTK 4 through `gtk4-rs`, no libadwaita, on the same core by path. One executable, `openboard`: the window without arguments, the agent command with them.
   - `main.rs` holds `State` and `App`. There is no widget state to keep in step: `App::refresh` reloads from the store and rebuilds sidebar, page, and task panel on the next idle (a board is a few hundred widgets). Scroll positions survive through named `Adjustment`s (`App::adjustment`); the task panel is rebuilt only when what it shows changes (`panel::Key`), so typing and focus survive, and its fields save by reading the task at that moment (`App::edit_task`), never a copy from when the widget was built.
@@ -230,7 +230,7 @@ changes keep merging: don't rename them, and give new text people read the name 
 
 - Rust tests: `cd core && cargo test`. Every rule gets a test here first. The core is formatted with `cargo fmt` (`core/rustfmt.toml`) and has no clippy warnings; CI checks both (`cargo clippy --all-targets -- -D warnings`).
 - CI is one workflow per part, each started only by the paths it builds from (`paths:` on push to `main` and on pull requests; any of them can also be run by hand), so a Windows-only or Linux-only change doesn't wait for a Mac runner. `core.yml` (Core: fmt, clippy, tests on Linux) runs for `core/**`, `samples/**`, and `AGENTS.md`, which the core reads with `include_str!`; `mac.yml` (Mac: `SIGN_IDENTITY=- mac/build.sh` on `macos-26` with the newest Xcode) adds `mac/**`; `linux.yml` (Linux: fmt, clippy, tests with GTK 4) adds `linux/**` and `site/shared/icons/**`, which the binary carries; `windows.yml` adds `windows/**` and `LICENSE`, which the app ships. Each also runs when its own file changes, and a newer push to the same branch cancels its older run. When a build starts reading a file outside these paths (an `include_bytes!`, a `../` in a project file), add that path to its workflow, or a change there ships untested. `release.yml` ignores all of this: a `v*` tag builds and attaches every platform. Mac runners can be short: a job GitHub never starts fails with "not acquired by Runner"; re-run it.
-- Agents: the command is the app's own executable started under the name `openboard` (`Entry.swift` checks the name and calls `run_command_line`, which is `core/src/cli.rs`; `src/bin/openboard.rs` is the same for `cargo run` and CI). `mac/build.sh` makes `Mugen.app/Contents/Helpers/openboard` a link to `MacOS/Mugen` (not in `MacOS/`: the disk ignores case) and links `~/.local/bin/openboard` to it. As an MCP server it rests at about 2 MB. It writes the real store by default; test it with `--store` on a copy in `/tmp` (copy the `-wal` file too). The app polls `PRAGMA data_version` once a second and reloads when another connection wrote; `mac/tools/snap.sh` checks this and logs `AGENT` and `ARCHIVE` lines. Archived tasks (`archived_at`) are left out of `tasks`, search, and the board; `archived_tasks` lists them.
+- Agents: the command is the app's own executable started under the name `mugen`, or `openboard`, its first name (`Entry.swift` checks the name and calls `run_command_line`, which is `core/src/cli.rs`; `src/bin/openboard.rs` is the same for `cargo run` and CI). `mac/build.sh` makes `Mugen.app/Contents/Helpers/mugen` and `openboard` links to `MacOS/Mugen` (not in `MacOS/`: the disk ignores case) and links both into `~/.local/bin` (an `openboard` there that isn't Mugen's is left alone). As an MCP server it rests at about 2 MB. It writes the real store by default; test it with `--store` on a copy in `/tmp` (copy the `-wal` file too). The app polls `PRAGMA data_version` once a second and reloads when another connection wrote; `mac/tools/snap.sh` checks this and logs `AGENT` and `ARCHIVE` lines. Archived tasks (`archived_at`) are left out of `tasks`, search, and the board; `archived_tasks` lists them.
 - Build and install: `mac/build.sh` (`--open` restarts the app, `--dmg` writes `dist/Mugen-<version>.dmg`, `--clean` removes all build output and stops). `VERSION=x.y.z` stamps a version (the release workflow passes the tag). Local builds sign with the Mac's Apple Development certificate when it has one, so the Keychain's "Always Allow" for connector secrets lasts from build to build (an ad hoc signature changes with every build); `--dmg` and CI stay ad hoc unless `SIGN_IDENTITY` names a certificate (`SIGN_IDENTITY=-` forces ad hoc). The release job signs with the project's own self-signed certificate ("Mugen Release Signing", from the `MACOS_CERT_P12` and `MACOS_CERT_PASSWORD` secrets) so the signature, and with it the Keychain's "Always Allow", stays the same from release to release; it is not a Developer ID, so macOS still asks to Open Anyway once. Without those secrets the release is signed ad hoc. Release builds stay small: symbols stripped (`strip`), the snapshot and stress runners and sample data left out of shipped builds (`--dmg`; plain `mac/build.sh` keeps them for `tools/`), Rust at `opt-level = "s"` (10 % slower than 3 on a 4,000-task search, `"z"` was 60 %), Swift at `-Osize`, and the system SQLite instead of a bundled copy (macOS only; Linux CI bundles it). The shipped app is 5.9 MB (`mac/build.sh --dmg`; a local build with test tools is 6.4 MB). After changes that could move the size or idle CPU and memory, measure again and update the README table.
 - Memory: `mac/tools/stress.sh [rounds] [actions] [store]` repeats everyday actions (`Testing/StressRunner.swift`; `APP_STRESS_VIEWS=1` counts the window's AppKit views and layers) and prints footprint and malloc per round; it must level off, not climb. The opt-in actions `theme`, `icon`, `plist`, `sheets`, and `sidebar` open and close those (`popovers alive` should stay 0 or 1); `menu`, `swipe`, and `overlays` scan the sidebar with right-clicks (`RIGHTCLICK` lines) after slides, swipes, popovers, and sheets. SwiftUI's `TextField` leaks a few observers each time it joins the window, so fields shown often use `PlainTextField` (`AppKit/`), and views that show one item after another keep their identity instead of `.id(item)`. SwiftUI's `.popover` keeps every popover it showed alive (1 to 3 MB each), so popovers use `appKitPopover` (`AppKit/AppKitPopover.swift`). Board lanes stack their cards lazily. Sidebar rows are tap targets, not `Button`s (a button adds a focus view and focus ring per row). What memory measurement showed, so it isn't redone: an empty window is about 26 MB, the sidebar adds 7 to 9, Home 6 to 7, a board 13 to 15; Liquid Glass costs 0 to 3 MB, SwiftUI `Menu`s 0.4 MB on a board, and allocator settings (`MallocNanoZone`, `malloc_zone_pressure_relief`) nothing. The traffic lights sit at the roomier toolbar position (`TrafficLights` in `AppKit/MainWindow.swift` moves them, since SwiftUI drops a toolbar from a hidden title bar; `WINDOW` lines). The window opts out of Resume (`ApplePersistenceIgnoreState`, `isRestorable = false`): AppKit photographed the whole window after each change (38 MB at a time); `MainWindowSetup` saves the frame by name.
 - After every UI change: `mac/tools/snap.sh`, then look at `/tmp/Mugen-shots/*-light.png` and `*-dark.png`.
@@ -254,7 +254,7 @@ core and the same SQLite file format. Compare all three apps in [FEATURE_PARITY.
 - `core/src/ffi.rs` is a small C ABI over `ProjectStore`: `ob_store_open`, `ob_store_call(handle, method, args_json)`, `ob_string_free`, `ob_store_close`, plus `ob_default_store_path`, `ob_guide`. Every call takes and returns JSON (`{"ok":…}` or `{"error":{"kind","message"}}`), so the bridge is one function and the rules stay in Rust. A new store method gets a case there and a Rust test.
 - `windows/src/OpenBoard.Core/` (net8.0, no UI): `Native.cs` (LibraryImport and a SafeHandle), `ProjectStore.cs` (typed calls), `Models.cs`, and the ports of the Swift app's logic: `AppModel.cs` (state, presentations, every action), `Settings.cs` (a JSON file beside the store), `Markdown.cs` (the Live Preview styler and syntax colors), `PaletteCommands.cs`, `Backups.cs`, `SeedData.cs`, `AppIconArt.cs` (the 10 icon styles, drawn without SF Symbols). `windows/tests/OpenBoard.Core.Tests` (xunit) runs it against the real Rust DLL; it also runs on Linux.
 - `windows/src/OpenBoard.App/` is the WinUI app, built in C# with no XAML files, so it type-checks anywhere (`cd windows && dotnet build -p:Platform=x64 -p:WindowsAppSDKSelfContained=false -p:RuntimeIdentifier=win-x64` fails only at the Windows-only packaging steps on Linux). Run every `dotnet` command from `windows/`: `windows/global.json` pins the SDK, and dotnet looks for it only in the current folder and its parents. It is unpackaged and self-contained. `MainWindow.cs` (Mica, a tall title bar with the menu bar and search box, the sidebar, the page card, the task panel) rebuilds views from the model a frame at a time; views that hold a focused text field don't rebuild under it. `Commands.cs` is the one table of commands: the menu bar and the keyboard accelerators come from it (macOS ⌘ is Ctrl, ⌥⌘ is Ctrl+Alt, ⌃1–9 is Alt+1–9). `Presenter.cs` shows the model's one open dialog. Colors are Fluent tokens per theme in `Ui.cs`; follow Windows controls and the system accent, never a macOS look.
-- AutomationIds (`.Id("…")`) name everything the UI tests touch. `windows/tests/ui/run.ps1` drives the published app with the WinApp CLI (`winapp ui …`) in a light and a dark run against a seeded store in `%TEMP%` (`APP_STORE`, `APP_SEED=1`, `APP_SET=key=value,…`, `APP_PICK_FILE` instead of a file picker), checks the store through `openboard.exe`, and saves a screenshot of every screen.
+- AutomationIds (`.Id("…")`) name everything the UI tests touch. `windows/tests/ui/run.ps1` drives the published app with the WinApp CLI (`winapp ui …`) in a light and a dark run against a seeded store in `%TEMP%` (`APP_STORE`, `APP_SEED=1`, `APP_SET=key=value,…`, `APP_PICK_FILE` instead of a file picker), checks the store through `mugen.exe`, and saves a screenshot of every screen.
 - CI (`.github/workflows/windows.yml`) builds the core for x64 and ARM64, runs the Rust and C# tests, publishes `Mugen-windows-x64` and `-arm64`, runs the UI tests, and uploads the screenshots and zips; `.github/workflows/release.yml` attaches the zips to a `v*` tag's release after the DMG job creates it.
-- WSL: do not install the Linux `openboard` binary inside WSL when using the Windows app — it writes to a separate `~/.local/share/Mugen/` store, and SQLite WAL mode is not safe across `/mnt/c/...`. Invoke the Windows `bin\openboard.exe` directly via WSL interop (e.g. `claude mcp add openboard -- /mnt/c/path/to/Mugen/bin/openboard.exe mcp`).
+- WSL: do not install the Linux `mugen` binary inside WSL when using the Windows app — it writes to a separate `~/.local/share/Mugen/` store, and SQLite WAL mode is not safe across `/mnt/c/...`. Invoke the Windows `bin\mugen.exe` directly via WSL interop (e.g. `claude mcp add openboard -- /mnt/c/path/to/Mugen/bin/mugen.exe mcp`).
 

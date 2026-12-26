@@ -11,7 +11,7 @@ $winappCli = if ($WinApp) {
     (Get-Command winapp -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
 $exe = Join-Path $App 'Mugen.exe'
-$command = Join-Path $App 'bin/openboard.exe'
+$command = Join-Path $App 'bin/mugen.exe'
 foreach ($file in $exe, $command) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing published file: $file" }
 }

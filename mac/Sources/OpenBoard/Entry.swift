@@ -1,14 +1,14 @@
 import Foundation
 import OpenBoardCore
 
-/// Where the process starts. The agent command (`openboard`) is a link to this same executable,
-/// which saves shipping a second copy of the core: started under that name, it runs the command
+/// Where the process starts. The agent command (`mugen`, also `openboard`) is a link to this same executable,
+/// which saves shipping a second copy of the core: started under either name, it runs the command
 /// line and exits before any window or Dock icon exists.
 @main
 enum Entry {
     static func main() {
         let name = CommandLine.arguments.first.map { URL(fileURLWithPath: $0).lastPathComponent }
-        if name == "openboard" {
+        if name == "mugen" || name == "openboard" {
             exit(runCommandLine(arguments: Array(CommandLine.arguments.dropFirst())))
         }
         // No Resume: macOS would restore the window from saved state (and photograph it after every

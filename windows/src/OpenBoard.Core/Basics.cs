@@ -322,7 +322,7 @@ public sealed record SpaceTheme(string[] Stops, ThemeMode Mode, string Base, dou
 public static class McpCommand
 {
     public static string Windows(string executablePath) =>
-        $"claude mcp add openboard -- \"{executablePath}\" mcp";
+        $"claude mcp add mugen -- \"{executablePath}\" mcp";
 
     public static string WslPath(string windowsPath)
     {
@@ -340,6 +340,6 @@ public static class McpCommand
     {
         var path = WslPath(executablePath);
         var formatted = path.Contains(' ') ? $"\"{path}\"" : path;
-        return $"claude mcp add openboard -- {formatted} mcp";
+        return $"claude mcp add mugen -- {formatted} mcp";
     }
 }

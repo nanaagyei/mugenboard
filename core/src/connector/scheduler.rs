@@ -145,7 +145,7 @@ impl Scheduler {
             std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(root.join(".scheduler.lock"))?;
         if lock.try_lock().is_err() {
             return Err(CoreError::invalid(
-                "Connectors already run in another process (the app, or `openboard connector serve`).",
+                "Connectors already run in another process (the app, or `mugen connector serve`).",
             ));
         }
         let shared = Arc::new(Shared {

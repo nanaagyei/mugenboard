@@ -16,11 +16,7 @@ pub(super) fn show(app: &A) {
     let (window, body) = super::modal(app, "Configure connectors", 510);
     let rows = ui::vbox(14);
     if items.is_empty() {
-        rows.append(&ui::wrapped(
-            "No connectors installed. Use openboard connector add FOLDER to install one.",
-            "",
-            50,
-        ));
+        rows.append(&ui::wrapped("No connectors installed. Use mugen connector add FOLDER to install one.", "", 50));
     }
     for item in items {
         let manifest = &item.manifest;
