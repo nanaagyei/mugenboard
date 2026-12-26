@@ -40,6 +40,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     add_attachments,
 ];
 
+/// This fork's own schema changes, counted in `fork_schema` instead of `user_version`: upstream
+/// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
+/// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
+/// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
+pub(crate) const FORK_MIGRATIONS: &[Migration] = &[];
+
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
     ("To Do", TaskStatus::Todo),
@@ -58,6 +64,10 @@ const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.s
      t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
+    prepare_with(conn, MIGRATIONS, FORK_MIGRATIONS)
+}
+
+fn prepare_with(conn: &Connection, upstream: &[Migration], fork: &[Migration]) -> Result<(), CoreError> {
     // The app and the `openboard` command can write at once; wait for the other instead of failing.
     // A 512 KB page cache instead of SQLite's 2 MB: a store is small, and the system's file cache
     // holds the rest.
@@ -71,19 +81,52 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
         let transaction = conn.unchecked_transaction()?;
         let applied: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let applied = usize::try_from(applied).unwrap_or(usize::MAX);
-        if applied > MIGRATIONS.len() {
+        if applied > upstream.len() {
             return Err(CoreError::Storage {
                 message: format!("The data file was written by a newer OpenBoard (schema {applied})."),
             });
         }
-        let Some(migrate) = MIGRATIONS.get(applied) else {
+        let Some(migrate) = upstream.get(applied) else {
             transaction.commit()?;
-            return feed::prepare_session(conn);
+            break;
         };
         migrate(&transaction)?;
         transaction.pragma_update(None, "user_version", applied as i64 + 1)?;
         transaction.commit()?;
     }
+    migrate_fork(conn, fork)?;
+    feed::prepare_session(conn)
+}
+
+/// Runs the fork's migrations that this store hasn't had, all in one transaction. A store without
+/// any keeps no trace of the fork.
+fn migrate_fork(conn: &Connection, fork: &[Migration]) -> Result<(), CoreError> {
+    let transaction = conn.unchecked_transaction()?;
+    let known: bool = transaction.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fork_schema')",
+        [],
+        |row| row.get(0),
+    )?;
+    let applied: i64 = if known {
+        transaction.query_row("SELECT COALESCE(MAX(version), 0) FROM fork_schema", [], |row| row.get(0))?
+    } else {
+        0
+    };
+    let applied = usize::try_from(applied).unwrap_or(usize::MAX);
+    if applied > fork.len() {
+        return Err(CoreError::Storage {
+            message: format!("The data file was written by a newer version of this app (fork schema {applied})."),
+        });
+    }
+    if applied < fork.len() {
+        transaction.execute_batch("CREATE TABLE IF NOT EXISTS fork_schema (version INTEGER PRIMARY KEY);")?;
+        for (index, migrate) in fork.iter().enumerate().skip(applied) {
+            migrate(&transaction)?;
+            transaction.execute("INSERT INTO fork_schema (version) VALUES (?1)", [index as i64 + 1])?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 fn create_projects_and_tasks(conn: &Connection) -> Result<(), CoreError> {
@@ -1864,4 +1907,68 @@ pub(crate) fn tests_connection(store: &crate::store::ProjectStore) -> std::sync:
 #[cfg(test)]
 pub(crate) fn tests_task(store: &crate::store::ProjectStore, id: &str) -> TaskItem {
     task(&store.tests_connection(), id).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_fork_table(conn: &Connection) -> Result<(), CoreError> {
+        Ok(conn.execute_batch("CREATE TABLE fork_one (id TEXT);")?)
+    }
+
+    fn make_second_fork_table(conn: &Connection) -> Result<(), CoreError> {
+        Ok(conn.execute_batch("CREATE TABLE fork_two (id TEXT);")?)
+    }
+
+    fn make_upstream_table(conn: &Connection) -> Result<(), CoreError> {
+        Ok(conn.execute_batch("CREATE TABLE upstream_next (id TEXT);")?)
+    }
+
+    fn fail_halfway(conn: &Connection) -> Result<(), CoreError> {
+        make_second_fork_table(conn)?;
+        Err(CoreError::invalid("stopped"))
+    }
+
+    fn has_table(conn: &Connection, name: &str) -> bool {
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?1)", [name], |row| row.get(0)).unwrap()
+    }
+
+    fn upstream_version(conn: &Connection) -> i64 {
+        conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap()
+    }
+
+    #[test]
+    fn upstreams_next_migration_still_runs_after_one_of_ours() {
+        let conn = Connection::open_in_memory().unwrap();
+        prepare_with(&conn, MIGRATIONS, &[make_fork_table]).unwrap();
+        assert_eq!(upstream_version(&conn), MIGRATIONS.len() as i64);
+
+        let mut upstream = MIGRATIONS.to_vec();
+        upstream.push(make_upstream_table);
+        // Twice: a table made again would fail, so this also shows each one runs once.
+        for _ in 0..2 {
+            prepare_with(&conn, &upstream, &[make_fork_table, make_second_fork_table]).unwrap();
+        }
+        for table in ["fork_one", "fork_two", "upstream_next"] {
+            assert!(has_table(&conn, table), "{table}");
+        }
+        assert_eq!(upstream_version(&conn), upstream.len() as i64);
+    }
+
+    #[test]
+    fn a_failed_fork_migration_leaves_nothing_behind_and_runs_again() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert!(prepare_with(&conn, MIGRATIONS, &[make_fork_table, fail_halfway]).is_err());
+        assert!(!has_table(&conn, "fork_one") && !has_table(&conn, "fork_two"));
+        prepare_with(&conn, MIGRATIONS, &[make_fork_table, make_second_fork_table]).unwrap();
+        assert!(has_table(&conn, "fork_one") && has_table(&conn, "fork_two"));
+    }
+
+    #[test]
+    fn a_store_from_a_newer_fork_is_refused() {
+        let conn = Connection::open_in_memory().unwrap();
+        prepare_with(&conn, MIGRATIONS, &[make_fork_table]).unwrap();
+        assert!(prepare_with(&conn, MIGRATIONS, &[]).is_err());
+    }
 }
