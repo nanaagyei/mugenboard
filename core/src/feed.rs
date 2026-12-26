@@ -231,6 +231,91 @@ pub(crate) fn record_order(
     insert(conn, target, "order", field, &json!(before), &json!(after))
 }
 
+/// Which task changes `task_changes` reads.
+pub(crate) struct TaskChanges<'a> {
+    /// Rows after this one, oldest first. Without it, the newest rows.
+    pub since: Option<i64>,
+    pub limit: u32,
+    /// Empty for every project, and every actor.
+    pub project_id: &'a str,
+    pub actor: &'a str,
+    pub not_actor: &'a str,
+}
+
+/// One change to a task, with raw values.
+pub(crate) struct TaskRow {
+    pub seq: i64,
+    pub at: i64,
+    pub actor: String,
+    pub task_id: String,
+    pub project_id: String,
+    pub op: String,
+    pub field: String,
+    pub old: Value,
+    pub new: Value,
+}
+
+/// Changes to the task fields people see, oldest first: not their order, nor what follows from
+/// another field (`status` from the lane, `completed_at`).
+pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Vec<TaskRow>, CoreError> {
+    let order = if wanted.since.is_some() { "ASC" } else { "DESC" };
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT seq, at, actor, entity_id, project_id, op, field, old, new FROM change_feed
+         WHERE entity = 'task' AND seq > ?1
+           AND (op IN ('create', 'archive', 'restore', 'delete') OR (op = 'set' AND field IN
+               ('title', 'notes', 'priority', 'kind', 'due_date', 'lane_id', 'module_id', 'label_ids')))
+           AND (?2 = '' OR project_id = ?2)
+           AND (?3 = '' OR lower(actor) = lower(?3))
+           AND (?4 = '' OR lower(actor) != lower(?4))
+         ORDER BY seq {order} LIMIT ?5",
+    ))?;
+    let values = params![wanted.since.unwrap_or(0), wanted.project_id, wanted.actor, wanted.not_actor, wanted.limit];
+    let value = |text: String| serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+    let mut rows = statement
+        .query_map(values, |row| {
+            Ok(TaskRow {
+                seq: row.get(0)?,
+                at: row.get(1)?,
+                actor: row.get(2)?,
+                task_id: row.get(3)?,
+                project_id: row.get(4)?,
+                op: row.get(5)?,
+                field: row.get(6)?,
+                old: value(row.get(7)?),
+                new: value(row.get(8)?),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.sort_by_key(|row| row.seq);
+    Ok(rows)
+}
+
+/// The newest change number, 0 in an empty feed.
+pub(crate) fn latest(conn: &Connection) -> Result<i64, CoreError> {
+    Ok(conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM change_feed", [], |row| row.get(0))?)
+}
+
+/// A deleted task's number and last title, from the feed. A task from before the feed has neither.
+pub(crate) fn remembered_task(conn: &Connection, id: &str) -> Result<(Option<i64>, Option<String>), CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT op, new FROM change_feed WHERE entity = 'task' AND entity_id = ?1
+           AND (op = 'create' OR (op = 'set' AND field = 'title')) ORDER BY seq",
+    )?;
+    let rows = statement.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    let (mut number, mut title) = (None, None);
+    for row in rows {
+        let (op, new) = row?;
+        let new: Value = serde_json::from_str(&new).unwrap_or(Value::Null);
+        if op == "create" {
+            number = new["number"].as_i64();
+            title = new["title"].as_str().map(str::to_string);
+        } else {
+            title = new.as_str().map(str::to_string);
+        }
+    }
+    Ok((number, title))
+}
+
 /// A task's labels, as one set of ids.
 pub(crate) fn record_labels(
     conn: &Connection,

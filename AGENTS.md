@@ -87,6 +87,9 @@ openboard changes [--since SEQ] [--follow] [--skip-device ID] [--connector NAME]
                                                     what device ID made), for sync and connectors;
                                                     --connector starts at its saved position and
                                                     leaves out its own writes (OPENBOARD_ACTOR=NAME)
+openboard changes --brief [--since SEQ] [--project WEB] [--actor codex] [--not-actor claude] [--limit 50]
+                                                    what people see change on work items, by id and name;
+                                                    pass its `latest` as --since next time
 openboard connector-state github [--position SEQ] [--set KEY=VALUE]… [--unset KEY]… [--clear]
                                                     what a connector keeps on this device: its place
                                                     in the feed and small values (not synced or
@@ -139,7 +142,7 @@ while MCP records the client's `clientInfo.name` and app edits record `""`.
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
 `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
-`list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
+`list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `list_changes`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
 the user can undo in the app. Export, import, connector links (`connect` and the rest), and creating or editing
 projects and lanes (and editing labels and modules) are on the command only;
