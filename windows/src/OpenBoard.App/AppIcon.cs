@@ -23,7 +23,7 @@ public static partial class AppIcon
     private static readonly Dictionary<Window, WindowIconState> AppliedIcons = new();
 
     private static (AppIconStyle, AppIconLook) Choice(AppSettings settings) =>
-        (settings.Choice(SettingKey.AppIcon, AppIconStyle.Columns), settings.Choice(SettingKey.AppIconLook, AppIconLook.Light));
+        (settings.Choice(SettingKey.AppIcon, AppIconStyle.Mugen), settings.Choice(SettingKey.AppIconLook, AppIconLook.Dark));
 
     public static string IconFile(AppSettings settings)
     {

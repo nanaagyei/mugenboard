@@ -3,10 +3,12 @@ import SwiftUI
 // Shared by the app and tools/make_icon.swift, so it imports SwiftUI only.
 // The glyphs are drawn shapes, not SF Symbols: Apple's license does not allow symbols in app icons.
 
-/// The icon's look, chosen in Settings › Icon: a white tile with black art, or the reverse. It doesn't
+/// The icon's look, chosen in Settings › Icon: a light tile with dark art, or the reverse. It doesn't
 /// follow the system's light or dark mode.
 enum AppIconLook: String, CaseIterable, Identifiable {
     case light, dark
+
+    static let standard = AppIconLook.dark
 
     var id: String { rawValue }
     var isDark: Bool { self == .dark }
@@ -20,14 +22,15 @@ enum AppIconLook: String, CaseIterable, Identifiable {
 }
 
 enum AppIconStyle: String, CaseIterable, Identifiable {
-    case columns, roadmap, checkmark, stack, cycle, forward, modules, progress, checklist, focus
+    case mugen, columns, roadmap, checkmark, stack, cycle, forward, modules, progress, checklist, focus
 
-    static let standard = AppIconStyle.columns
+    static let standard = AppIconStyle.mugen
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .mugen: "Mugen"
         case .columns: "Columns"
         case .roadmap: "Roadmap"
         case .checkmark: "Check"
@@ -42,8 +45,8 @@ enum AppIconStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// A full-bleed icon tile in black and white: a white tile with a black mark in light mode,
-/// inverted in dark mode.
+/// A full-bleed icon tile. Mugen's own mark is green on gold in the light look and gold on green in the
+/// dark one; every other style is a black mark on a white tile, or the reverse.
 struct AppIconTile: View {
     let style: AppIconStyle
     let isDark: Bool
@@ -57,8 +60,8 @@ struct AppIconTile: View {
             let shape = RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
             ZStack {
                 shape.fill(tileFill)
-                if hasEdge { shape.strokeBorder(edge, lineWidth: max(side * 0.008, 0.5)) }
-                AppIconGlyph(style: style, color: isDark ? .white : Color(white: 0.06))
+                if hasEdge, style != .mugen { shape.strokeBorder(edge, lineWidth: max(side * 0.008, 0.5)) }
+                AppIconGlyph(style: style, color: ink)
                     .frame(width: side * 0.58, height: side * 0.58)
             }
             .frame(width: side, height: side)
@@ -67,8 +70,19 @@ struct AppIconTile: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
+    private var ink: Color {
+        if style == .mugen { return isDark ? Self.rgb(0xF0CE6A) : Self.rgb(0x062A1C) }
+        return isDark ? .white : Color(white: 0.06)
+    }
+
+    private static func rgb(_ hex: Int) -> Color {
+        Color(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
     private var tileFill: LinearGradient {
-        let colors = isDark ? [Color(white: 0.16), Color(white: 0.04)] : [.white, Color(white: 0.91)]
+        let colors = style == .mugen
+            ? (isDark ? [Self.rgb(0x00583C), Self.rgb(0x003824)] : [Self.rgb(0xF6DA82), Self.rgb(0xECC65C)])
+            : isDark ? [Color(white: 0.16), Color(white: 0.04)] : [.white, Color(white: 0.91)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
     }
 
@@ -103,6 +117,20 @@ struct AppIconGlyph: View {
         }
 
         switch style {
+        case .mugen:
+            // An m whose legs are lanes, and a card dropping into the last one.
+            var lanes = Path()
+            lanes.move(to: CGPoint(x: 15, y: 84))
+            lanes.addLine(to: CGPoint(x: 15, y: 36))
+            lanes.addArc(center: CGPoint(x: 31.75, y: 36), radius: 16.75,
+                         startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            lanes.addLine(to: CGPoint(x: 48.5, y: 84))
+            lanes.move(to: CGPoint(x: 48.5, y: 36))
+            lanes.addArc(center: CGPoint(x: 65.25, y: 36), radius: 16.75,
+                         startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            lanes.addLine(to: CGPoint(x: 82, y: 45))
+            stroke(lanes, full, 14)
+            context.fill(box(69, 65, 26, 26, 8), with: .color(.white))
         case .columns:
             context.fill(box(12, 12, 21, 76, 8), with: full)
             context.fill(box(39.5, 12, 21, 52, 8), with: full)

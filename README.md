@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/shared/icons/columns-light.png" alt="" width="96" height="96">
+  <img src="site/shared/icons/mugen-dark.png" alt="" width="96" height="96">
 </p>
 
 <h1 align="center">Mugen</h1>
@@ -58,8 +58,8 @@ JSON export retains resolved commits; repository paths stay local to this machin
 - **Archive** work items: off the board and out of search, history kept, back in a click.
 - **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
 merged or replacing (⇧⌘I), and a daily backup with your attachments.
-- **Settings**: light, dark, or system; accent color; card density and what cards show; ten app
-icons in black and white.
+- **Settings**: light, dark, or system; accent color; card density and what cards show; Mugen's
+icon or ten others in black and white.
 - **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
 add, edit, move, and archive work items, and claim one so two agents never take the same item;
 cards show which agent holds it. The app shows each change within a second. See

@@ -1,51 +1,49 @@
-// The hero window rises into place as the page starts to scroll.
-const shot = document.querySelector(".hero-shot");
-const lift = () => shot?.style.setProperty("--lift", `${Math.max(0, 40 - scrollY / 6)}px`);
-addEventListener("scroll", lift, { passive: true });
-requestAnimationFrame(() => shot?.style.setProperty("--lift", "18px"));
+const facts = window.FACTS;
+const names = { mac: "Mac", windows: "Windows", linux: "Linux" };
 
-// Rows, cards and lists come in as you reach them.
-const targets = document.querySelectorAll(".row-media, .row-copy, .card, .themes-copy, .themes-stage, .rest-grid > div, .bench-grid > div, .dev-in, .faq-list dt, .steps li, .checks li, .facts > div");
-targets.forEach((el, i) => {
-  el.classList.add("rv");
-  el.style.transitionDelay = `${(i % 4) * 60}ms`;
-});
-const seen = new IntersectionObserver((entries) => {
-  for (const e of entries) if (e.isIntersecting) { e.target.classList.add("is-in"); seen.unobserve(e.target); }
-}, { threshold: 0.12 });
-targets.forEach((el) => seen.observe(el));
-
-// The hero's download button offers the visitor's own platform; the download section lists all three.
-const hero = document.getElementById("hero-download");
-const ua = navigator.userAgent;
-const own = /Windows/.test(ua) ? ["windows", "i-windows", "Download for Windows"]
-  : /Linux/.test(ua) && !/Android/.test(ua) ? ["linux", "i-linux", "Download for Linux"] : null;
-if (hero && own) {
-  const [fact, icon, label] = own;
-  hero.dataset.factHref = fact;
-  hero.href = window.FACTS?.[fact] ?? hero.href;
-  hero.innerHTML = `<svg class="ico"><use href="#${icon}"/></svg>${label}`;
+// Downloads. Until there is a release, the same buttons lead to the build steps.
+const released = Boolean(facts.version);
+const linkFor = (os) => released
+  ? `${facts.repo}/releases/latest/download/${facts.files[os]}`
+  : `${facts.repo}#${facts.build[os] ?? facts.build.windows}`;
+for (const a of document.querySelectorAll("[data-os]")) {
+  a.href = linkFor(a.dataset.os);
+  if (!released && a.matches(".btn")) a.textContent = "Build it from source";
 }
+if (!released) for (const steps of document.querySelectorAll(".platforms small")) steps.remove();
+document.getElementById("get-sub").textContent = released
+  ? `Version ${facts.version}, free and open source.`
+  : "The first release is on its way. Until then, you can build it yourself.";
 
-// The header's star count, from GitHub's public API, kept for an hour so a visit makes at most one call.
-(async () => {
-  const out = document.getElementById("star-count");
-  if (!out) return;
-  const key = "openboard-stars";
-  let stars;
+// The visitor's own system leads. Phones get the section, since the app is for computers.
+const agent = navigator.userAgent;
+const phone = /Android|iPhone|iPad|Mobile/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
+const own = phone ? null : /Windows/.test(agent) ? "windows" : /Mac/.test(agent) ? "mac" : /Linux/.test(agent) ? "linux" : null;
+const main = document.getElementById("hero-download");
+if (own) document.querySelector(`[data-platform="${own}"]`).classList.add("own");
+if (own && released) main.href = linkFor(own);
+main.querySelector("span").textContent = !released ? "Get Mugen" : own ? `Download for ${names[own]}` : "Download";
+
+const copy = document.getElementById("copy");
+copy.addEventListener("click", async () => {
+  const label = copy.querySelector("span");
   try {
-    const saved = JSON.parse(localStorage.getItem(key) || "null");
-    if (saved && Date.now() - saved.at < 3600e3) stars = saved.stars;
-  } catch {}
-  if (stars === undefined) {
-    try {
-      const res = await fetch("https://api.github.com/repos/igorsyrbu/openboard", { headers: { Accept: "application/vnd.github+json" } });
-      if (!res.ok) return;
-      stars = (await res.json()).stargazers_count;
-      localStorage.setItem(key, JSON.stringify({ stars, at: Date.now() }));
-    } catch { return; }
+    await navigator.clipboard.writeText(copy.querySelector("code").textContent);
+    label.textContent = "Copied";
+  } catch {
+    getSelection().selectAllChildren(copy.querySelector("code"));
+    label.textContent = "Selected";
   }
-  if (typeof stars !== "number") return;
-  out.textContent = stars >= 1000 ? `${(stars / 1000).toFixed(stars >= 10000 ? 0 : 1).replace(/\.0$/, "")}k` : String(stars);
-  out.closest(".stars-count").hidden = false;
-})();
+  setTimeout(() => { label.textContent = "Copy"; }, 1600);
+});
+
+// The shared board's cursors move only while they're on screen, and the closing mark's card drops in once.
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const giant = document.getElementById("giant");
+if (!still) giant.classList.add("wait");
+new IntersectionObserver(([entry], seen) => {
+  if (!entry.isIntersecting) return;
+  giant.classList.replace("wait", "drop");
+  seen.disconnect();
+}, { threshold: 1 }).observe(giant);
+new IntersectionObserver(([entry]) => entry.target.classList.toggle("on", entry.isIntersecting)).observe(document.querySelector(".s-share"));

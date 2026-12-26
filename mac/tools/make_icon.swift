@@ -14,7 +14,7 @@ struct MakeIcon {
             fail("usage: make_icon <style> <output.iconset> [light|dark] | --gallery <output.png>")
         }
         let last = Array(arguments)[1]
-        let look = arguments.count == 3 ? AppIconLook(rawValue: Array(arguments)[2]) ?? .light : .light
+        let look = arguments.count == 3 ? AppIconLook(rawValue: Array(arguments)[2]) ?? .standard : .standard
         try MainActor.assumeIsolated {
             if first == "--gallery" {
                 try writeGallery(to: URL(fileURLWithPath: last))
@@ -83,7 +83,7 @@ struct MakeIcon {
     static func write(_ view: some View, scale: CGFloat, to file: URL) throws {
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
-        // Full color, though the icons are black and white: macOS 26 puts an icon stored as grayscale in a
+        // Full color, though most of the icons are black and white: macOS 26 puts an icon stored as grayscale in a
         // gray box.
         guard let image = renderer.cgImage, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { fail("could not render \(file.lastPathComponent)") }

@@ -21,7 +21,7 @@ enum DockIcon {
 
     private static func refresh() {
         apply(defaults.choice(SettingKey.appIcon, default: AppIconStyle.standard),
-              look: defaults.choice(SettingKey.appIconLook, default: AppIconLook.light))
+              look: defaults.choice(SettingKey.appIconLook, default: AppIconLook.standard))
     }
 
     /// Always drawn by the app, even when it matches the bundle's icon, so the Dock shows it exactly as

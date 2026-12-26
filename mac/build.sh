@@ -101,8 +101,8 @@ stale=$(find Sources -name '*.swift' -newer "$bin" | head -1)
 [[ -z "$stale" ]] || { echo "build failed: binary is older than $stale"; exit 1; }
 
 # The icon style and look chosen in Settings › Icon, unless APP_ICON and APP_ICON_LOOK name them.
-icon_style=${APP_ICON:-$(defaults read io.github.nanaagyei.mugen appIcon 2>/dev/null || echo columns)}
-icon_look=${APP_ICON_LOOK:-$(defaults read io.github.nanaagyei.mugen appIconLook 2>/dev/null || echo light)}
+icon_style=${APP_ICON:-$(defaults read io.github.nanaagyei.mugen appIcon 2>/dev/null || echo mugen)}
+icon_look=${APP_ICON_LOOK:-$(defaults read io.github.nanaagyei.mugen appIconLook 2>/dev/null || echo dark)}
 icon_tool="$scratch/make_icon"
 if [[ ! -x "$icon_tool" || tools/make_icon.swift -nt "$icon_tool" || Sources/$product/AppIconArt.swift -nt "$icon_tool" ]]; then
   swiftc -parse-as-library -O tools/make_icon.swift Sources/$product/AppIconArt.swift -o "$icon_tool"

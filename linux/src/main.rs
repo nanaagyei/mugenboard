@@ -110,7 +110,7 @@ pub struct State {
     pub done_days: i64,
     /// Backups keep a copy of the attached files too.
     pub back_up_files: bool,
-    /// The app icon chosen in Settings, like `columns-dark`.
+    /// The app icon chosen in Settings, like `mugen-dark`.
     pub icon: String,
     /// The window is narrow (half a screen in a tiling layout): less sits side by side.
     pub compact: bool,

@@ -346,7 +346,7 @@ public class AppIconTests
     public void TheExecutableIconIsTheDefaultDrawnIcon()
     {
         var committed = Images(File.ReadAllBytes(Path.Combine(Repository(), "windows", "src", "OpenBoard.App", "Assets", "OpenBoard.ico")));
-        var drawn = Images(AppIconArt.Ico(AppIconStyle.Columns, AppIconLook.Light));
+        var drawn = Images(AppIconArt.Ico(AppIconStyle.Mugen, AppIconLook.Dark));
         Assert.Equal(drawn.Keys.Order(), committed.Keys.Order());
         foreach (var (size, pixels) in drawn)
         {

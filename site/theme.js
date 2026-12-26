@@ -1,8 +1,8 @@
 // The theme editor from the app, working on the page: the same math as ThemeEditor.swift and
-// SpaceTheme.swift, drawn over a small OpenBoard window that wears the result.
+// SpaceTheme.swift. The small window wears the theme as the app does, and the page takes its own
+// colors from it, worked out in OKLCH so text keeps its contrast whatever the hue.
 (() => {
-  const root = document.getElementById("theme-stage");
-  if (!root) return;
+  const root = document.getElementById("themes");
   const mini = document.getElementById("mini");
   const bg = mini.querySelector(".mini-bg");
   const grainLayer = mini.querySelector(".mini-grain");
@@ -14,6 +14,8 @@
   const addButton = document.getElementById("add");
   const removeButton = document.getElementById("remove");
   const swatches = document.getElementById("swatches");
+  const editor = document.getElementById("editor");
+  const spaces = document.getElementById("spaces");
   const modeButtons = [...root.querySelectorAll("[data-mode]")];
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
 
@@ -23,14 +25,20 @@
     ["#FFFFFF", "#E4E4E4", "#C4C4C4", "#9C9C9C", "#747474", "#4E4E4E", "#2C2C2C", "#000000"],
   ];
 
-  const state = {
-    handles: [{ h: 0.71, s: 0.5, b: 0.9 }, { h: 0.8, s: 0.38, b: 0.9 }],
-    selected: 0,
-    mode: "light",
-    intensity: 0.6,
-    grain: 0.3,
-    page: 0,
-  };
+  // Each project has a theme, as in the app; edits stay with the project they were made in.
+  const GREEN = "#46a758", RED = "#e5484d", BLUE = "#3e8fe0", GOLD = "#e2a336", PINK = "#d6409f";
+  const PROJECTS = [
+    { name: "Community garden", key: "GDN", handles: [{ h: 0.43, s: 0.62, b: 0.8 }, { h: 0.125, s: 0.6, b: 0.96 }], intensity: 0.7, grain: 0.3,
+      labels: [["Planting", GREEN], ["Money", GOLD], ["Events", PINK]],
+      lanes: [["Backlog", ["Ask the school about compost", 2], ["Paint the tool shed", 0]], ["To Do", ["Order tomato seedlings", 0], ["Send the spring newsletter", 2], ["Renew the water permit", 1]], ["In Progress", ["Build two raised beds", 0], ["Plan the open day", 2]], ["Done", ["Choose the seed list", 0], ["Collect plot fees", 1]]] },
+    { name: "Band tour", key: "TOUR", handles: [{ h: 0.99, s: 0.66, b: 0.9 }, { h: 0.075, s: 0.62, b: 0.97 }], intensity: 0.75, grain: 0.45,
+      labels: [["Venues", RED], ["Travel", BLUE], ["Merch", GOLD]],
+      lanes: [["Backlog", ["Find a support act", 0], ["Try a new poster", 2]], ["To Do", ["Book the van", 1], ["Print fifty shirts", 2]], ["In Progress", ["Confirm the Lisbon date", 0], ["Write the set list", 0], ["Share the packing list", 1]], ["Done", ["Sign the first venue", 0]]] },
+    { name: "Thesis", key: "THS", handles: [{ h: 0.6, s: 0.62, b: 0.9 }, { h: 0.5, s: 0.42, b: 0.93 }], intensity: 0.65, grain: 0.15,
+      labels: [["Writing", BLUE], ["Reading", GREEN], ["Lab", PINK]],
+      lanes: [["Backlog", ["Draft the conclusion", 0]], ["To Do", ["Redraw figure three", 2], ["Read the two new papers", 1], ["Fix the references", 0]], ["In Progress", ["Write chapter four", 0]], ["Done", ["Repeat the second trial", 2], ["Outline every chapter", 0], ["Book the lab", 2]]] },
+  ];
+  const state = { project: 0, handles: [], selected: 0, mode: "auto", intensity: 0, grain: 0, page: 0 };
 
   // Color math -----------------------------------------------------------------
   const rgb = ({ h, s, b }) => {
@@ -46,6 +54,40 @@
     if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
     return { h: ((h / 6) + 1) % 1, s: max ? d / max : 0, b: max };
   };
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const gam = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  const oklchOf = (c) => {
+    const [r, g, b] = rgb(c).map(lin);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return { c: Math.hypot(A, B), h: Math.atan2(B, A) };
+  };
+  /** An OKLCH color as rgb(), with only as much chroma as the screen can show. */
+  const ok = (L, C, h) => {
+    for (; ; C -= 0.004) {
+      const A = Math.max(0, C) * Math.cos(h), B = Math.max(0, C) * Math.sin(h);
+      const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+      const out = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+      if (C <= 0 || out.every((v) => v > -0.0005 && v < 1.0005)) return `rgb(${out.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255)).join(", ")})`;
+    }
+  };
+  /** The page's colors for a theme. Lightness is fixed per role; the theme gives hue and strength. */
+  function pageColors(handles, intensity, grain, dark) {
+    const [a, b = a, c = b] = handles.map(oklchOf).map(({ c, h }) => ({ h, k: Math.min(1, c / 0.13) * (0.45 + 0.55 * intensity) }));
+    const at = (L, C, t) => ok(L, C * t.k, t.h);
+    return {
+      "--ground": at(dark ? 0.26 : 0.33, 0.115, a), "--ground-2": at(dark ? 0.31 : 0.385, 0.12, a),
+      "--on-ground": at(0.97, 0.012, a), "--on-ground-2": at(0.85, 0.035, a),
+      "--main": at(0.86, 0.15, b), "--on-main": at(0.24, 0.05, b),
+      "--paper": at(dark ? 0.18 : 0.98, dark ? 0.018 : 0.008, a), "--card": at(dark ? 0.225 : 1, dark ? 0.022 : 0, a),
+      "--ink": at(dark ? 0.96 : 0.23, dark ? 0.01 : 0.04, a), "--text": at(dark ? 0.8 : 0.42, 0.025, a),
+      "--line": at(dark ? 0.32 : 0.89, 0.02, a), "--accent": at(dark ? 0.83 : 0.46, 0.14, a),
+      "--f1": at(dark ? 0.36 : 0.86, 0.085, a), "--f2": at(dark ? 0.38 : 0.88, 0.1, b), "--f3": at(dark ? 0.36 : 0.84, 0.085, c.h === b.h ? { h: (a.h + b.h) / 2, k: a.k } : c),
+      "--grain": (grain * 0.3).toFixed(3),
+    };
+  }
   const size = () => ({ w: field.clientWidth, h: field.clientHeight });
   const radiusOf = ({ w, h }) => Math.min(w, h) / 2 - 18;
   // The angle around the center picks the hue, the distance from it the saturation.
@@ -98,7 +140,10 @@
     wave.setAttribute("aria-valuenow", Math.round(state.intensity * 100));
     dial.style.setProperty("--turn", `${state.grain * 300 - 150}deg`);
     dial.setAttribute("aria-valuenow", Math.round(state.grain * 100));
-    modeButtons.forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === state.mode)));
+    for (const b of modeButtons) {
+      b.setAttribute("aria-checked", String(b.dataset.mode === state.mode));
+      b.tabIndex = b.dataset.mode === state.mode ? 0 : -1;
+    }
 
     // The window, as SpaceTheme draws it: a base as solid as the intensity, the gradient over it.
     const dark = state.mode === "auto" ? systemDark.matches : state.mode === "dark";
@@ -107,6 +152,12 @@
     const base = `rgba(${dark ? "33, 33, 36" : "246, 246, 246"}, ${(0.92 * state.intensity).toFixed(3)})`;
     bg.style.background = `linear-gradient(155deg, ${stops.map((c) => css(c, strength)).join(", ")}), linear-gradient(${base}, ${base}), ${dark ? "#1b1a20" : "#d9d7e0"}`;
     mini.toggleAttribute("data-dark", dark);
+    editor.toggleAttribute("data-dark", dark);
+    const page = document.documentElement;
+    for (const [name, value] of Object.entries(pageColors(state.handles, state.intensity, state.grain, dark))) page.style.setProperty(name, value);
+    const look = dark ? "dark" : "light";
+    if (page.dataset.theme !== look) { page.dataset.theme = look; window.refreshClips?.(); }
+    [...spaces.children].forEach((b, i) => { b.setAttribute("aria-checked", String(i === state.project)); b.tabIndex = i === state.project ? 0 : -1; });
     grainLayer.style.opacity = String(state.grain * (dark ? 0.22 : 0.35));
   }
 
@@ -206,7 +257,48 @@
   systemDark.addEventListener("change", render);
   addEventListener("resize", () => { drawDots(); render(); });
 
+  // Projects --------------------------------------------------------------------------
+  const labelsOf = document.getElementById("mini-labels"), lanesOf = document.getElementById("lanes");
+  function open(i) {
+    const old = PROJECTS[state.project], p = PROJECTS[i];
+    if (state.handles.length) Object.assign(old, { handles: state.handles, intensity: state.intensity, grain: state.grain });
+    Object.assign(state, { project: i, handles: p.handles.map((c) => ({ ...c })), intensity: p.intensity, grain: p.grain, selected: 0 });
+    document.getElementById("mini-name").textContent = document.getElementById("mini-title").textContent = p.name;
+    labelsOf.innerHTML = p.labels.map(([name, color]) => `<p class="mini-row"><i style="background:${color}"></i>${name}</p>`).join("");
+    let id = 0;
+    lanesOf.innerHTML = p.lanes.map(([lane, ...cards]) => `<div><p>${lane} <span>${cards.length}</span></p>${cards.map(([title, label]) =>
+      `<article><small>${p.key}-${++id}</small><b>${title}</b><span><i style="background:${p.labels[label][1]}"></i>${p.labels[label][0]}</span></article>`).join("")}</div>`).join("");
+    render();
+  }
+  spaces.append(...PROJECTS.map((p, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", p.name);
+    b.title = p.name;
+    b.style.setProperty("--dot", css(p.handles[0]));
+    b.addEventListener("click", () => open(i));
+    return b;
+  }));
+  // One Tab stop per group; the arrow keys choose in it.
+  for (const group of [spaces, root.querySelector(".ed-modes")]) group.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...group.children], to = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
+    to.click();
+    to.focus();
+  });
+  // The colors move by keyboard too: arrows turn and strengthen the selected one.
+  field.addEventListener("keydown", (e) => {
+    const [dh, ds] = { ArrowRight: [0.02, 0], ArrowLeft: [-0.02, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key] ?? [];
+    if (dh === undefined) return;
+    e.preventDefault();
+    state.handles = state.handles.map((c, i) => state.selected && i !== state.selected ? c : { h: (c.h + dh + 1) % 1, s: Math.min(1, Math.max(0, c.s + ds)), b: c.b });
+    render();
+  });
+
   drawDots();
   renderSwatches();
-  render();
+  open(0);
 })();
