@@ -1786,7 +1786,31 @@ enum SnapshotRunner {
         model.tasks.first { $0.status == .doing } ?? model.tasks.first
     }
 
+    /// The window as the screen shows it, Liquid Glass included, asked of the window server by number.
+    /// Swift no longer offers `CGWindowListCreateImage` (its successor needs the Screen Recording
+    /// permission, which an app doesn't need for its own windows), so it's looked up by name.
+    private static func screenImage(of window: NSWindow) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard window.windowNumber > 0,
+              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        // Only this window (1 << 3), without its shadow (1 << 0), at full resolution (1 << 3).
+        return create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+    }
+
     static func capture(_ window: NSWindow, to url: URL) {
+        if let image = screenImage(of: window),
+           let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+            do {
+                try png.write(to: url)
+                log("SNAPSHOT \(url.path)")
+            } catch {
+                log("SNAPSHOT failed \(url.path): \(error.localizedDescription)")
+            }
+            return
+        }
+        // The cached image has no glass, and the text on it has the wrong colors: black on dark.
+        log("SNAPSHOT without glass: \(url.lastPathComponent)")
         guard let view = window.contentView?.superview ?? window.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { return }

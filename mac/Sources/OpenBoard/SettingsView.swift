@@ -12,6 +12,7 @@ enum SettingsTab: String, CaseIterable {
 struct SettingsView: View {
     let model: AppModel?
     @AppStorage(SettingKey.settingsTab) private var tab: SettingsTab = .general
+    @Environment(\.colorScheme) private var colorScheme
     @ViewState private var query = ""
     /// The sidebar row: a pane's entry, or a search result's.
     @ViewState private var selection: String?
@@ -88,6 +89,7 @@ struct SettingsView: View {
             if query.isEmpty {
                 ForEach(SettingsTab.allCases, id: \.self) { pane in
                     Label(pane.title, systemImage: pane.symbol)
+                        .listItemTint(colorScheme == .dark ? Color.white : nil)
                         .tag(SettingEntry.paneID(pane))
                 }
             } else {

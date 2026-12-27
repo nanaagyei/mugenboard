@@ -21,25 +21,57 @@ private struct ProblemView: View {
     let accessURL: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 12) {
             Label {
                 Text(problem.message).fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
-            if problem.needsAccess { AccessButton(address: accessURL) }
+            if problem.needsAccess {
+                Spacer(minLength: 0)
+                AccessButton(title: "Give Access…", address: accessURL)
+            }
         }
+    }
+}
+
+/// What a whole sheet has to say, in the middle of it: nothing there, or why it failed.
+private struct CenteredNotice<Actions: View>: View {
+    let symbol: String
+    var tint: Color = .secondary
+    let title: String
+    let text: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 34))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(title).font(.title3.weight(.semibold))
+            Text(verbatim: text)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack { actions }.padding(.top, 4)
+        }
+        .frame(maxWidth: 420)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 /// Opens the page on GitHub where a person chooses which repositories Mugen may use.
 private struct AccessButton: View {
+    var title = "Choose Repositories on GitHub…"
     let address: String
 
     var body: some View {
-        Button("Choose Repositories on GitHub…") {
+        Button(title) {
             if let url = URL(string: address) { NSWorkspace.shared.open(url) }
         }
+        .help("Choose on GitHub which repositories Mugen may use")
     }
 }
 
@@ -351,12 +383,13 @@ struct GitHubSheet: View {
             }
             Divider()
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: stage == .signIn ? nil : .infinity)
                 .disabled(working != nil)
             Divider()
             footer.padding(16)
         }
-        .frame(width: 540, height: 540)
+        // Signing in is a few lines, so its sheet is only as tall as they are.
+        .frame(width: 540, height: stage == .signIn ? nil : 540)
         .task { await gitHub.loadAccount() }
         .task(id: stage) { await load() }
         .onDisappear { gitHub.cancelSignIn() }
@@ -387,32 +420,34 @@ struct GitHubSheet: View {
         case .signIn:
             Group {
                 if case .failed(let problem) = gitHub.account, gitHub.signIn == nil {
-                    failure(problem) { await gitHub.loadAccount() }
+                    failure("Couldn’t Check the Sign-In", problem) { await gitHub.loadAccount() }
                 } else if case .unknown = gitHub.account, gitHub.signIn == nil {
                     Waiting(text: "Checking…")
                 } else {
                     GitHubSignInView(gitHub: gitHub)
                 }
             }
-            .padding(16)
+            .padding(20)
         case .repository:
             switch gitHub.repositories {
-            case .idle, .loading: Waiting(text: "Loading your repositories…").padding(16)
-            case .failed(let problem): failure(problem) { await gitHub.loadRepositories() }.padding(16)
+            case .idle, .loading: Waiting(text: "Loading your repositories…")
+            case .failed(let problem): failure("Couldn’t Load Your Repositories", problem) { await gitHub.loadRepositories() }
             case .loaded(let found): repositories(found)
             }
         case .issues:
             switch gitHub.preview {
-            case .idle, .loading: Waiting(text: "Loading the open issues…").padding(16)
-            case .failed(let problem): failure(problem) { await gitHub.loadPreview(projectID: project.id) }.padding(16)
+            case .idle, .loading: Waiting(text: "Loading the open issues…")
+            case .failed(let problem): failure("Couldn’t Load the Issues", problem) { await gitHub.loadPreview(projectID: project.id) }
             case .loaded(let preview): issues(preview)
             }
         }
     }
 
-    private func failure(_ problem: GitHubProblem, again: @escaping () async -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ProblemView(problem: problem, accessURL: gitHub.hub.accessUrl())
+    private func failure(
+        _ title: String, _ problem: GitHubProblem, again: @escaping () async -> Void
+    ) -> some View {
+        CenteredNotice(symbol: "exclamationmark.triangle.fill", tint: .orange, title: title, text: problem.message) {
+            if problem.needsAccess { AccessButton(address: gitHub.hub.accessUrl()) }
             if problem.needsSignIn {
                 Button("Connect Again…") { gitHub.connect() }
             } else {
@@ -426,11 +461,10 @@ struct GitHubSheet: View {
     @ViewBuilder
     private func repositories(_ all: [GitHubRepository]) -> some View {
         if all.isEmpty {
-            ContentUnavailableView {
-                Label("No Repositories Yet", systemImage: "tray")
-            } description: {
-                Text("On GitHub, choose which repositories Mugen may use. It sees only the ones you pick. Then check again.")
-            } actions: {
+            CenteredNotice(
+                symbol: "tray", title: "No Repositories Yet",
+                text: "On GitHub, choose which repositories Mugen may use. It sees only the ones you pick. Then check again."
+            ) {
                 AccessButton(address: gitHub.hub.accessUrl())
                 Button("Check Again") { Task { await gitHub.loadRepositories() } }
             }
@@ -485,12 +519,13 @@ struct GitHubSheet: View {
     @ViewBuilder
     private func issues(_ preview: GitHubPreview) -> some View {
         if preview.issues.isEmpty {
-            ContentUnavailableView {
-                Label("Nothing to Import", systemImage: "checkmark.circle")
-            } description: {
-                Text(verbatim: preview.alreadyLinked > 0
+            CenteredNotice(
+                symbol: "checkmark.circle", title: "Nothing to Import",
+                text: preview.alreadyLinked > 0
                     ? "Every open issue of \(preview.repository) is on a board already."
-                    : "\(preview.repository) has no open issues.")
+                    : "\(preview.repository) has no open issues."
+            ) {
+                EmptyView()
             }
         } else {
             let shown = choice.shown(preview.issues)
