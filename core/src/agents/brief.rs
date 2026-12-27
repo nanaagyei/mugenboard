@@ -50,8 +50,11 @@ How to report, with the `mugen` command
 - When something is decided or found out: mugen edit {id} --append-notes \"…\"
 - When you need an answer from me, add the question to the notes, then:
   mugen edit {id} --agent-session blocked --agent {agent} --claim KEY
-- When you stop, finished or not: commit your work on this branch, add what you did and what is left to \
-the notes, then: mugen release {id} --agent {agent} --claim KEY
+  Once I answered, the same with working instead of blocked.
+- When you're finished: commit your work on this branch, then:
+  mugen agents finish {id} --agent {agent} --claim KEY --summary \"What you did, in a few sentences\"
+- When you stop without finishing: commit what is worth keeping, add what is left to the notes, then:
+  mugen release {id} --agent {agent} --claim KEY
 - The whole task, with its links and attached files: mugen show {id}
 
 Off limits

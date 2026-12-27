@@ -25,6 +25,7 @@ pub fn build(app: &A) {
     let project = s.projects.iter().find(|p| p.id == s.pid);
     match (s.view, project) {
         (View::Home, _) => page.append(&home(app, &s)),
+        (View::Agents, _) => page.append(&crate::runs::page(app, &s)),
         (_, None) => page.append(&welcome(app)),
         (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(&s)),
         (View::Items, Some(p)) => {
@@ -112,7 +113,7 @@ fn bar(icon: &'static str, title: &str, count: usize, trailing: Vec<gtk::Widget>
     bar
 }
 
-fn scrolled(app: &A, name: &str, child: &impl IsA<gtk::Widget>) -> gtk::Widget {
+pub(crate) fn scrolled(app: &A, name: &str, child: &impl IsA<gtk::Widget>) -> gtk::Widget {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vadjustment(&app.adjustment(name))
@@ -177,7 +178,9 @@ fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
         chip.set_tooltip_text(Some("Waiting for an unfinished work item"));
         chips.push((chip, width));
     }
-    if task.agent_session.holds() {
+    if let Some(run) = crate::runs::current(s, task) {
+        chips.push(crate::runs::chip(run));
+    } else if task.agent_session.holds() {
         let blocked = task.agent_session == AgentSession::Blocked;
         let icon = if blocked { "alert" } else { "spark" };
         let (chip, width) =
@@ -290,6 +293,12 @@ fn card(app: &A, s: &State, key: &str, task: &TaskItem, row: Option<&SwimlaneMov
     let chips = chips(s, task);
     if !chips.is_empty() {
         card.append(&ui::flow(chips, 264));
+    }
+    if let Some(said) = crate::runs::current(s, task).map(crate::runs::words).filter(|said| !said.is_empty()) {
+        let said = ui::wrapped(said, "dim small", 34);
+        said.set_lines(2);
+        said.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        card.append(&said);
     }
 
     let (a, id) = (app.clone(), task.id.clone());
@@ -870,7 +879,7 @@ fn list(app: &A, s: &State, project: &Project) -> gtk::Widget {
     scrolled(app, "list", &body)
 }
 
-fn block(icon: &'static str, title: &str) -> gtk::Box {
+pub(crate) fn block(icon: &'static str, title: &str) -> gtk::Box {
     let block = ui::vbox(4);
     block.add_css_class("ob-block");
     block.set_hexpand(true);

@@ -814,6 +814,7 @@ impl ProjectStore {
             move_task(&transaction, &id, &lane.id, 0, &actor)?;
         }
         let claimed = db::task(&transaction, &id)?;
+        crate::agents::runs::claimed(&transaction, &claimed)?;
         transaction.commit()?;
         Ok(claimed)
     }

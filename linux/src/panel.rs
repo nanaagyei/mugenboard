@@ -1,18 +1,19 @@
 //! The selected work item beside the page: Details and History.
 
-mod github;
+pub(crate) mod github;
 
 use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRun;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::{AgentSession, Attachment, Lane, Module, OutsideLink, TaskItem, TaskLabel};
 
 use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Rgb};
-use crate::{A, dialogs};
+use crate::{A, Tab, dialogs};
 
 const THUMB_SIZE: i32 = 32;
 
@@ -24,7 +25,11 @@ struct What {
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
     key: String,
-    history: bool,
+    tab: Tab,
+    /// There is a Runs tab.
+    has_runs: bool,
+    /// Only while that tab shows.
+    runs: Vec<AgentRun>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -495,6 +500,13 @@ pub fn build(app: &A) {
         };
         let (title, notes) = (task.title.clone(), task.notes.clone());
         let agent = (task.agent.clone(), task.agent_session);
+        let mut runs: Vec<_> = s.runs.iter().filter(|run| run.task_id == task.id).cloned().collect();
+        runs.sort_by_key(|run| std::cmp::Reverse(run.started_at));
+        let has_runs = !runs.is_empty();
+        let tab = if s.tab == Tab::Runs && !has_runs { Tab::Details } else { s.tab };
+        if tab != Tab::Runs {
+            runs.clear();
+        }
         let what = What {
             task: TaskItem {
                 title: String::new(),
@@ -507,12 +519,14 @@ pub fn build(app: &A) {
             labels: s.labels.clone(),
             modules: s.modules.clone(),
             key: s.projects.iter().find(|p| p.id == s.pid).map(|p| p.key.clone()).unwrap_or_default(),
-            history: s.history_tab,
+            tab,
+            has_runs,
+            runs,
         };
         (what, title, notes, agent)
     };
 
-    let attachments = if what.history { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
+    let attachments = if what.tab != Tab::Details { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
     let github = github::Shown::read(app, &what.task, agent.1.holds());
     let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
     links.retain(|link| link.connector != CONNECTOR);
@@ -528,7 +542,7 @@ pub fn build(app: &A) {
             }
             Some((
                 (shown.agent != agent).then(|| shown.agent_slot.clone()),
-                (!what.history && shown.attachments != attachments).then(|| shown.attachments_slot.clone()),
+                (what.tab == Tab::Details && shown.attachments != attachments).then(|| shown.attachments_slot.clone()),
             ))
         }
         _ => None,
@@ -588,11 +602,14 @@ pub fn build(app: &A) {
     body.set_margin_end(16);
 
     let tabs = ui::hbox(6);
-    for (history, name) in [(false, "Details"), (true, "History")] {
+    for (which, name) in [(Tab::Details, "Details"), (Tab::History, "History"), (Tab::Runs, "Runs")] {
+        if which == Tab::Runs && !what.has_runs {
+            continue;
+        }
         let a = app.clone();
-        let class = if what.history == history { "pill on" } else { "pill" };
+        let class = if what.tab == which { "pill on" } else { "pill" };
         let tab = ui::text_button(name, class, move || {
-            a.st.borrow_mut().history_tab = history;
+            a.st.borrow_mut().tab = which;
             a.refresh();
         });
         tab.set_hexpand(true);
@@ -651,7 +668,9 @@ pub fn build(app: &A) {
     notes_view.buffer().set_text(&notes);
     let copy_code = crate::markdown::attach(&notes_view);
 
-    if what.history {
+    if what.tab == Tab::Runs {
+        body.append(&crate::runs::tab(app, &what.runs));
+    } else if what.tab == Tab::History {
         let list = ui::vbox(10);
         for change in app.store.task_history(id.clone()).unwrap_or_default() {
             let entry = ui::vbox(2);

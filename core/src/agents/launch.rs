@@ -3,13 +3,15 @@
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use super::find::Finder;
+use super::runs::{self, Alive};
 use crate::error::CoreError;
+use crate::store::ProjectStore;
 
 /// One start of an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,11 +23,42 @@ pub(super) struct Launch {
     pub folder: String,
     /// The PATH, the store, and the actor for History.
     pub env: Vec<(String, String)>,
+    /// The run it belongs to, and the store that run is in.
+    pub run: String,
+    pub store: Option<String>,
 }
 
 impl Launch {
-    /// Runs the agent in this terminal until it ends.
+    /// Runs the agent in this terminal until it ends, and writes down how it went. The store is opened
+    /// for a moment each time: an agent can run for days.
     pub fn run_here(&self) -> Result<(), CoreError> {
+        let store = || self.store.clone().map(ProjectStore::open).transpose();
+        let mut alive = None;
+        if let Some(store) = store()? {
+            alive = Alive::hold(&store, &self.run)?;
+            runs::opened(&store, &self.run)?;
+        }
+        let result = self.run(alive.as_ref());
+        if let Some(store) = store()? {
+            let (code, problem) = match &result {
+                Ok(code) => (*code, self.problem(*code).unwrap_or_default()),
+                Err(error) => (None, error.to_string()),
+            };
+            runs::ended(&store, &self.run, code, &problem)?;
+        }
+        let was_stopped = alive.as_ref().is_some_and(Alive::should_stop);
+        match self.problem(result?) {
+            Some(problem) if !was_stopped => Err(CoreError::invalid(problem)),
+            _ => Ok(()),
+        }
+    }
+
+    fn problem(&self, code: Option<i32>) -> Option<String> {
+        code.filter(|code| *code != 0).map(|code| format!("{} ended with exit code {code}.", self.name))
+    }
+
+    /// Its exit code, or nothing when a signal ended it.
+    fn run(&self, alive: Option<&Alive>) -> Result<Option<i32>, CoreError> {
         if !Path::new(&self.folder).is_dir() {
             return Err(CoreError::invalid(format!(
                 "The folder {} is gone. Start work again to make it.",
@@ -36,12 +69,22 @@ impl Launch {
         command.args(&self.args).current_dir(&self.folder).envs(self.env.iter().cloned());
         #[cfg(unix)]
         let _keys = keys_for_child(&mut command);
-        let status = command
-            .status()
+        let mut child = super::find::spawn(&mut command)
             .map_err(|error| CoreError::invalid(format!("{} couldn't start ({}): {error}", self.name, self.program)))?;
-        match status.code() {
-            Some(0) | None => Ok(()),
-            Some(code) => Err(CoreError::invalid(format!("{} ended with exit code {code}.", self.name))),
+        let mut asked: Option<Instant> = None;
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status.code());
+            }
+            match asked {
+                None if alive.is_some_and(Alive::should_stop) => {
+                    asked = Some(Instant::now());
+                    ask_to_end(&mut child);
+                }
+                Some(at) if at.elapsed() > Duration::from_secs(5) => child.kill()?,
+                _ => {}
+            }
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
 
@@ -75,6 +118,17 @@ impl Launch {
         }
         opened
     }
+}
+
+/// Lets it put its things in order first, where the system has a way to ask.
+fn ask_to_end(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(id @ 2..) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: a plain system call; the child hasn't been waited for, so the id is still its own.
+        unsafe { libc::kill(id, libc::SIGTERM) };
+    }
+    #[cfg(not(unix))]
+    let _ = child.kill();
 }
 
 /// Only a folder `save` made, and only what it put there.
@@ -290,6 +344,8 @@ mod tests {
             args: vec!["Say \"hi\" to `whoami` $(id)\n'now'".into()],
             folder: folder.to_string_lossy().into_owned(),
             env: vec![("OPENBOARD_ACTOR".into(), "claude".into())],
+            run: "a".into(),
+            store: None,
         }
     }
 

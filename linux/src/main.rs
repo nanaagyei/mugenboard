@@ -12,6 +12,7 @@ mod markdown;
 mod pages;
 mod panel;
 mod pickers;
+mod runs;
 mod sidebar;
 mod ui;
 
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRun;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
@@ -33,9 +35,20 @@ use openboard_core::{
     TaskKind, TaskLabel, TaskStatus,
 };
 
+/// What the task panel shows of the selected item.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Tab {
+    #[default]
+    Details,
+    History,
+    Runs,
+}
+
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum View {
     Home,
+    /// Every agent started on this computer, whatever the project.
+    Agents,
     Overview,
     #[default]
     Items,
@@ -103,9 +116,11 @@ pub struct State {
     /// By work item, for this project.
     pub issues: HashMap<String, OutsideLink>,
     pub pulls: HashMap<String, PullRequest>,
+    /// Of every project, as last looked at.
+    pub runs: Vec<AgentRun>,
     pub pins: Vec<Pin>,
     pub selected: Option<String>,
-    pub history_tab: bool,
+    pub tab: Tab,
     pub sidebar: bool,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
@@ -321,6 +336,7 @@ impl App {
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid).unwrap_or_default();
+        s.runs = runs::load(self);
         s.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &s.selected
             && !s.tasks.iter().any(|t| &t.id == id)
@@ -393,7 +409,7 @@ impl App {
                 s.selected = None;
                 s.filter = Filter::default();
             }
-            if matches!(s.view, View::Archived | View::Home) {
+            if matches!(s.view, View::Archived | View::Home | View::Agents) {
                 s.view = View::Items;
             }
         }
@@ -793,6 +809,7 @@ fn build(application: &gtk::Application) {
             ("n", true, false, false) => dialogs::new_task(&a, None),
             ("o", true, false, false) => dialogs::edit_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
+            ("j", true, true, false) => a.go(View::Agents),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
             ("e", true, true, false) => dialogs::export(&a, None),
@@ -819,7 +836,13 @@ fn build(application: &gtk::Application) {
     let a = app.clone();
     let ticks = Cell::new(0u32);
     glib::timeout_add_seconds_local(1, move || {
-        if a.store.data_version().unwrap_or(0) != a.st.borrow().version {
+        // An agent whose terminal was closed can't write that down, and the time it runs moves on.
+        let has_news = {
+            let s = a.st.borrow();
+            a.store.data_version().unwrap_or(0) != s.version
+                || runs::needs_watching(&s.runs) && (ticks.get().is_multiple_of(60) || runs::load(&a) != s.runs)
+        };
+        if has_news {
             a.refresh();
         }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {

@@ -2,7 +2,8 @@ import OpenBoardCore
 import SwiftUI
 
 /// The selected work item, in a panel on the right that sits on the window's themed background like the
-/// sidebar, with its parts on Liquid Glass. Details edits the task; History lists every change.
+/// sidebar, with its parts on Liquid Glass. Details edits the task; History lists every change; Runs, once
+/// an agent was started on it from here, every start.
 struct TaskPanel: View {
     let model: AppModel
     let task: TaskItem
@@ -13,6 +14,7 @@ struct TaskPanel: View {
     enum Tab: String, CaseIterable {
         case details = "Details"
         case history = "History"
+        case runs = "Runs"
     }
 
     static let defaultWidth = 330.0
@@ -27,9 +29,10 @@ struct TaskPanel: View {
     }
 
     var body: some View {
+        let hasRuns = model.agents.runs.contains { $0.taskId == task.id }
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                GlassTabs(selection: $tab, options: Tab.allCases.map { ($0, $0.rawValue) })
+                GlassTabs(selection: $tab, options: Tab.allCases.filter { $0 != .runs || hasRuns }.map { ($0, $0.rawValue) })
                 Button {
                     model.openInSheet(task)
                 } label: {
@@ -57,14 +60,24 @@ struct TaskPanel: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            switch tab {
+            switch tab == .runs && !hasRuns ? .details : tab {
             case .details:
                 // Kept across selections, not rebuilt per task: SwiftUI leaves a few observers behind
                 // each time a text field or scroll view joins the window.
                 TaskDetailView(model: model, task: task)
             case .history:
                 TaskHistoryView(model: model, task: task)
+            case .runs:
+                TaskRunsView(model: model, task: task)
             }
+        }
+        .onChange(of: model.agents.isAskedForRuns, initial: true) { _, isAsked in
+            guard isAsked else { return }
+            tab = .runs
+            model.agents.isAskedForRuns = false
+        }
+        .onChange(of: hasRuns) { _, hasRuns in
+            if tab == .runs, !hasRuns { tab = .details }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, model.spaceScheme(tint: tint) ?? systemScheme)

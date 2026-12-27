@@ -444,6 +444,7 @@ private struct BoardCard: View, @MainActor Equatable {
             isSelected: model.selectedTaskID == task.id,
             isBlocked: model.isBlocked(task.id),
             gitHub: model.gitHub.tasks[task.id],
+            agentRun: model.agents.current(on: task),
             isRenaming: model.renamingTaskID == task.id,
             onTitleClick: { model.clickTitle(of: task) },
             onRename: { title in

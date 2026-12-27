@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (136 feature rows; a cell's first
+Counts generated mechanically from the tables below (137 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 111 | 12 | 13 | 136 |
-| Windows | 96 | 21 | 19 | 136 |
-| Linux | 49 | 54 | 33 | 136 |
+| macOS | 112 | 12 | 13 | 137 |
+| Windows | 96 | 21 | 20 | 137 |
+| Linux | 50 | 54 | 33 | 137 |
 
 Headline gaps:
 
@@ -190,6 +190,7 @@ Headline gaps:
 | See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ❌ CLI (`mugen agents`, `agents add`, `remove`) | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
 | Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ❌ CLI (`mugen agents default`) | ✅ Settings › Agents, Project settings |
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ❌ CLI (`mugen agents start`, `brief`) | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
+| Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ❌ CLI (`mugen agents runs`, `stop`, `resume`) | ✅ Ctrl+Shift+J |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |

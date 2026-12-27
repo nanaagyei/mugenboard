@@ -1572,7 +1572,7 @@ fn format_link_json(store: &ProjectStore, perspective_task_id: &str, link: &Item
     }))
 }
 
-fn task_key_by_id(store: &ProjectStore, task_id: &str) -> Result<String, CoreError> {
+pub(crate) fn task_key_by_id(store: &ProjectStore, task_id: &str) -> Result<String, CoreError> {
     let connection = store.connection();
     let Ok(task) = crate::db::task(&connection, task_id) else { return Ok(task_id.to_string()) };
     Ok(format!("{}-{}", crate::db::project(&connection, &task.project_id)?.key, task.number))

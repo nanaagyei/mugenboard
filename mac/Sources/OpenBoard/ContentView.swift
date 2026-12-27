@@ -266,6 +266,8 @@ private struct PageCard: View {
             if let project = model.selectedProject {
                 ProjectView(model: model, project: project)
             }
+        case .agents:
+            AgentsPage(model: model)
         case .home, nil:
             HomeView(model: model)
         }
@@ -442,6 +444,15 @@ private struct ProjectPrompts: ViewModifier {
                 Button("Delete Label", role: .destructive) { model.deleteLabel(label) }
             } message: { _ in
                 Text("This removes the label from all tasks. The tasks are kept.")
+            }
+            .confirmationDialog(
+                "Stop \(model.agents.name(of: model.runBeingStopped?.agent) ?? "the agent")?",
+                isPresented: isPresent(model, \.runBeingStopped),
+                presenting: model.runBeingStopped
+            ) { run in
+                Button("Stop", role: .destructive) { model.stopAgent(run) }
+            } message: { _ in
+                Text("Its item is handed back. What it did stays in the branch’s folder, and you can resume it.")
             }
     }
 }

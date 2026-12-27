@@ -18,10 +18,17 @@ final class AgentModel {
     /// Whether moving an item to In Progress asks about starting an agent.
     private(set) var offersStart = false
     var problem: String?
+    /// Every start of an agent on this Mac, those that wait for the person first.
+    private(set) var runs: [AgentRun] = []
+    /// Runs whose terminal is being opened again.
+    private(set) var resuming: Set<String> = []
+    /// The Agents page opened an item for its Runs tab; the task panel takes this back.
+    var isAskedForRuns = false
 
     /// Counts the searches, so an answer that comes after a newer question is dropped.
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var isPretending = false
+    @ObservationIgnored private var madeUpFiles: [AgentRunFile]?
 
     init(store: ProjectStore, storePath: String) {
         hub = AgentHub(store: store)
@@ -97,6 +104,44 @@ final class AgentModel {
         try await offMain { try AgentHub(store: ProjectStore.open(path: path)).start(start: start) }
     }
 
+    // MARK: Runs
+
+    func reloadRuns() {
+        if madeUpFiles != nil { return }
+        let found = (try? hub.runs(taskId: nil)) ?? []
+        if found != runs { runs = found }
+    }
+
+    /// An agent whose terminal was closed can't write that down, so while one runs this looks again.
+    func watchRuns() {
+        if runs.contains(where: { $0.isRunning || $0.state == .starting }) { reloadRuns() }
+    }
+
+    func runs(on taskID: String) -> [AgentRun] {
+        runs.filter { $0.taskId == taskID }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// The item's newest run, while there is something to say about it.
+    func current(on task: TaskItem) -> AgentRun? {
+        guard let run = runs(on: task.id).first, run.state != .done, run.state != .stopped else { return nil }
+        // Another agent may have the item by now, one that wasn't started from here.
+        return task.agentSession.holds && task.agent != run.agent ? nil : run
+    }
+
+    func files(of run: AgentRun) async throws -> [AgentRunFile] {
+        if let madeUpFiles { return madeUpFiles }
+        let hub = hub, id = run.id
+        return try await offMain { try hub.runFiles(runId: id) }
+    }
+
+    /// Opens a terminal where the agent goes on. Only for something the person just did here.
+    func resume(_ run: AgentRun) async throws {
+        guard resuming.insert(run.id).inserted else { return }
+        defer { resuming.remove(run.id) }
+        let path = storePath, id = run.id
+        try await offMain { try AgentHub(store: ProjectStore.open(path: path)).resume(runId: id) }
+    }
+
     /// "Claude Code", or nothing for an agent that is gone.
     func name(of id: String?) -> String? {
         profiles.first { $0.id == id }?.name
@@ -121,6 +166,17 @@ final class AgentModel {
         self.defaultID = defaultID
         problem = nil
         isLooking = false
+    }
+
+    /// Made-up runs, with these files in each.
+    func pretend(runs: [AgentRun], files: [AgentRunFile]) {
+        madeUpFiles = files
+        self.runs = runs
+    }
+
+    func stopPretendingRuns() {
+        madeUpFiles = nil
+        reloadRuns()
     }
 
     func stopPretending() {
@@ -174,6 +230,18 @@ extension AppModel {
     func canStartAgent(_ task: TaskItem?) -> Bool {
         guard let task, task.status != .done, !task.agentSession.holds else { return false }
         return gitHub.projectsWithFolder.contains(task.projectId)
+    }
+
+    func resumeAgent(_ run: AgentRun) {
+        Task {
+            do { try await agents.resume(run) } catch { errorMessage = error.userMessage }
+            reload()
+        }
+    }
+
+    func stopAgent(_ run: AgentRun) {
+        attempt { try agents.hub.stop(runId: run.id) }
+        reload()
     }
 
     /// After the person moved an item to In Progress: opens Start with Agent when they turned that on

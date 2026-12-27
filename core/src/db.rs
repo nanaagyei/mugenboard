@@ -44,8 +44,15 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
-pub(crate) const FORK_MIGRATIONS: &[Migration] =
-    &[add_project_github, add_github_sync, add_task_work, add_pull_requests, add_agents, add_project_brief];
+pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
+    add_project_github,
+    add_github_sync,
+    add_task_work,
+    add_pull_requests,
+    add_agents,
+    add_project_brief,
+    add_agent_runs,
+];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -399,6 +406,32 @@ fn add_project_brief(conn: &Connection) -> Result<(), CoreError> {
             project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
             lines TEXT NOT NULL
          );",
+    )?;
+    Ok(())
+}
+
+/// Each start of an agent on this computer (`agents/runs.rs`). This device only: never in the feed or
+/// the export. It holds the claim's key, which no answer shows.
+fn add_agent_runs(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE agent_run (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+            agent TEXT NOT NULL,
+            session TEXT NOT NULL,
+            claim TEXT NOT NULL DEFAULT '',
+            branch TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            base TEXT NOT NULL,
+            asked_at INTEGER NOT NULL,
+            started_at INTEGER NOT NULL,
+            opened_at INTEGER,
+            ended_at INTEGER,
+            exit_code INTEGER,
+            said TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL DEFAULT ''
+         );
+         CREATE INDEX agent_run_by_task ON agent_run (task_id, started_at);",
     )?;
     Ok(())
 }

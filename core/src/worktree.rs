@@ -358,6 +358,21 @@ fn remote(repository: &str) -> Result<Option<String>, CoreError> {
     Ok(origin.or_else(|| list.lines().next()).map(str::to_string))
 }
 
+/// The commit the branch in `folder` began at: where it left the default branch, or its newest commit
+/// when that can't be told.
+pub(crate) fn began_at(folder: &str) -> Result<String, CoreError> {
+    let default = match remote(folder)? {
+        Some(remote) => remote_default(folder, &remote, true)?,
+        None => local_default(folder)?,
+    };
+    if let Some(default) = default
+        && let Ok(base) = attempt(folder, &["merge-base", "HEAD", &default])?
+    {
+        return Ok(base);
+    }
+    succeed(folder, &["rev-parse", "HEAD"])
+}
+
 /// `origin/main`, whatever the default branch is called there.
 fn remote_default(repository: &str, remote: &str, offline: bool) -> Result<Option<String>, CoreError> {
     let head = format!("refs/remotes/{remote}/HEAD");

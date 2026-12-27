@@ -973,12 +973,13 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 13] = [
+            let commands: [Command; 14] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
+                ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),

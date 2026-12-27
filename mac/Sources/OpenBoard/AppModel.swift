@@ -4,6 +4,8 @@ import SwiftUI
 
 enum Destination: Hashable {
     case home
+    /// Every agent started on this Mac, whatever the project.
+    case agents
     case project(String)
 }
 
@@ -245,6 +247,9 @@ final class AppModel {
     var taskStartingAgent: TaskItem? {
         didSet { if taskStartingAgent != nil { opened(.startAgent) } }
     }
+    var runBeingStopped: AgentRun? {
+        didSet { if runBeingStopped != nil { opened(.stopAgent) } }
+    }
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
@@ -320,6 +325,7 @@ final class AppModel {
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
+                self.agents.watchRuns()
                 guard let version = try? self.store.dataVersion(), version != self.seenDataVersion else { continue }
                 self.seenDataVersion = version
                 self.reload()
@@ -482,7 +488,7 @@ final class AppModel {
             modules = attempt { try store.modules(projectId: id) } ?? []
             tasks = attempt { try store.tasks(projectId: id) } ?? []
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: id) } ?? [])
-        case .home, nil:
+        case .home, .agents, nil:
             lanes = []
             labels = []
             modules = []
@@ -490,6 +496,7 @@ final class AppModel {
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: nil) } ?? [])
         }
         gitHub.reload(projects: projects.map(\.id), shown: selectedProject.map { [$0.id] } ?? projects.map(\.id), store: store)
+        agents.reloadRuns()
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
@@ -617,7 +624,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, stopAgent, gitHubIssue, gitHubNotice
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -649,6 +656,7 @@ final class AppModel {
         if kept != .gitHub { gitHubProject = nil }
         if kept != .startWork { taskStartingWork = nil }
         if kept != .startAgent { taskStartingAgent = nil }
+        if kept != .stopAgent { runBeingStopped = nil }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
     }
@@ -661,7 +669,7 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
+            || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

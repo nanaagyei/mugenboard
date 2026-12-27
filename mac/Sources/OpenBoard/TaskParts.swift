@@ -63,6 +63,7 @@ struct TaskCard: View {
     let isSelected: Bool
     var isBlocked = false
     var gitHub: GitHubTask?
+    var agentRun: AgentRun?
     /// In-place rename: the card shows a text field while `isRenaming`; a click on the title calls
     /// `onTitleClick`, and the field reports the new title (or `nil` for Escape) to `onRename`.
     var isRenaming = false
@@ -100,6 +101,7 @@ struct TaskCard: View {
             || (showsLabels && !labels.isEmpty)
             || (showsModule && module != nil)
             || task.agentSession.holds
+            || agentRun != nil
             || gitHub?.chip != nil
     }
 
@@ -160,10 +162,18 @@ struct TaskCard: View {
                     if let gitHub {
                         GitHubChip(item: gitHub)
                     }
-                    if task.agentSession.holds {
+                    if let agentRun {
+                        AgentRunChip(run: agentRun)
+                    } else if task.agentSession.holds {
                         AgentChip(task: task)
                     }
                 }
+            }
+            if let agentRun, !agentRun.words.isEmpty {
+                Text(verbatim: agentRun.words)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
         }
         .padding(density.padding)
