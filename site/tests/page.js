@@ -1,11 +1,20 @@
 // Opens the page in a real browser and checks what people do with it: `npm run page` (after
 // `npm ci && npx playwright install chromium`). Prints PASS or FAIL for each check.
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+// The page's files by address, read from the folder once, so only they can be asked for.
+const files = new Map(
+  fs
+    .readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile() && !f.parentPath.includes("tests"))
+    .map((f) => path.join(f.parentPath, f.name))
+    .map((f) => ["/" + path.relative(root, f).split(path.sep).join("/"), f]),
+);
 const T = {
   ".html": "text/html",
   ".css": "text/css",
@@ -25,20 +34,19 @@ const ok = (n, v, x = "") => {
 (async () => {
   const srv = http
     .createServer((q, r) => {
-      const f = path.join(root, q.url.split("?")[0].replace(/\/$/, "/index.html"));
-      let b;
-      try {
-        b = fs.readFileSync(f);
-      } catch {
+      const f = files.get(q.url.split("?")[0].replace(/\/$/, "/index.html"));
+      if (!f) {
         ok("found " + q.url, false);
         r.writeHead(404);
         return r.end();
       }
+      let b = fs.readFileSync(f);
       if (f.endsWith("facts.js")) b = String(b).replace('version: ""', 'version: "' + VER + '"');
       r.writeHead(200, { "content-type": T[path.extname(f)] || "text/plain" });
       r.end(b);
     })
-    .listen(0);
+    .listen(0, "localhost");
+  await once(srv, "listening");
   const url = "http://localhost:" + srv.address().port + "/",
     b = await chromium.launch();
   const mk = async (o = {}) => {
