@@ -4,4 +4,4 @@ Designs that are worth a second look by someone who knows the subject better tha
 
 | # | Proposal | Reviewed | Built |
 |---|---|---|---|
-| 1 | [Sharing: keys, invitations, and removing people](0001-sharing-keys.md) | No | In progress |
+| 1 | [Sharing: keys, invitations, and removing people](0001-sharing-keys.md) | No | The core. Not in the apps yet |

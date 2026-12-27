@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use super::super::StorageKey;
+use super::super::circle::{Circle, circle};
 use super::*;
 use crate::model::{
     Cycle, ItemLink, Lane, LinkKind, Module, OutsideLink, Pin, PinKind, Priority, Project, TaskItem, TaskLabel,
@@ -40,14 +42,45 @@ fn task(store: &ProjectStore, project_id: &str, title: &str) -> TaskItem {
     store.create_task(lane(store, project_id, TaskStatus::Todo).id, title.into(), false).unwrap()
 }
 
+fn circle_in(store: &ProjectStore, project_id: &str) -> Circle {
+    circle(&store.connection(), project_id).unwrap().unwrap()
+}
+
+/// What this store's computer is called in the project.
+fn computer(store: &ProjectStore, project_id: &str) -> String {
+    circle_in(store, project_id).me
+}
+
+// The boundary by itself, without encryption, to see what passes it.
+
+fn outgoing(store: &ProjectStore, project_id: &str, limit: u32) -> Batch {
+    let circle = circle_in(store, project_id);
+    let conn = store.connection();
+    db::in_write(&conn, || going_out(&conn, &circle, limit)).unwrap()
+}
+
+fn receive(store: &ProjectStore, project_id: &str, from: &str, lines: &[Value]) -> Result<Summary, CoreError> {
+    let circle = circle_in(store, project_id);
+    let conn = store.connection();
+    db::in_write(&conn, || coming_in(&conn, &circle, from, lines, false))
+}
+
+fn copy_of(store: &ProjectStore, project_id: &str) -> Vec<Value> {
+    let circle = circle_in(store, project_id);
+    let conn = store.connection();
+    db::in_write(&conn, || starting_copy(&conn, &circle)).unwrap().lines
+}
+
 /// Sends everything that is waiting, a few changes at a time, and returns the lines.
 fn send(from: &ProjectStore, to: &ProjectStore, project_id: &str, limit: u32) -> (Vec<Value>, Summary) {
     let (mut all, mut total) = (Vec::new(), Summary::default());
     loop {
         let before = shared(&from.connection(), project_id).unwrap().place;
-        let batch = from.share_outgoing(project_id, limit).unwrap();
-        let summary = to.share_receive(project_id, &from.device().unwrap(), &batch.lines).unwrap();
-        from.share_sent(project_id, &batch).unwrap();
+        let batch = outgoing(from, project_id, limit);
+        let summary = receive(to, project_id, &computer(from, project_id), &batch.lines).unwrap();
+        // The way it's kept while a batch is on its way.
+        let kept = Batch::from_told(batch.told()).unwrap();
+        sent(&from.connection(), project_id, &kept).unwrap();
         total.applied += summary.applied;
         total.refused += summary.refused;
         total.refusals.extend(summary.refusals);
@@ -64,14 +97,37 @@ fn pair() -> (Arc<ProjectStore>, Arc<ProjectStore>, Project) {
     let project = ama.create_project("Launch".into()).unwrap();
     task(&ama, &project.id, "First");
     join(&ama, &ben, &project.id);
+    // Ben's name, from letting him in and from himself.
+    send(&ama, &ben, &project.id, 1000);
+    send(&ben, &ama, &project.id, 1000);
     (ama, ben, project)
 }
 
+/// Lets `other` in the real way, and returns what is in the copy they got.
 fn join(owner: &ProjectStore, other: &ProjectStore, project_id: &str) -> Vec<Value> {
-    let copy = owner.share_start(project_id).unwrap();
-    other.share_join(project_id).unwrap();
-    let summary = other.share_receive(project_id, &owner.device().unwrap(), &copy).unwrap();
-    assert_eq!(summary.refusals, [], "the starting copy");
+    let key = StorageKey::test();
+    if owner.sharing(project_id).unwrap().is_none() {
+        owner.share_start(project_id, &key).unwrap();
+    }
+    let number = owner.sharing(project_id).unwrap().unwrap().number;
+    let invitation = owner.share_invite(&number, &key, "somewhere", None).unwrap();
+    owner.share_take(&number, &[invitation.entry]).unwrap();
+    let entries = |store: &ProjectStore| -> Vec<String> {
+        let conn = store.connection();
+        let mut statement = conn.prepare("SELECT entry FROM share_entry WHERE number = ?1 ORDER BY n").unwrap();
+        statement.query_map([&number], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    let asked = other.share_ask(&invitation.link, &entries(owner), &key).unwrap();
+    let entry = owner.share_let_in(&number, &key, &asked.request, None).unwrap();
+    for store in [owner, other] {
+        store.share_take(&number, std::slice::from_ref(&entry)).unwrap();
+    }
+    let copy = copy_of(owner, project_id);
+    let sealed = owner.share_copy(&number, &key).unwrap();
+    match other.share_receive(&number, &key, &sealed).unwrap() {
+        super::super::Received::Applied(summary) => assert_eq!(summary.refusals, [], "the starting copy"),
+        other => panic!("{other:?}"),
+    }
     copy
 }
 
@@ -263,7 +319,7 @@ fn nothing_private_is_ever_sent() {
             if dice.roll(12) == 0 {
                 // Now and then a batch gets lost on the way and is asked for again.
                 if dice.roll(3) == 0 {
-                    ama.share_outgoing(&id, 50).unwrap();
+                    outgoing(&ama, &id, 50);
                 }
                 let limit = 1 + dice.roll(40) as u32;
                 let (lines, summary) = send(&ama, &ben, &id, limit);
@@ -272,7 +328,7 @@ fn nothing_private_is_ever_sent() {
             }
         }
         sent.extend(send(&ama, &ben, &id, 100).0);
-        sent.extend(ama.share_copy(&id).unwrap());
+        sent.extend(copy_of(&ama, &id));
 
         let device = ama.device().unwrap();
         let mut hidden: Vec<String> = private.iter().map(|project| project.id.clone()).collect();
@@ -287,7 +343,7 @@ fn nothing_private_is_ever_sent() {
             assert!(!text.contains(CANARY), "seed {seed} sent {text}");
             assert!(!text.contains("/home/"), "seed {seed} sent a path: {text}");
             assert!(line.get("seq").is_none() && line.get("old").is_none(), "seed {seed}: {text}");
-            assert!(!line["id"].as_str().unwrap().contains(&format!("{device}:")), "seed {seed}: {text}");
+            assert!(!text.contains(&device), "seed {seed} named this computer: {text}");
             for id in &hidden {
                 assert!(!text.contains(id.as_str()), "seed {seed} named a private row: {text}");
             }
@@ -295,9 +351,7 @@ fn nothing_private_is_ever_sent() {
         assert_eq!(board(&ama, &id), board(&ben, &id), "seed {seed}");
         // Someone who joins at the end sees the same board.
         let eve = store("Eve");
-        eve.share_join(&id).unwrap();
-        let summary = eve.share_receive(&id, &device, &ama.share_copy(&id).unwrap()).unwrap();
-        assert_eq!(summary.refusals, [], "seed {seed}");
+        join(&ama, &eve, &id);
         assert_eq!(board(&ama, &id), board(&eve, &id), "seed {seed}");
     }
 }
@@ -321,7 +375,7 @@ fn hostile_lines_change_nothing_outside_the_project() {
     // A private link between the two boards, which the others must not be able to use.
     ama.create_item_link(ours.id.clone(), LinkKind::Relates, Some(secret.id.clone()), None).unwrap();
 
-    let device = ben.device().unwrap();
+    let device = computer(&ben, &project.id);
     let mut wall = db::now_millis() + 1000;
     let mut line = |entity: &str, id: &str, claims: &str, op: &str, field: &str, new: Value| {
         wall += 1;
@@ -434,7 +488,7 @@ fn hostile_lines_change_nothing_outside_the_project() {
 
     let before = everything_else(&ama, p);
     let theirs = board(&ama, p);
-    let summary = ama.share_receive(p, &device, &lines).unwrap();
+    let summary = receive(&ama, p, &device, &lines).unwrap();
     assert_eq!(everything_else(&ama, p), before);
     assert_eq!(board(&ama, p), theirs);
     assert_eq!((summary.applied, summary.older, summary.refused as usize), (0, 0, lines.len()), "{summary:#?}");
@@ -473,7 +527,7 @@ fn hostile_lines_change_nothing_outside_the_project() {
         "",
         json!({"id": "b", "source_item": ours.id, "kind": "blocks", "target_item": "nothing", "created_at": 1}),
     );
-    let reasons = ama.share_receive(p, &device, &[real, made_up]).unwrap().refusals;
+    let reasons = receive(&ama, p, &device, &[real, made_up]).unwrap().refusals;
     assert_eq!(reasons[0].reason, reasons[1].reason);
 }
 
@@ -487,7 +541,7 @@ fn a_task_that_moves_in_comes_without_its_past_and_one_that_moves_out_just_goes(
     for link in ama.item_links(Some(secret.id.clone())).unwrap() {
         ama.delete_item_link(link.id).unwrap();
     }
-    assert!(ama.share_outgoing(&project.id, 1000).unwrap().lines.is_empty(), "private edits make no lines");
+    assert!(outgoing(&ama, &project.id, 1000).lines.is_empty(), "private edits make no lines");
     move_task(&ama, &secret.id, &project.id);
     ama.update_task(TaskItem { priority: Priority::High, ..ama.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
 
@@ -543,7 +597,7 @@ fn a_task_that_left_before_it_was_ever_sent_isn_t_mentioned() {
     let kept = task(&ama, &project.id, "Stays");
     ama.move_task(made.id.clone(), made.lane_id.clone(), 0).unwrap();
     move_task(&ama, &made.id, &private.id);
-    let sent = ama.share_outgoing(&project.id, 1000).unwrap().lines;
+    let sent = outgoing(&ama, &project.id, 1000).lines;
     assert!(sent.iter().any(|line| line["entity_id"] == kept.id));
     assert!(sent.iter().any(|line| line["op"] == "order"), "{sent:#?}");
     assert!(!sent.iter().any(|line| line.to_string().contains(&made.id)), "{sent:#?}");
@@ -561,7 +615,7 @@ fn what_is_personal_or_about_this_computer_stays() {
     ama.pin_item(PinKind::Task, id.clone()).unwrap();
     ama.connect_task(id.clone(), "github".into(), "ama/secret#1".into(), String::new()).unwrap();
     let mut sent = send(&ama, &ben, &project.id, 1000).0;
-    sent.extend(ama.share_copy(&project.id).unwrap());
+    sent.extend(copy_of(&ama, &project.id));
     for line in &sent {
         let kind = kind(line["entity"].as_str().unwrap()).unwrap();
         for field in line["new"].as_object().into_iter().flat_map(|row| row.keys()).filter(|_| line["op"] == "create") {
@@ -627,11 +681,10 @@ fn a_starting_copy_merges_with_older_edits_the_same_way_everywhere() {
     std::thread::sleep(std::time::Duration::from_millis(3));
     ama.update_task(TaskItem { notes: "Ama's notes".into(), ..ama.task(id.clone()).unwrap().unwrap() }).unwrap();
     let eve = store("Eve");
-    eve.share_join(&project.id).unwrap();
-    eve.share_receive(&project.id, &ama.device().unwrap(), &ama.share_copy(&project.id).unwrap()).unwrap();
-    let batch = ben.share_outgoing(&project.id, 100).unwrap();
+    join(&ama, &eve, &project.id);
+    let batch = outgoing(&ben, &project.id, 100);
     for store in [&ama, &eve] {
-        store.share_receive(&project.id, &ben.device().unwrap(), &batch.lines).unwrap();
+        receive(store, &project.id, &computer(&ben, &project.id), &batch.lines).unwrap();
         let task = store.task(id.clone()).unwrap().unwrap();
         assert_eq!((task.title.as_str(), task.notes.as_str()), ("Ben's title", "Ama's notes"));
     }
@@ -640,8 +693,7 @@ fn a_starting_copy_merges_with_older_edits_the_same_way_everywhere() {
     send(&ama, &ben, &project.id, 100);
     let after = ben.task_history(id.clone()).unwrap().len();
     assert_eq!(after, before + 1, "the notes");
-    let summary =
-        ben.share_receive(&project.id, &ama.device().unwrap(), &ama.share_copy(&project.id).unwrap()).unwrap();
+    let summary = receive(&ben, &project.id, &computer(&ama, &project.id), &copy_of(&ama, &project.id)).unwrap();
     assert_eq!((summary.applied, summary.older, summary.refused), (0, 0, 0), "{summary:?}");
     assert_eq!(ben.task_history(id).unwrap().len(), after);
 }
@@ -653,10 +705,10 @@ fn a_batch_that_got_lost_is_sent_again_with_what_changed_since() {
     let secret = ama.tasks(private.id.clone()).unwrap()[0].clone();
     ama.update_task(TaskItem { title: "One".into(), notes: String::new(), ..secret.clone() }).unwrap();
     move_task(&ama, &secret.id, &project.id);
-    let lost = ama.share_outgoing(&project.id, 1000).unwrap();
+    let lost = outgoing(&ama, &project.id, 1000);
     // It did arrive, only the answer didn't.
-    let device = ama.device().unwrap();
-    ben.share_receive(&project.id, &device, &lost.lines).unwrap();
+    let device = computer(&ama, &project.id);
+    receive(&ben, &project.id, &device, &lost.lines).unwrap();
     ama.update_task(TaskItem { title: "Two".into(), ..ama.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
     assert_eq!(send(&ama, &ben, &project.id, 1000).1.refusals, []);
     assert_eq!(ben.task(secret.id).unwrap().unwrap().title, "Two");
@@ -666,13 +718,13 @@ fn a_batch_that_got_lost_is_sent_again_with_what_changed_since() {
 fn a_project_put_away_or_deleted_here_stays_with_the_others() {
     let (ama, ben, project) = pair();
     ama.update_project(Project { archived: true, theme_grain: 40, ..ama.projects(true).unwrap()[0].clone() }).unwrap();
-    assert!(ama.share_outgoing(&project.id, 100).unwrap().lines.is_empty());
+    assert!(outgoing(&ama, &project.id, 100).lines.is_empty());
     ama.delete_project(project.id.clone()).unwrap();
-    assert!(ama.share_outgoing(&project.id, 100).unwrap().lines.is_empty());
+    assert!(outgoing(&ama, &project.id, 100).lines.is_empty());
     assert_eq!(titles(&ben, &project.id).len(), 1);
     // It doesn't come back by itself either.
-    let copy = ben.share_copy(&project.id).unwrap();
-    assert!(ama.share_receive(&project.id, &ben.device().unwrap(), &copy).is_err());
+    let copy = copy_of(&ben, &project.id);
+    assert!(receive(&ama, &project.id, &computer(&ben, &project.id), &copy).is_err());
     assert!(ama.projects(true).unwrap().is_empty());
 }
 
@@ -684,7 +736,7 @@ fn a_key_that_is_taken_here_doesn_t_show() {
     join(&ama, &ben, &project.id);
     let here = ben.projects(true).unwrap().into_iter().find(|here| here.id == project.id).unwrap();
     assert_ne!(here.key, own.key);
-    let copy = ben.share_copy(&project.id).unwrap();
+    let copy = copy_of(&ben, &project.id);
     assert_eq!(copy[0]["new"]["key"], json!(project.key));
     assert_eq!(copy[0]["new"]["sort_order"], json!(0));
 }
@@ -692,7 +744,7 @@ fn a_key_that_is_taken_here_doesn_t_show() {
 #[test]
 fn lines_from_a_newer_version_wait_behind_the_boundary() {
     let (ama, ben, project) = pair();
-    let device = ben.device().unwrap();
+    let device = computer(&ben, &project.id);
     let clock = format!("{:013}-0000-{device}", db::now_millis());
     let id = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
     let line = |entity: &str, field: &str, project_id: &str, part: &str| {
@@ -704,7 +756,7 @@ fn lines_from_a_newer_version_wait_behind_the_boundary() {
         line("task", "mood", &project.id, "b"),
         line("comment", "text", "elsewhere", "c"),
     ];
-    assert_eq!(ama.share_receive(&project.id, &device, &lines).unwrap().refused, 3);
+    assert_eq!(receive(&ama, &project.id, &device, &lines).unwrap().refused, 3);
     let count = |table: &str| -> i64 {
         ama.connection().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap()
     };
@@ -721,7 +773,7 @@ fn lines_from_a_newer_version_wait_behind_the_boundary() {
             params![project.id, kept.to_string()],
         )
         .unwrap();
-    ama.share_receive(&project.id, &device, &[]).unwrap();
+    receive(&ama, &project.id, &device, &[]).unwrap();
     assert_eq!(ama.task(secret.id).unwrap().unwrap().title, secret.title);
     assert_eq!(count("share_waiting"), 2);
     // The connector's way in doesn't look at them.

@@ -3,19 +3,29 @@
 //! `scope` is the boundary: what may leave this device for a shared project, and what may come in
 //! for it. Keys, invitations, and the ways a project travels are built on top and see only what
 //! `scope` hands them. Everything here stays on this device.
+//!
+//! - `crypto` picks the encryption and is the only file that touches it.
+//! - `chain` is the member list, `batch` a batch of changes on its way, `invite` how people join.
+//! - `keys` keeps this computer's keys, and `circle` puts all of it together for `ProjectStore`.
+//!
+//! `proposals/0001-sharing-keys.md` says how and why. No specialist has reviewed it yet.
 
+mod batch;
+mod chain;
+mod circle;
+mod crypto;
+mod invite;
+mod keys;
 mod scope;
 
-pub use scope::Batch;
+pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
+pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables};
+pub use keys::StorageKey;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::Value;
 
-use crate::apply::Summary;
-use crate::db;
 use crate::error::CoreError;
 use crate::feed;
-use crate::store::ProjectStore;
 
 pub(crate) fn create_tables(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
@@ -78,63 +88,4 @@ fn begin(conn: &Connection, project_id: &str, arrived: bool) -> Result<(), CoreE
         params![project_id, feed::latest(conn)?, arrived],
     )?;
     Ok(())
-}
-
-impl ProjectStore {
-    /// Starts sharing a project of this device. Returns the starting copy for the people who join.
-    pub fn share_start(&self, project_id: &str) -> Result<Vec<Value>, CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || {
-            db::project(&conn, project_id)?;
-            begin(&conn, project_id, true)?;
-            let copy = scope::starting_copy(&conn, project_id)?;
-            scope::sent(&conn, project_id, &copy)?;
-            Ok(copy.lines)
-        })
-    }
-
-    /// Gets ready for a project someone else shares: its starting copy comes with `share_receive`.
-    pub fn share_join(&self, project_id: &str) -> Result<(), CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || {
-            if db::project_exists(&conn, project_id)? {
-                return Err(CoreError::invalid("This project is on this device already."));
-            }
-            begin(&conn, project_id, false)
-        })
-    }
-
-    /// Stops sharing here. The project stays, as this device's own.
-    pub fn share_stop(&self, project_id: &str) -> Result<(), CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || forget(&conn, project_id))
-    }
-
-    /// The project as it is now, for someone who joins later.
-    pub fn share_copy(&self, project_id: &str) -> Result<Vec<Value>, CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || {
-            shared(&conn, project_id)?;
-            Ok(scope::starting_copy(&conn, project_id)?.lines)
-        })
-    }
-
-    /// What was changed here and hasn't gone out, looking at up to `limit` changes. Nothing is
-    /// remembered until `share_sent`, so a batch that didn't arrive is simply asked for again.
-    pub fn share_outgoing(&self, project_id: &str, limit: u32) -> Result<Batch, CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || scope::going_out(&conn, project_id, limit))
-    }
-
-    /// The batch is stored where the others will find it.
-    pub fn share_sent(&self, project_id: &str, batch: &Batch) -> Result<(), CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || scope::sent(&conn, project_id, batch))
-    }
-
-    /// Takes in what `from`, a device whose signature was checked, sent for the project.
-    pub fn share_receive(&self, project_id: &str, from: &str, lines: &[Value]) -> Result<Summary, CoreError> {
-        let conn = self.connection();
-        db::in_write(&conn, || scope::coming_in(&conn, project_id, from, lines))
-    }
 }

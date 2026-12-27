@@ -68,7 +68,7 @@ No cryptography of our own, only these parts put together. Versions looked up on
 | Signing | Ed25519, `ed25519-dalek` 3.0 | Always `verify_strict`, which refuses weak keys. Never batch verification |
 | Locking a key for one computer | HPKE (RFC 9180), `hpke` 0.15: X25519, HKDF-SHA256, ChaCha20-Poly1305 | **No paid audit.** Its authors point to a review Cloudflare did of version 0.8 |
 | Encrypting changes | XChaCha20-Poly1305, `chacha20poly1305` 0.11 | Audited by NCC Group. Its long random nonces are safe to pick at random |
-| Hashes and derived keys | SHA-256 and HKDF, `sha2` and `hkdf` | |
+| Hashes and derived keys | SHA-256, `sha2`; HKDF only inside HPKE | |
 | Random numbers | The system's, `getrandom` | |
 
 `curve25519-dalek`, which two of these use, must be 5.1.0 or newer. Older versions can calculate wrongly on some processors ([RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)). `dependencies.yml` already checks for advisories.
@@ -132,7 +132,7 @@ sequenceDiagram
   A-->>Ama: Invitation link
   Ama->>Ben: Sends the link herself
   Ben->>B: Opens it, enters his name
-  B->>S: Request: Ben's public keys, signed with the invitation key
+  B->>S: Request: Ben's public keys and name, signed with the invitation key
   S->>A: The request
   A-->>Ama: Ben's MacBook wants to join, code K7QM-2XRD-9FTB
   B-->>Ben: Same code
@@ -146,7 +146,9 @@ The link is `mugen://join#...` and holds the address of the repository or relay,
 
 - **It works once and for 7 days.** The owner's computer decides that when letting someone in, so nobody else's clock matters.
 - **Two requests for one invitation** show a warning: someone else has the link.
-- **The code** comes from both computers' public keys and entry 0. It has 12 characters (60 bits). With a shorter one, an attacker could try keys until the codes match. Comparing it is optional, but it's the only thing that catches a stolen link when Ben hasn't asked yet.
+- **The request** is also signed with Ben's own key. His name in it is locked for the computers in the project, so the storing place can't read it.
+- **The code** comes from the public keys of Ben's computer, the invitation, and entry 0, which stands for Ama's side. It has 12 characters (60 bits). With a shorter one, an attacker could try keys until the codes match. Comparing it is optional, but it's the only thing that catches a stolen link when Ben hasn't asked yet.
+- **Only an owner's copy counts,** or for a second computer, one from the same person. The copy says which batches are in it already, and it must be for the project that entry 0 names.
 - **What Ben gets** is the project as it is now, not older versions of it. He gets no older project keys either.
 - **Your own second computer** joins the same way. You let it in yourself, owner or not.
 
@@ -185,23 +187,28 @@ It also has to cover edits older than the sharing, which can carry the ids of yo
 
 Issue #33 needs its routes to refuse writes based on an old member list, for entries and for batches. Otherwise someone who hasn't seen a removal could still send with the old key. `git push` works this way already; the relay has to check.
 
-## Building it
+## The code
 
-Small steps, each with its tests, and no network in any of them:
+All of this is built, with its tests. Nothing in the apps uses it yet, and none of it talks to a network:
 
 1. `share/chain.rs`: the member list and its rules, as a pure function from entries to who is in.
 2. `share/keys.rs`: making, storing, and locking keys.
 3. `share/batch.rs`: signing and encrypting.
 4. `share/invite.rs`: links, requests, and the code.
-5. The three changes to `scope.rs`.
+5. `share/circle.rs`: all of it together, for one project on one computer.
+6. The three changes to `scope.rs`.
+
+`share/crypto.rs` is the only file that calls the libraries. Start there.
 
 Tests, besides the ones in the issue:
 
 - Every byte of an entry, a batch, and a link flipped once: always refused, never a crash.
 - An entry from a member, a removed owner, and a computer of another project.
 - Random orders of inviting, adding, and removing. In every state, someone who is out can open none of the newer batches.
-- Fixed examples kept in the repository, so a later version still reads what this one wrote.
-- No secret in an error message, a log, or `Debug` output.
+- Fixed examples of each encryption step, so a later version still reads what this one wrote. Whole entries and batches get theirs with #33, once they are really stored somewhere.
+- Every rule was taken out once to see a test fail.
+
+Private keys and links have no `Debug` output, so they can't end up in a log, and errors never say why something didn't open.
 
 ## Questions for a reviewer
 
