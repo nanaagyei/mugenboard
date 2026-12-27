@@ -16,7 +16,7 @@
 //! method or argument the bridge doesn't know.
 //!
 //! Methods starting with `hub_` are the connector hub's, those with `github_` the GitHub hub's, and
-//! those with `agent_` the agent hub's. Any call that can take a while goes through `job_start` with
+//! those with `agent_` the agent hub's, and those with `share_` the sharing hub's. Any call that can take a while goes through `job_start` with
 //! `{"method", "args"}` instead, which answers at once ([`jobs`]).
 
 use std::ffi::{CStr, CString, c_char};
@@ -35,6 +35,7 @@ use crate::model::{
 };
 use crate::people::{Member, Profile};
 use crate::picture::note_gist;
+use crate::share::app::{SharingHub, read_sharing_link, sharing_warning};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -58,15 +59,17 @@ struct Core {
     hub: Arc<ConnectorHub>,
     github: Arc<GitHubHub>,
     agents: Arc<AgentHub>,
+    sharing: Arc<SharingHub>,
 }
 
 impl StoreHandle {
     fn open(path: String) -> Result<StoreHandle, CoreError> {
         let store = ProjectStore::open(path.clone())?;
         let hub = ConnectorHub::new(Arc::clone(&store), path.clone());
-        let github = GitHubHub::new(Arc::clone(&store), path);
+        let github = GitHubHub::new(Arc::clone(&store), path.clone());
         let agents = AgentHub::new(Arc::clone(&store));
-        Ok(StoreHandle { core: Core { store, hub, github, agents }, jobs: Jobs::default() })
+        let sharing = SharingHub::new(Arc::clone(&store), path);
+        Ok(StoreHandle { core: Core { store, hub, github, agents, sharing }, jobs: Jobs::default() })
     }
 
     fn call(&self, method: &str, args: &Value) -> Value {
@@ -107,6 +110,8 @@ impl Core {
             answer(github_call(&self.github, op, args))
         } else if let Some(op) = method.strip_prefix("agent_") {
             answer(agent_call(&self.agents, op, args))
+        } else if let Some(op) = method.strip_prefix("share_") {
+            answer(share_call(&self.sharing, op, args))
         } else {
             call(&self.store, method, args)
         }
@@ -298,6 +303,43 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "tasks" => to_json(h.tasks(a.get("project_ids")?)),
         "explain" => Ok(json!(explain_github_problem(&a.get::<String>("message")?))),
         _ => return Err(format!("Unknown GitHub operation '{op}'.")),
+    })
+}
+
+/// Runs `op` (a method without its `share_`) on the sharing hub the Mac app uses through UniFFI. From
+/// `check` on they run Git and read the password store: `job_start` is for those. No key comes out; the
+/// link of an invitation does, since a person passes it on.
+fn share_call(h: &SharingHub, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+    let a = Args(args);
+    let project = || a.get::<String>("project_id");
+    Ok(match op {
+        "warning" => Ok(json!(sharing_warning())),
+        "read_link" => to_json(read_sharing_link(&a.get::<String>("link")?)),
+        "start_syncing" => {
+            h.start_syncing();
+            Ok(json!(true))
+        }
+        "generation" => Ok(json!(h.generation())),
+        "projects" => to_json(h.projects()),
+        "people" => to_json(h.people(project()?)),
+        "requests" => to_json(h.requests(project()?)),
+        "what_is_shared" => to_json(h.what_is_shared(project()?)),
+        "clashes" => to_json(h.clashes(a.get("task_id")?)),
+        "settle_clash" => h.settle_clash(a.get("task_id")?, a.get("field")?, a.get("swap")?).map(|_| json!(true)),
+        "check" => h.check(a.get("address")?).map(|_| json!(true)),
+        "share" => h.share(project()?, a.get("address")?).map(|_| json!(true)),
+        "invite" => to_json(h.invite(project()?, a.get("for_me")?)),
+        "cancel_invitation" => h.cancel_invitation(project()?, a.get("invitation")?).map(|_| json!(true)),
+        "join" => to_json(h.join(a.get("link")?)),
+        "look" => to_json(h.look(project()?)),
+        "let_in" => h.let_in(project()?, a.get("code")?, a.optional("member")?).map(|_| json!(true)),
+        "remove" => h.remove(project()?, a.get("person")?).map(|_| json!(true)),
+        "set_owner" => h.set_owner(project()?, a.get("person")?, a.get("owner")?).map(|_| json!(true)),
+        "sync" => h.sync(a.get("number")?).map(|_| json!(true)),
+        "leave" => h.leave(project()?, a.get("delete")?).map(|_| json!(true)),
+        "stop_here" => h.stop_here(project()?, a.get("delete")?).map(|_| json!(true)),
+        "forget_request" => h.forget_request(a.get("number")?).map(|_| json!(true)),
+        _ => return Err(format!("Unknown sharing operation '{op}'.")),
     })
 }
 
@@ -991,6 +1033,68 @@ mod tests {
         // Windows doesn't remove a file that is still open.
         drop((handle, store));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Two computers of one person's test, each with a handle of its own and keys in a file.
+    #[test]
+    fn a_project_is_shared_and_joined_through_the_bridge() {
+        let folder = std::env::temp_dir().join(format!("mugen-ffi-share-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let address = folder.join("remote.git").to_string_lossy().to_string();
+        let made = std::process::Command::new("git").args(["init", "--quiet", "--bare", &address]).status();
+        assert!(made.unwrap().success());
+        let person = |name: &str| {
+            let own = folder.join(name);
+            let path = own.join("store.sqlite").to_string_lossy().to_string();
+            let mut handle = StoreHandle::open(path.clone()).unwrap();
+            let store = Arc::clone(&handle.core.store);
+            handle.core.sharing = SharingHub::in_folder(&own, store, path);
+            ok(handle.call("set_profile", &json!({ "profile": { "name": name } })));
+            handle
+        };
+        let (ama, ben) = (person("Ama"), person("Ben"));
+        let quick = |who: &StoreHandle, op: &str, args: Value| ok(who.call(&format!("share_{op}"), &args));
+        let job = |who: &StoreHandle, op: &str, args: Value| {
+            let start = json!({ "method": format!("share_{op}"), "args": args });
+            let id = ok(who.call("job_start", &start));
+            loop {
+                let state = ok(who.call("job_state", &json!({ "job": id })));
+                if state["done"] == true {
+                    return ok(state["answer"].clone());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+
+        let project = ama.core.store.create_project("Launch".into()).unwrap().id;
+        let of = json!({ "project_id": project });
+        assert_eq!((quick(&ama, "projects", Value::Null), quick(&ama, "people", of.clone())), (json!([]), Value::Null));
+        assert!(quick(&ama, "warning", Value::Null).as_str().unwrap().contains("review"));
+        assert!(quick(&ama, "what_is_shared", of.clone()).as_str().unwrap().contains("whole project"));
+        job(&ama, "check", json!({ "address": address }));
+        job(&ama, "share", json!({ "project_id": project, "address": address }));
+        let shared = quick(&ama, "projects", Value::Null);
+        assert_eq!((&shared[0]["state"], &shared[0]["is_owner"]), (&json!("up_to_date"), &json!(true)));
+
+        let link = job(&ama, "invite", json!({ "project_id": project, "for_me": false }));
+        let read = quick(&ben, "read_link", json!({ "link": link }));
+        assert_eq!((&read["project"], &read["from"]), (&json!("Launch"), &json!("Ama")));
+        let code = job(&ben, "join", json!({ "link": link }));
+        assert_eq!(quick(&ben, "projects", Value::Null)[0]["state"], "joining");
+        let asking = job(&ama, "look", of.clone());
+        assert_eq!((&asking[0]["name"], &asking[0]["code"]), (&json!("Ben"), &code));
+        assert_eq!(quick(&ama, "requests", of.clone()), asking);
+        job(&ama, "let_in", json!({ "project_id": project, "code": code, "member": null }));
+        job(&ben, "sync", json!({ "number": shared[0]["number"] }));
+        assert_eq!(ben.core.store.projects(false).unwrap()[0].name, "Launch");
+        assert_eq!(quick(&ama, "people", of.clone())["people"].as_array().unwrap().len(), 2);
+
+        job(&ben, "leave", json!({ "project_id": project, "delete": true }));
+        assert_eq!(quick(&ben, "projects", Value::Null), json!([]));
+        assert_eq!(ama.call("share_keys", &Value::Null)["error"]["kind"], "bad_call");
+        // Windows doesn't remove a file that is still open, or one of Git's read-only ones.
+        drop((ama, ben));
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
