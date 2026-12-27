@@ -1,9 +1,14 @@
 //! Manage dependencies separately from the agent's own session state.
 use super::modal;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::ui::Glyph;
 use crate::{A, ui};
+use gtk::glib;
 use gtk::prelude::*;
 use gtk4 as gtk;
-use openboard_core::{LinkKind, ProjectStore};
+use openboard_core::{LinkKind, ProjectStore, TaskItem};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const NAMES: [&str; 4] = ["Blocks", "Blocked by", "Relates to", "Evidence"];
@@ -14,11 +19,34 @@ fn add(store: &ProjectStore, id: &str, choice: u32, input: &str) -> Result<()> {
         store.create_item_link(id.into(), LinkKind::Evidence, None, Some(text.into()))?;
         return Ok(());
     }
-    let (key, number) = text.rsplit_once('-').ok_or("Enter a task ID such as WEB-12.")?;
-    let number = number.parse::<i64>().map_err(|_| "Enter a task ID such as WEB-12.")?;
-    let project =
-        store.projects(false)?.into_iter().find(|p| p.key.eq_ignore_ascii_case(key)).ok_or("Project not found.")?;
-    let other = store.tasks(project.id)?.into_iter().find(|t| t.number == number).ok_or("Work item not found.")?.id;
+    let other = match by_id(store, text)? {
+        Some(task) => task.id,
+        None => matches(store, id, text)?.into_iter().next().ok_or("No work item has these words.")?.id,
+    };
+    link(store, id, choice, other)
+}
+
+/// The item with an ID such as WEB-12.
+fn by_id(store: &ProjectStore, text: &str) -> Result<Option<TaskItem>> {
+    let Some((key, number)) = text.rsplit_once('-') else { return Ok(None) };
+    let Ok(number) = number.parse::<i64>() else { return Ok(None) };
+    let project = store.projects(false)?.into_iter().find(|p| p.key.eq_ignore_ascii_case(key));
+    let Some(project) = project else { return Ok(None) };
+    Ok(store.tasks(project.id)?.into_iter().find(|t| t.number == number))
+}
+
+/// Other items with these words, best first.
+fn matches(store: &ProjectStore, id: &str, text: &str) -> Result<Vec<TaskItem>> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = store.search_tasks(text.trim().into(), 7)?;
+    found.retain(|task| task.id != id);
+    found.truncate(6);
+    Ok(found)
+}
+
+fn link(store: &ProjectStore, id: &str, choice: u32, other: String) -> Result<()> {
     let (from, kind, to) = match choice {
         0 => (id.into(), LinkKind::Blocks, other),
         1 => (other, LinkKind::Blocks, id.into()),
@@ -40,6 +68,15 @@ pub(crate) fn show(app: &A) {
     }
 }
 
+/// Opens the window anew, with the links as they are now.
+fn again(app: &A, window: &glib::WeakRef<gtk::Window>) {
+    if let Some(window) = window.upgrade() {
+        window.close();
+    }
+    app.refresh();
+    show(app);
+}
+
 fn dialog(app: &A, id: &str) -> Result<()> {
     let task = app.store.task(id.into())?.ok_or("Work item not found.")?;
     let projects = app.store.projects(true)?;
@@ -50,11 +87,11 @@ fn dialog(app: &A, id: &str) -> Result<()> {
     let choices = gtk::DropDown::from_strings(&NAMES);
     let input = gtk::Entry::new();
     input.set_hexpand(true);
-    input.set_placeholder_text(Some("Task ID, e.g. WEB-12"));
+    input.set_placeholder_text(Some("Search by ID or words"));
     let entry = input.clone();
     choices.connect_selected_notify(move |c| {
         let evidence = c.selected() == 3;
-        entry.set_placeholder_text(Some(if evidence { "URL or file path" } else { "Task ID, e.g. WEB-12" }));
+        entry.set_placeholder_text(Some(if evidence { "URL or file path" } else { "Search by ID or words" }));
     });
     let error = ui::wrapped("", "dim", 58);
     error.set_visible(false);
@@ -66,17 +103,46 @@ fn dialog(app: &A, id: &str) -> Result<()> {
     button.add_css_class("ob-primary");
     row.append(&button);
     body.append(&row);
+    let found = ui::vbox(2);
+    body.append(&found);
     body.append(&error);
+    let (a, weak, key, msg, kinds) = (app.clone(), window.downgrade(), id.to_owned(), error.clone(), choices.clone());
+    let keys: HashMap<String, String> = projects.iter().map(|p| (p.id.clone(), p.key.clone())).collect();
+    let look = Rc::new(move |text: &str| {
+        ui::clear(&found);
+        if kinds.selected() == 3 {
+            return;
+        }
+        for task in matches(&a.store, &key, text).unwrap_or_default() {
+            let line = ui::hbox(8);
+            line.append(&ui::glyph(Glyph::Status(task.status), 14));
+            let project = keys.get(&task.project_id).map(String::as_str).unwrap_or_default();
+            line.append(&ui::lbl(&crate::pages::task_id(project, &task), "dim small"));
+            let title = ui::lbl(&task.title, "");
+            title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            line.append(&title);
+            let (a, weak, key, msg, kinds) = (a.clone(), weak.clone(), key.clone(), msg.clone(), kinds.clone());
+            found.append(&ui::button(&line, "bare", "Link this item", move || {
+                match link(&a.store, &key, kinds.selected(), task.id.clone()) {
+                    Ok(()) => again(&a, &weak),
+                    Err(error) => {
+                        msg.set_text(&error.to_string());
+                        msg.set_visible(true);
+                    }
+                }
+            }));
+        }
+    });
+    let search = look.clone();
+    input.connect_changed(move |input| search(&input.text()));
+    let typed = input.clone();
+    choices.connect_selected_notify(move |_| look(&typed.text()));
     let (a, weak, key, msg) = (app.clone(), window.downgrade(), id.to_owned(), error.clone());
     input.set_activates_default(true);
     window.set_default_widget(Some(&button));
     button.connect_clicked(move |_| match add(&a.store, &key, choices.selected(), &input.text()) {
         Ok(()) => {
-            if let Some(w) = weak.upgrade() {
-                w.close()
-            }
-            a.refresh();
-            show(&a);
+            again(&a, &weak);
         }
         Err(e) => {
             msg.set_text(&e.to_string());
@@ -126,11 +192,7 @@ fn dialog(app: &A, id: &str) -> Result<()> {
         let (a, weak, msg) = (app.clone(), window.downgrade(), error.clone());
         row.append(&ui::text_button("Unlink", "pill", move || match a.store.delete_item_link(link.id.clone()) {
             Ok(()) => {
-                if let Some(w) = weak.upgrade() {
-                    w.close()
-                }
-                a.refresh();
-                show(&a);
+                again(&a, &weak);
             }
             Err(e) => {
                 msg.set_text(&e.to_string());
@@ -167,7 +229,8 @@ mod tests {
         assert!(add(&store, &b.id, 0, &key(a.number)).is_err());
         assert!(add(&store, &a.id, 0, &key(b.number)).is_err());
         assert!(add(&store, &a.id, 2, "bad-id").is_err());
-        add(&store, &a.id, 2, &key(b.number)).unwrap();
+        assert!(add(&store, &a.id, 2, "first").is_err(), "not itself");
+        add(&store, &a.id, 2, "sec").unwrap();
         add(&store, &a.id, 3, " /tmp/Örnek ").unwrap();
         assert_eq!(store.item_links(Some(a.id)).unwrap().len(), 3);
     }

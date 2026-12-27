@@ -323,6 +323,8 @@ private struct FilterControls: View {
                 labels
                 separator
                 modules
+                separator
+                blocked
             }
             .padding(.horizontal, 3)
             .liquidGlass(in: Capsule(), interactive: true)
@@ -349,6 +351,7 @@ private struct FilterControls: View {
         priorities
         labels
         modules
+        blocked
     }
 
     private var kinds: some View {
@@ -393,6 +396,14 @@ private struct FilterControls: View {
             .pickerStyle(.inline)
         }
         .disabled(model.modules.isEmpty)
+    }
+
+    private var blocked: some View {
+        filter("Blocked", symbol: "exclamationmark.octagon", isActive: model.showsOnlyBlocked, clear: {
+            model.showsOnlyBlocked = false
+        }) {
+            Toggle("Only Blocked", isOn: $model.showsOnlyBlocked)
+        }
     }
 
     private var separator: some View {

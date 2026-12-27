@@ -141,7 +141,7 @@ fn shown<'a>(s: &'a State, lane: &Lane) -> Vec<&'a TaskItem> {
         .then(|| glib::real_time() / 1000 - s.done_days * 24 * 60 * 60 * 1000);
     s.tasks
         .iter()
-        .filter(|t| t.lane_id == lane.id && s.filter.matches(t))
+        .filter(|t| t.lane_id == lane.id && s.filter.matches(t, &s.blocked))
         .filter(|t| cutoff.is_none_or(|cutoff| t.completed_at.is_none_or(|at| at >= cutoff)))
         .collect()
 }
@@ -299,8 +299,8 @@ fn card(app: &A, s: &State, key: &str, task: &TaskItem, row: Option<&SwimlaneMov
     if !chips.is_empty() {
         card.append(&ui::flow(chips, 264));
     }
-    if let Some(said) = crate::runs::current(s, task).map(crate::runs::words).filter(|said| !said.is_empty()) {
-        let said = ui::wrapped(said, "dim small", 34);
+    if let Some(said) = crate::runs::current(s, task).map(crate::runs::gist).filter(|said| !said.is_empty()) {
+        let said = ui::wrapped(&said, "dim small", 34);
         said.set_lines(2);
         said.set_ellipsize(gtk::pango::EllipsizeMode::End);
         card.append(&said);
@@ -542,9 +542,10 @@ fn menu_of(icon: &'static str, tip: &str, on: bool, list: &gtk::Box, apply: impl
     button
 }
 
-/// Filters: type, priority, labels, module.
+/// Filters: blocked, type, priority, labels, module.
 fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     let list = ui::vbox(2);
+    let blocked = check(&list, "Blocked only", s.filter.blocked);
     list.append(&ui::lbl("Type", "section"));
     let kinds: Vec<_> =
         ui::KINDS.iter().map(|k| (*k, check(&list, ui::kind_title(*k), s.filter.kinds.contains(k)))).collect();
@@ -569,6 +570,7 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
         .map(|(_, c)| c.clone())
         .chain(priorities.iter().map(|(_, c)| c.clone()))
         .chain(labels.iter().map(|(_, c)| c.clone()))
+        .chain([blocked.clone()])
         .collect();
     let any = module.clone();
     let clear = ui::text_button("Clear filters", "pill", move || {
@@ -585,6 +587,7 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
             priorities: priorities.iter().filter(|(_, c)| c.is_active()).map(|(p, _)| *p).collect(),
             labels: labels.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
             module: (module.selected() as usize).checked_sub(1).and_then(|i| ids.get(i)).cloned(),
+            blocked: blocked.is_active(),
         };
         if a.st.borrow().filter != filter {
             a.st.borrow_mut().filter = filter;

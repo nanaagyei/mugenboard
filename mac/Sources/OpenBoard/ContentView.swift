@@ -94,6 +94,8 @@ struct ContentView: View {
         .background { WindowBackground(model: model) }
         .ignoresSafeArea()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .overlay(alignment: .bottom) { ReadyBar(model: model) }
+        .animation(.snappy(duration: 0.25), value: model.readyTasks.isEmpty)
         .overlay {
             if model.isSearching {
                 SearchPalette(model: model)

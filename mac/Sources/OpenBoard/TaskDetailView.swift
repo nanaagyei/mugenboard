@@ -101,6 +101,7 @@ struct TaskDetailView: View {
     /// The panel's visible height and the notes editor's top within it, so the notes reach the bottom.
     @ViewState private var visibleHeight: CGFloat = 0
     @ViewState private var notesTop: CGFloat = 0
+    @ViewState private var notesEditor = MarkdownHandle()
 
     init(model: AppModel, task: TaskItem) {
         self.model = model
@@ -227,6 +228,7 @@ struct TaskDetailView: View {
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
                             if draft.notes != task.notes { SaveTextButton(action: saveText) }
+                            InsertMenu(editor: notesEditor)
                         }
                         .frame(minHeight: 24)
                         // Live Preview: the line being edited shows its Markdown, the rest shows formatted.
@@ -240,7 +242,9 @@ struct TaskDetailView: View {
                             onFocusChange: { isFocused in if !isFocused { saveText() } },
                             onPasteImage: { tempURL, filename in
                                 model.attachFile(at: tempURL, to: task.id, filename: filename)?.storageKey
-                            }
+                            },
+                            imagePath: model.noteImagePath,
+                            handle: notesEditor
                         )
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.content)).minY } action: { notesTop = $0 }
                     }

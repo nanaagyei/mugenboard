@@ -1,6 +1,7 @@
 //! The selected work item beside the page: Details and History.
 
 pub(crate) mod github;
+mod related;
 
 use std::path::{Path, PathBuf};
 
@@ -54,6 +55,8 @@ pub struct Key {
     /// Issue, pull request, and branch, redrawn in place as a sync or Start Work changes them.
     github: github::Shown,
     github_slot: gtk::Box,
+    related: Vec<related::Related>,
+    related_slot: gtk::Box,
 }
 
 /// The Agent row, or nothing when no agent ever held the item.
@@ -530,6 +533,7 @@ pub fn build(app: &A) {
     let github = github::Shown::read(app, &what.task, agent.1.holds());
     let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
     links.retain(|link| link.connector != CONNECTOR);
+    let related = if what.tab == Tab::Details { related::read(&app.store, &what.task.id) } else { Vec::new() };
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
     // only take in a title or notes that changed elsewhere (an agent) while the field is idle.
     let same = match app.panel_key.borrow().as_ref() {
@@ -560,6 +564,12 @@ pub fn build(app: &A) {
         {
             github::fill(app, &shown.github_slot, &what.task, &github);
             shown.github = github;
+        }
+        if let Some(shown) = app.panel_key.borrow_mut().as_mut()
+            && shown.related != related
+        {
+            related::fill(app, &shown.related_slot, &related);
+            shown.related = related;
         }
         if let Some(slot) = agent_changed {
             if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
@@ -594,6 +604,8 @@ pub fn build(app: &A) {
     attachments_slot.add_css_class("ob-attachments");
     attachments_slot.set_margin_top(6);
     let link_slot = ui::vbox(4);
+    let related_slot = ui::vbox(4);
+    related_slot.set_margin_top(6);
     let github_slot = ui::vbox(0);
     body.set_size_request(360, -1);
     body.set_margin_top(12);
@@ -666,7 +678,7 @@ pub fn build(app: &A) {
 
     let notes_view = gtk::TextView::new();
     notes_view.buffer().set_text(&notes);
-    let copy_code = crate::markdown::attach(&notes_view);
+    let note_tools = crate::markdown::attach(app, &notes_view, Some(&id));
 
     if what.tab == Tab::Runs {
         body.append(&crate::runs::tab(app, &what.runs));
@@ -794,6 +806,8 @@ pub fn build(app: &A) {
         body.append(&github_slot);
         fill_links(&link_slot, &links);
         body.append(&link_slot);
+        related::fill(app, &related_slot, &related);
+        body.append(&related_slot);
 
         setup_attachments_drop(app, &attachments_slot, &id);
         fill_attachments(app, &attachments_slot, &id, &attachments);
@@ -804,7 +818,7 @@ pub fn build(app: &A) {
         let heading = ui::hbox(6);
         heading.append(&notes_title);
         heading.append(&ui::spacer());
-        heading.append(&copy_code);
+        heading.append(&note_tools);
         body.append(&heading);
         notes_view.set_wrap_mode(gtk::WrapMode::WordChar);
         notes_view.add_css_class("ob-plain");
@@ -819,13 +833,17 @@ pub fn build(app: &A) {
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
+            .min_content_height(150)
             .child(&notes_view)
             .build();
         body.append(&scroller);
         body.append(&ui::lbl(&format!("Created  {}", ui::stamp(task.created_at)), "dim small"));
     }
 
-    app.panel.append(&body);
+    // With less room than the notes need, the panel scrolls.
+    let whole =
+        gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&body).build();
+    app.panel.append(&whole);
     app.panel_key.replace(Some(Key {
         what,
         title: title_field,
@@ -838,6 +856,8 @@ pub fn build(app: &A) {
         link_slot,
         github,
         github_slot,
+        related,
+        related_slot,
     }));
 }
 

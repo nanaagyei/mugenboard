@@ -22,24 +22,24 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (138 feature rows; a cell's first
+Counts generated mechanically from the tables below (142 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 113 | 12 | 13 | 138 |
-| Windows | 96 | 21 | 21 | 138 |
-| Linux | 51 | 54 | 33 | 138 |
+| macOS | 118 | 11 | 13 | 142 |
+| Windows | 96 | 22 | 24 | 142 |
+| Linux | 55 | 55 | 32 | 142 |
 
 Headline gaps:
 
 - **macOS** is the most complete GUI (only one with full connector management, commit details,
-  read-only outside-link chips), but like Linux it has **no internal task links in the
-  GUI** — Windows has them fully, and the core/UniFFI bridge exposes them unused. Board
+  read-only outside-link chips, notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features but is capped by its bridge:
-  `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI.
+  `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI. Its notes
+  don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -131,7 +131,9 @@ Headline gaps:
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
 | Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ✅ click the marker in the task panel or new-item editor |
 | Clickable links | ✅ in the editor (`.link` attribute, AppKit's own link click; no custom handler) | ◐ preview surface only; http/https/mailto only; notes Link uses an inline field (Ctrl+Shift+K) | ✅ Ctrl+click Markdown links and bare web addresses in the editor (HTTP and HTTPS only) |
-| Note images | ◐ paste inserts `attachments/…`; preview follows the editor | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ❌ |
+| Note images | ✅ drawn in the editor from local `attachments/` files; paste, or Insert › Image…; click the button to open the file | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ◐ drawn in the editor from local `attachments/` files; Insert › Image…; no paste from the clipboard |
+| Diagrams (Mermaid flowchart, sequence) and tables drawn in notes | ✅ in place of their text, below it while the caret is in it; opens larger in a popover | ❌ shows the text | ✅ in place of their text, below it while the caret is in it; opens larger in a window |
+| Insert menu for code, diagrams, tables, lists | ✅ beside the notes, and Task › Insert in Notes (⌃⌥⌘C, F, Q, T, X, L, H, U) | ◐ Link and Image buttons only | ✅ beside the notes (Ctrl+Alt+C, F, Q, T, X, L, H, U) |
 | Fenced code panel + language label + copy button | ✅ one rounded panel per fence | ◐ panel + copy in preview; no panel/copy in edit mode | ◐ shaded editable blocks, language in opening fence, Copy code at cursor (Ctrl+Shift+C) |
 | Syntax highlighting in fences | ✅ 14 grammars, 41 fence aliases | ✅ same 14 grammars, 44 fence aliases | ◐ line-based tokens for 14 language groups (41 aliases), no multiline syntax state |
 | ⌘B / ⌘I wrap selection | ✅ (⌘B bold, ⌘I italic) | ✅ Ctrl+B/I | ◐ Ctrl+B/I, toggles off when the selection includes the marks; does nothing without a selection (macOS/Windows insert an empty pair) |
@@ -145,6 +147,7 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid and swimlanes) |
@@ -171,8 +174,9 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links dialog (Ctrl+L), add, navigate and remove, evidence copy only |
+| Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
+| "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
 | Outside (connector) links shown on a task | ✅ read-only chips; click opens URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ❌ CLI (`mugen github login`, `status`, `logout`) | ✅ Settings › GitHub, with the code to copy |

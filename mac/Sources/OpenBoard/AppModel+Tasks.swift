@@ -292,6 +292,9 @@ extension AppModel {
 
     // MARK: Attachments
 
+    /// Where the file of an image in notes is.
+    func noteImagePath(_ name: String) -> String? { store.noteImage(name: name) }
+
     func attachments(for taskID: String) -> [Attachment] {
         _ = storeRevision
         return attempt { try store.attachments(taskId: taskID) } ?? []

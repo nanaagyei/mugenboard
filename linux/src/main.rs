@@ -64,6 +64,8 @@ pub struct Filter {
     pub priorities: Vec<Priority>,
     pub labels: Vec<String>,
     pub module: Option<String>,
+    /// Only items that wait for another one.
+    pub blocked: bool,
 }
 
 impl Filter {
@@ -79,11 +81,12 @@ impl Filter {
         *self != Filter::default()
     }
 
-    pub fn matches(&self, task: &TaskItem) -> bool {
+    pub fn matches(&self, task: &TaskItem, blocked: &HashSet<String>) -> bool {
         (self.kinds.is_empty() || self.kinds.contains(&task.kind))
             && (self.priorities.is_empty() || self.priorities.contains(&task.priority))
             && (self.labels.is_empty() || self.labels.iter().any(|id| task.label_ids.contains(id)))
             && self.module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
+            && (!self.blocked || blocked.contains(&task.id))
     }
 
     /// Module and label IDs to auto-assign to a new work item, intersected with the project's
@@ -106,6 +109,8 @@ pub struct State {
     pub lanes: Vec<Lane>,
     pub tasks: Vec<TaskItem>,
     pub blocked: HashSet<String>,
+    /// Items that stopped waiting in the last reload.
+    pub ready: Vec<TaskItem>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
     /// The project's repository on GitHub, and why its last sync failed.
@@ -188,6 +193,9 @@ pub struct App {
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
+    /// The line at the bottom of the window, and how many it has shown.
+    notice: gtk::Box,
+    notices: Cell<u32>,
     system: Option<gio::Settings>,
 }
 
@@ -328,7 +336,9 @@ impl App {
         s.lanes = self.store.lanes(pid.clone()).unwrap_or_default();
         s.tasks = self.store.tasks(pid.clone()).unwrap_or_default();
         // Home also displays tasks from other projects.
+        let before = std::mem::take(&mut s.blocked);
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
+        s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
         s.github = self.store.github_repository(&pid).ok().flatten();
@@ -352,6 +362,7 @@ impl App {
         self.reload();
         let runs = self.st.borrow().runs.clone();
         runs::check_finished(self, &runs);
+        self.say_ready();
         self.restyle();
         self.sidebar.set_visible(self.st.borrow().sidebar_shown());
         if self.st.borrow().solid {
@@ -367,6 +378,43 @@ impl App {
         sidebar::build(self);
         pages::build(self);
         panel::build(self);
+    }
+
+    /// A line at the bottom of the window when finishing an item lets another one start.
+    fn say_ready(self: &Rc<Self>) {
+        let (text, first) = {
+            let s = self.st.borrow();
+            let Some(first) = s.ready.first() else { return };
+            let key = s.projects.iter().find(|p| p.id == first.project_id).map(|p| p.key.as_str()).unwrap_or_default();
+            let id = pages::task_id(key, first);
+            let text = match s.ready.len() {
+                1 => format!("{id} is ready to start"),
+                count => format!("{id} and {} more are ready to start", count - 1),
+            };
+            (text, first.clone())
+        };
+        ui::clear(&self.notice);
+        self.notice.append(&ui::icon("check"));
+        let label = ui::lbl(&text, "strong");
+        label.set_tooltip_text(Some(&first.title));
+        self.notice.append(&label);
+        let app = self.clone();
+        self.notice.append(&ui::text_button("Open", "pill", move || {
+            app.notice.set_visible(false);
+            app.open_task(&first);
+        }));
+        let notice = self.notice.clone();
+        self.notice.append(&ui::button(&ui::icon("close"), "bare", "Close", move || notice.set_visible(false)));
+        self.notice.set_visible(true);
+        // Only the newest line's own timer takes it away.
+        let shown = self.notices.get().wrapping_add(1);
+        self.notices.set(shown);
+        let app = self.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_secs(8), move || {
+            if app.notices.get() == shown {
+                app.notice.set_visible(false);
+            }
+        });
     }
 
     pub fn save_settings(&self) {
@@ -713,7 +761,15 @@ fn build(application: &gtk::Application) {
     root.append(&sidebar);
     root.append(&page);
     root.append(&panel);
-    win.set_child(Some(&root));
+    let notice = ui::hbox(10);
+    notice.add_css_class("ob-notice");
+    notice.set_halign(gtk::Align::Center);
+    notice.set_valign(gtk::Align::End);
+    notice.set_visible(false);
+    let over = gtk::Overlay::new();
+    over.set_child(Some(&root));
+    over.add_overlay(&notice);
+    win.set_child(Some(&over));
 
     let css = gtk::CssProvider::new();
     if let Some(display) = gdk::Display::default() {
@@ -749,6 +805,8 @@ fn build(application: &gtk::Application) {
         css,
         last_css: RefCell::default(),
         pending: Cell::new(false),
+        notice,
+        notices: Cell::new(0),
         system,
     });
 
@@ -968,7 +1026,10 @@ mod tests {
         assert_eq!(updated.module_id.as_deref(), Some(launch.id.as_str()));
         let expected_labels: HashSet<&str> = [bug.id.as_str(), design.id.as_str()].into_iter().collect();
         assert_eq!(updated.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);
-        assert!(combined.matches(&updated));
+        assert!(combined.matches(&updated, &HashSet::new()));
+        let only_blocked = Filter { blocked: true, ..Filter::default() };
+        assert!(only_blocked.active() && !only_blocked.matches(&updated, &HashSet::new()));
+        assert!(only_blocked.matches(&updated, &HashSet::from([updated.id.clone()])));
         let stored = store.tasks(project.id).unwrap().into_iter().find(|t| t.id == updated.id).unwrap();
         assert_eq!(stored.module_id.as_deref(), Some(launch.id.as_str()));
         assert_eq!(stored.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);

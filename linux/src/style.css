@@ -41,6 +41,9 @@ popover > contents, popover > arrow { background-color: @card_bg; color: @page_f
 .ob-chip { border: 1px solid @border; border-radius: 5px; padding: 1px 6px; font-size: 11px; font-weight: 500; min-height: 18px; }
 .ob-chip.ob-overdue { color: #ff453a; }
 .ob-problem { color: #ff453a; }
+.ob-notice { background: @card_bg; color: @page_fg; border: 1px solid @border; border-radius: 20px; padding: 6px 8px 6px 16px; margin-bottom: 24px; box-shadow: 0 5px 14px alpha(black, 0.2); }
+.ob-over { background: alpha(@page_bg, 0.6); border-radius: 6px; opacity: 0.75; }
+.ob-over:hover { opacity: 1; }
 .ob-mono { font-family: monospace; }
 .ob-files, .ob-files row { background: transparent; color: inherit; }
 .ob-files row { padding: 5px 8px; }

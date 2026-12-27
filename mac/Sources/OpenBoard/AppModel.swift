@@ -110,7 +110,15 @@ final class AppModel {
     /// Sidebar pins of every active project.
     private(set) var pinsByProject: [String: [Pin]] = [:]
     /// Open task IDs blocked by an unfinished, unarchived blocker.
-    private(set) var blockedTaskIDs: Set<String> = []
+    private(set) var blockedTaskIDs: Set<String> = [] {
+        didSet {
+            let freed = oldValue.subtracting(blockedTaskIDs)
+            guard !freed.isEmpty, let ready = attempt({ try store.newlyReady(blockedBefore: Array(freed)) }), !ready.isEmpty else { return }
+            readyTasks = ready
+        }
+    }
+    /// Items that can start because what they waited for was just finished, said in a bar for a moment.
+    var readyTasks: [TaskItem] = []
 
     var homeFilter = HomeFilter()
 
@@ -154,6 +162,8 @@ final class AppModel {
     var labelFilter: Set<String> = []
     var kindFilter: Set<TaskKind> = []
     var moduleFilter: String?
+    /// Only items that wait for another one.
+    var showsOnlyBlocked = false
 
     var isSidebarVisible = true
     var isFullScreen = false
@@ -519,7 +529,7 @@ final class AppModel {
     // MARK: Filters
 
     var hasActiveFilters: Bool {
-        !priorityFilter.isEmpty || !labelFilter.isEmpty || !kindFilter.isEmpty || moduleFilter != nil
+        !priorityFilter.isEmpty || !labelFilter.isEmpty || !kindFilter.isEmpty || moduleFilter != nil || showsOnlyBlocked
     }
 
     func clearFilters() {
@@ -527,6 +537,7 @@ final class AppModel {
         labelFilter = []
         kindFilter = []
         moduleFilter = nil
+        showsOnlyBlocked = false
     }
 
     func matchesFilters(_ task: TaskItem) -> Bool {
@@ -534,6 +545,7 @@ final class AppModel {
         if !labelFilter.isEmpty, labelFilter.isDisjoint(with: task.labelIds) { return false }
         if !kindFilter.isEmpty, !kindFilter.contains(task.kind) { return false }
         if let moduleFilter, task.moduleId != moduleFilter { return false }
+        if showsOnlyBlocked, !blockedTaskIDs.contains(task.id) { return false }
         return true
     }
 

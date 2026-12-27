@@ -255,7 +255,7 @@ pub(crate) fn copy_missing(
     failure.map_or(Ok(copies), Err)
 }
 
-fn stored_file(dir: &Path, storage_key: &str) -> Option<PathBuf> {
+pub(crate) fn stored_file(dir: &Path, storage_key: &str) -> Option<PathBuf> {
     resolve_path(dir, storage_key).ok().filter(|path| path.is_file())
 }
 

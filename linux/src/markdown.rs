@@ -1,9 +1,11 @@
 //! Notes are Markdown, shown formatted as they are typed: the line with the caret shows its marks,
 //! the other lines (all of them once focus leaves) hide them. Headings, lists, checklists, quotes,
 //! fenced and inline code, rules, bold, italic, strikethrough, links. Ctrl B and Ctrl I wrap the
-//! selection.
+//! selection. Diagrams, tables, and images show as pictures (`pictures.rs`), and the Insert menu puts
+//! in the parts nobody remembers how to type.
 
 mod code;
+mod pictures;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -11,6 +13,10 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib, pango};
 use gtk4 as gtk;
+use openboard_core::picture::{NoteInsert, NoteSnippet, note_insert, note_pictures};
+
+use crate::{A, ui};
+use pictures::Pictures;
 
 /// A styled run of one line: first character, one past the last, and the tag's name.
 type Span = (usize, usize, &'static str);
@@ -156,6 +162,52 @@ fn url_at(line: &str, column: usize) -> Option<String> {
     (matches!(uri.scheme().as_str(), "https" | "http") && !uri.host()?.is_empty()).then_some(url)
 }
 
+/// Keeps `room` pixels free under a line.
+fn room_tag(buffer: &gtk::TextBuffer, room: i32) -> String {
+    let name = format!("room-{room}");
+    if buffer.tag_table().lookup(&name).is_none() {
+        buffer.tag_table().add(&gtk::TextTag::builder().name(&name).pixels_below_lines(room).build());
+    }
+    name
+}
+
+/// Leaves room for the pictures and hides the text of those that stand in its place.
+fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pictures>) {
+    let buffer = view.buffer();
+    let (start, end) = buffer.bounds();
+    let notes = buffer.text(&start, &end, true).to_string();
+    let caret = buffer.iter_at_mark(&buffer.get_insert()).line();
+    let found = note_pictures(notes);
+    let places = pictures.update(app, view, &found, |picture| {
+        focused && (picture.first_line as i32..=picture.last_line as i32).contains(&caret)
+    });
+    let end_of = |line: i32| {
+        let mut at = buffer.iter_at_line(line)?;
+        if !at.ends_line() {
+            at.forward_to_line_end();
+        }
+        Some(at)
+    };
+    for place in &places {
+        let (Some(from), Some(to)) = (buffer.iter_at_line(place.line), end_of(place.line)) else { continue };
+        buffer.apply_tag_by_name(&room_tag(&buffer, place.room), &from, &to);
+        let picture = found.iter().find(|one| one.first_line as i32 == place.line);
+        if let Some(picture) = picture.filter(|_| !place.is_below) {
+            // As good as gone, but not invisible: a click near a hidden end of a line crashes GTK.
+            let mut last = buffer.iter_at_line(picture.last_line as i32).unwrap_or(to);
+            last.forward_line();
+            buffer.apply_tag_by_name("tiny", &from, &last);
+        }
+    }
+    // The text view finds out where its lines are as it draws.
+    let (weak, pictures) = (view.downgrade(), pictures.clone());
+    glib::idle_add_local_once(move || {
+        if let Some(view) = weak.upgrade() {
+            pictures.settle(&view, &places);
+        }
+    });
+}
+
 fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button) {
     let buffer = view.buffer();
     let (start, end) = buffer.bounds();
@@ -237,8 +289,114 @@ fn toggle_mark(buffer: &gtk::TextBuffer, mark: &str) {
     buffer.end_user_action();
 }
 
-/// Makes a text view a Markdown editor.
-pub fn attach(view: &gtk::TextView) -> gtk::Button {
+/// Puts a snippet where the caret is, on lines of its own, and selects the part to type over.
+fn insert(view: &gtk::TextView, snippet: NoteSnippet) {
+    let buffer = view.buffer();
+    let caret = buffer.iter_at_mark(&buffer.get_insert());
+    let (start, end) = buffer.selection_bounds().unwrap_or((caret, caret));
+    let selection = buffer.text(&start, &end, true).to_string();
+    let parts = note_insert(snippet, selection, !start.starts_line(), !end.ends_line());
+    replace(view, start, end, &parts);
+}
+
+fn replace(view: &gtk::TextView, mut start: gtk::TextIter, mut end: gtk::TextIter, parts: &NoteInsert) {
+    let buffer = view.buffer();
+    let from = start.offset() + parts.before.chars().count() as i32;
+    buffer.begin_user_action();
+    buffer.delete(&mut start, &mut end);
+    buffer.insert(&mut start, &format!("{}{}{}", parts.before, parts.selected, parts.after));
+    buffer.end_user_action();
+    let to = from + parts.selected.chars().count() as i32;
+    buffer.select_range(&buffer.iter_at_offset(to), &buffer.iter_at_offset(from));
+    view.grab_focus();
+    view.scroll_mark_onscreen(&buffer.get_insert());
+}
+
+/// Asks for an image, attaches it to the item, and shows it where the caret is.
+fn insert_image(app: &A, view: &gtk::TextView, task: &str) {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some("Images"));
+    filter.add_pixbuf_formats();
+    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&filter);
+    let dialog = gtk::FileDialog::builder().title("Insert image").filters(&filters).build();
+    let window = view.root().and_downcast::<gtk::Window>();
+    let (a, task, weak) = (app.clone(), task.to_string(), view.downgrade());
+    dialog.open(window.as_ref(), gtk::gio::Cancellable::NONE, move |file| {
+        let (Some(path), Some(view)) = (file.ok().and_then(|file| file.path()), weak.upgrade()) else { return };
+        let attached = match a.store.add_attachment(task, path.to_string_lossy().into_owned(), None) {
+            Ok(attached) => attached,
+            Err(error) => return a.error(&error.to_string()),
+        };
+        let buffer = view.buffer();
+        let at = buffer.iter_at_mark(&buffer.get_insert());
+        let name = attached.filename.replace(['[', ']', '\n'], " ");
+        let parts = NoteInsert {
+            before: if at.starts_line() { String::new() } else { "\n".into() },
+            selected: String::new(),
+            after: format!("![{name}](attachments/{})\n", attached.storage_key),
+        };
+        replace(&view, at, at, &parts);
+        a.refresh();
+    });
+}
+
+/// Snippets with the key that inserts them, pressed with Ctrl and Alt.
+const SNIPPETS: [(&str, NoteSnippet, &str); 8] = [
+    ("Code block", NoteSnippet::CodeBlock, "c"),
+    ("Flowchart", NoteSnippet::Flowchart, "f"),
+    ("Sequence diagram", NoteSnippet::Sequence, "q"),
+    ("Table", NoteSnippet::Table, "t"),
+    ("Checklist", NoteSnippet::Checklist, "x"),
+    ("List", NoteSnippet::BulletList, "l"),
+    ("Heading", NoteSnippet::Heading, "h"),
+    ("Quote", NoteSnippet::Quote, "u"),
+];
+
+fn insert_button(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::MenuButton {
+    let mut items = Vec::new();
+    for (name, snippet, key) in SNIPPETS {
+        let weak = view.downgrade();
+        let run = move || {
+            if let Some(view) = weak.upgrade() {
+                insert(&view, snippet);
+            }
+        };
+        items.push(ui::item(&format!("{name}   Ctrl Alt {}", key.to_uppercase()), run));
+    }
+    if let Some(task) = task {
+        let (a, weak, task) = (app.clone(), view.downgrade(), task.to_string());
+        items.push(ui::item("Image…", move || {
+            if let Some(view) = weak.upgrade() {
+                insert_image(&a, &view, &task);
+            }
+        }));
+    }
+    let label = ui::hbox(4);
+    label.append(&ui::icon("plus"));
+    label.append(&ui::lbl("Insert", "small"));
+    ui::menu_button(&label, "Code, diagrams, tables, and more", items)
+}
+
+/// Formatted Markdown that can be read and copied but not changed, as tall as its text up to
+/// `max_height` (-1 for any height). It stands in a scroller, which is also what tells it its width.
+pub fn reader(app: &A, text: &str, max_height: i32) -> gtk::ScrolledWindow {
+    let view =
+        gtk::TextView::builder().editable(false).cursor_visible(false).wrap_mode(gtk::WrapMode::WordChar).build();
+    view.add_css_class("ob-plain");
+    view.buffer().set_text(text);
+    attach(app, &view, None);
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(max_height)
+        .child(&view)
+        .build()
+}
+
+/// Makes a text view a Markdown editor and returns the buttons that go with it. An image can be
+/// inserted when there is an item to attach it to.
+pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
     let button = gtk::Button::with_label("Copy code");
     button.add_css_class("ob-pill");
     button.set_focus_on_click(false);
@@ -273,6 +431,11 @@ pub fn attach(view: &gtk::TextView) -> gtk::Button {
         gtk::TextTag::builder().name("quote").style(pango::Style::Italic).left_margin(14).foreground_rgba(&gray),
         gtk::TextTag::builder().name("link").underline(pango::Underline::Single),
         gtk::TextTag::builder().name("dim").foreground_rgba(&gray),
+        gtk::TextTag::builder()
+            .name("tiny")
+            .size_points(0.1)
+            .family("sans-serif")
+            .foreground_rgba(&gdk::RGBA::TRANSPARENT),
         gtk::TextTag::builder().name("hide").invisible(true),
     ];
     for tag in tags {
@@ -281,10 +444,28 @@ pub fn attach(view: &gtk::TextView) -> gtk::Button {
 
     let weak = view.downgrade();
     let copy = button.clone();
+    let (a, pictures) = (app.clone(), Rc::new(Pictures::default()));
     let refresh = Rc::new(move || {
         if let Some(view) = weak.upgrade() {
-            restyle(&view, view.has_focus(), &copy);
+            let focused = view.has_focus() && view.is_editable();
+            restyle(&view, focused, &copy);
+            show_pictures(&a, &view, focused, &pictures);
         }
+    });
+    // Pictures are as wide as the text, which is known once the view is shown, and changes with it.
+    let update = refresh.clone();
+    let width = Rc::new(Cell::new(0));
+    view.connect_hadjustment_notify(move |view| {
+        let Some(adjustment) = view.hadjustment() else { return };
+        let (update, width) = (update.clone(), width.clone());
+        adjustment.connect_page_size_notify(move |adjustment| {
+            let now = adjustment.page_size() as i32;
+            if width.replace(now) != now {
+                // Not while the view is being given its size.
+                let update = update.clone();
+                glib::idle_add_local_once(move || update());
+            }
+        });
     });
     let update = refresh.clone();
     buffer.connect_changed(move |_| update());
@@ -346,6 +527,15 @@ pub fn attach(view: &gtk::TextView) -> gtk::Button {
         {
             return glib::Propagation::Stop;
         }
+        let held = mods & gtk::accelerator_get_default_mod_mask();
+        if held == gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK
+            && let Some(view) = controller.widget().and_downcast::<gtk::TextView>()
+            && let Some((_, snippet, _)) =
+                SNIPPETS.iter().find(|(_, _, letter)| key.to_lower().name().is_some_and(|name| name == *letter))
+        {
+            insert(&view, *snippet);
+            return glib::Propagation::Stop;
+        }
         let mark = match key.to_lower() {
             gdk::Key::b => "**",
             gdk::Key::i => "*",
@@ -385,7 +575,10 @@ pub fn attach(view: &gtk::TextView) -> gtk::Button {
     view.add_controller(click);
     view.set_tooltip_text(Some("Ctrl+click a link to open it"));
     refresh();
-    button
+    let tools = ui::hbox(6);
+    tools.append(&insert_button(app, view, task));
+    tools.append(&button);
+    tools
 }
 
 #[cfg(test)]

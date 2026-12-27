@@ -995,9 +995,40 @@ impl ProjectStore {
         db::blocked_task_ids(&self.connection(), project_id.as_deref())
     }
 
+    /// Of the items that were blocked, those that can be started now because what they waited for is
+    /// done. Not those that lost the link, were started, or are finished.
+    pub fn newly_ready(&self, blocked_before: Vec<String>) -> Result<Vec<TaskItem>, CoreError> {
+        if blocked_before.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connection = self.connection();
+        let still = db::blocked_task_ids(&connection, None)?;
+        let mut ready = Vec::new();
+        for id in blocked_before.iter().filter(|id| !still.contains(id)) {
+            // It may have been deleted since.
+            let Ok(task) = db::task(&connection, id) else { continue };
+            let can_start = matches!(task.status, TaskStatus::Backlog | TaskStatus::Todo) && task.archived_at.is_none();
+            let was_finished = |link: &ItemLink| {
+                link.kind == LinkKind::Blocks
+                    && link.target_item.as_ref() == Some(id)
+                    && db::task(&connection, &link.source_item).is_ok_and(|one| one.status == TaskStatus::Done)
+            };
+            if can_start && db::item_links(&connection, Some(id))?.iter().any(was_finished) {
+                ready.push(task);
+            }
+        }
+        Ok(ready)
+    }
+
     /// Local file attachments for `task_id`, oldest first.
     pub fn attachments(&self, task_id: String) -> Result<Vec<Attachment>, CoreError> {
         db::attachments(&self.connection(), Some(&task_id))
+    }
+
+    /// The file of an image in notes (`note_pictures`), when it is there.
+    pub fn note_image(&self, name: String) -> Option<String> {
+        let path = attachments::stored_file(self.attachments_dir.as_deref()?, &name)?;
+        Some(path.to_string_lossy().into_owned())
     }
 
     /// Copies a regular file (up to 100 MB) into `attachments/` beside the store and records it on
@@ -3647,6 +3678,28 @@ mod tests {
             (deletes[0]["entity"].as_str(), deletes[0]["entity_id"].as_str()),
             (Some("project"), Some(first.id.as_str()))
         );
+    }
+
+    #[test]
+    fn an_item_is_ready_when_the_last_it_waits_for_is_done() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        let project = store.create_project("Ready".into()).unwrap();
+        let lane = store.lanes(project.id).unwrap().into_iter().find(|l| l.status == TaskStatus::Todo).unwrap().id;
+        let task = |title: &str| store.create_task(lane.clone(), title.into(), false).unwrap().id;
+        let (first, second, waits, unlinked) = (task("1"), task("2"), task("waits"), task("unlinked"));
+        for (from, to) in [(&first, &waits), (&second, &waits), (&first, &unlinked)] {
+            store.create_item_link(from.clone(), LinkKind::Blocks, Some(to.clone()), None).unwrap();
+        }
+        let before = store.blocked_task_ids(None).unwrap();
+        let link = store.item_links(Some(unlinked)).unwrap().remove(0);
+        store.delete_item_link(link.id).unwrap();
+        store.set_task_status(first, TaskStatus::Done).unwrap();
+        assert!(store.newly_ready(before.clone()).unwrap().is_empty());
+        store.set_task_status(second, TaskStatus::Done).unwrap();
+        let ready: Vec<_> = store.newly_ready(before.clone()).unwrap().into_iter().map(|task| task.id).collect();
+        assert_eq!(ready, std::slice::from_ref(&waits));
+        store.set_task_status(waits, TaskStatus::Doing).unwrap();
+        assert!(store.newly_ready(before).unwrap().is_empty());
     }
 
     #[test]

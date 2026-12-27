@@ -143,13 +143,7 @@ struct AgentReviewSheet: View {
                 .accessibilityLabel("Open its folder")
             }
             if !run.summary.isEmpty {
-                ScrollView {
-                    Text(verbatim: run.summary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 90)
-                .fixedSize(horizontal: false, vertical: true)
+                MarkdownEditor(text: .constant(run.summary), maxHeight: 200, isEditable: false, imagePath: model.noteImagePath)
             }
         }
     }

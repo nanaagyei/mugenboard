@@ -169,8 +169,8 @@ struct TaskCard: View {
                     }
                 }
             }
-            if let agentRun, !agentRun.words.isEmpty {
-                Text(verbatim: agentRun.words)
+            if let agentRun, !agentRun.gist.isEmpty {
+                Text(verbatim: agentRun.gist)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

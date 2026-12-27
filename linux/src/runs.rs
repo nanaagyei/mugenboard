@@ -8,6 +8,7 @@ use gtk::prelude::*;
 use gtk::{gio, glib};
 use gtk4 as gtk;
 use openboard_core::agents::{AgentCheckSummary, AgentFileChange, AgentHub, AgentRun, AgentRunState};
+use openboard_core::picture::note_gist;
 use openboard_core::{CoreError, ProjectStore, TaskItem};
 
 use crate::panel::github::open_folder;
@@ -100,6 +101,11 @@ pub fn chip(run: &AgentRun) -> (gtk::Box, i32) {
     let (chip, width) = ui::chip(Some(ui::tinted(icon, class, 12)), &text, "");
     chip.set_tooltip_text(Some(&format!("{}, started {}", title(run.state), ui::stamp(run.started_at))));
     (chip, width)
+}
+
+/// The first line of that, for a card or a list.
+pub fn gist(run: &AgentRun) -> String {
+    note_gist(words(run).into())
 }
 
 /// What it said last: its summary once it ended, its note until then.
@@ -284,7 +290,7 @@ pub fn tab(app: &A, runs: &[AgentRun]) -> gtk::Widget {
         branch.set_tooltip_text(Some(&run.branch));
         card.append(&branch);
         if !words(run).is_empty() {
-            card.append(&ui::wrapped(words(run), "", 44));
+            card.append(&crate::markdown::reader(app, words(run), -1));
         }
         card.append(&files(app, run));
         let actions = actions(app, run);
@@ -354,8 +360,10 @@ fn line(app: &A, number: &str, task: &TaskItem, run: &AgentRun) -> gtk::Box {
     title.set_hexpand(true);
     top.append(&title);
     text.append(&top);
-    if !words(run).is_empty() {
-        text.append(&ui::wrapped(words(run), "small", 80));
+    // The rest of a long summary, with its code and diagrams, is in the review.
+    let gist = gist(run);
+    if !gist.is_empty() {
+        text.append(&ui::wrapped(&gist, "small", 80));
     }
     let when = match took(run) {
         Some(took) if run.is_running => format!("{} · at it for {took}", run.agent),

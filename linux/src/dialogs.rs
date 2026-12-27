@@ -177,9 +177,9 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     title.set_placeholder_text(Some("Title"));
     body.append(&title);
     let notes = gtk::TextView::new();
-    let copy_code = crate::markdown::attach(&notes);
-    copy_code.set_halign(gtk::Align::End);
-    body.append(&copy_code);
+    let tools = crate::markdown::attach(app, &notes, editing.as_ref().map(|task| task.id.as_str()));
+    tools.set_halign(gtk::Align::End);
+    body.append(&tools);
     notes.set_wrap_mode(gtk::WrapMode::WordChar);
     notes.add_css_class("ob-notes");
     let scroller = gtk::ScrolledWindow::builder()
@@ -288,7 +288,10 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
         {
             task = labeled;
         }
-        let keep_filter = a.st.borrow().filter.matches(&task);
+        let keep_filter = {
+            let s = a.st.borrow();
+            s.filter.matches(&task, &s.blocked)
+        };
         if keep_filter {
             a.select(Some(task.id));
         } else {

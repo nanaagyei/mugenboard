@@ -180,7 +180,8 @@ Ctrl Shift N new project, Ctrl Shift J agents, Ctrl Shift Y review an agent's wo
 Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a lane, Ctrl Return marks it done, Alt 1 to
 9 switch projects, Ctrl , Settings.
 
-Notes are Markdown, formatted as you type; the line with the caret shows its marks. A sideways
+Notes are Markdown, formatted as you type; the line with the caret shows its marks. Insert puts in
+code, diagrams, tables, and images (Ctrl Alt C, F, Q, T, and more), drawn right in the notes. A sideways
 swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app
 icon is chosen in Settings.
 

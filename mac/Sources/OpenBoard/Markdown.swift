@@ -1,4 +1,5 @@
 import AppKit
+import OpenBoardCore
 import SwiftUI
 
 /// Notes and descriptions are Markdown, edited the way Obsidian's Live Preview does it: the line with
@@ -7,7 +8,9 @@ import SwiftUI
 ///
 /// Covered: `#` headings, `-`/`*`/`+` bullets, numbered lists, `- [ ]` and `- [x]` checklists, `>`
 /// quotes, fenced code, `---` rules, and inline **bold**, *italic*, `code`, ~~strikethrough~~, and
-/// [links](https://example.com). ⌘B and ⌘I wrap the selection in bold or italic markers.
+/// [links](https://example.com). ⌘B and ⌘I wrap the selection in bold or italic markers. Diagrams
+/// (```` ```mermaid ````), tables, and images show as pictures (`NotePictures.swift`), in place of their
+/// text or, with the caret in it, below it.
 struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     var placeholder = ""
@@ -21,37 +24,16 @@ struct MarkdownEditor: NSViewRepresentable {
     /// Called when an image is pasted from the clipboard: receives a temporary PNG file URL and a
     /// suggested filename, and returns the stored attachment `storage_key` on success.
     var onPasteImage: ((URL, String) -> String?)? = nil
+    /// Read-only text can be selected and copied, and always shows formatted.
+    var isEditable = true
+    /// Where the file of an image in the notes is, by the name it is stored under.
+    var imagePath: (String) -> String? = { _ in nil }
+    var handle: MarkdownHandle?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        // TextKit 1, for the layout manager delegate that hides Markdown characters.
-        let storage = NSTextStorage()
-        let layout = MarkdownLayoutManager()
-        storage.addLayoutManager(layout)
-        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
-        layout.addTextContainer(container)
-        let view = MarkdownTextView(frame: .zero, textContainer: container)
-        layout.delegate = context.coordinator
-        view.delegate = context.coordinator
-        view.coordinator = context.coordinator
-        view.isRichText = false
-        view.allowsUndo = true
-        view.drawsBackground = false
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.textContainerInset = NSSize(width: 0, height: 2)
-        view.textContainer?.lineFragmentPadding = 0
-        view.isVerticallyResizable = true
-        view.isHorizontallyResizable = false
-        view.autoresizingMask = [.width]
-        view.minSize = NSSize(width: 0, height: 0)
-        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        view.placeholder = placeholder
-        view.string = text
-        view.typingAttributes = MarkdownStyler.baseAttributes
-
+        let view = context.coordinator.makeView()
         let scroll = NSScrollView()
         scroll.documentView = view
         scroll.drawsBackground = false
@@ -63,8 +45,6 @@ struct MarkdownEditor: NSViewRepresentable {
         scroll.scrollerStyle = .overlay
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
-        context.coordinator.view = view
-        context.coordinator.restyle()
         return scroll
     }
 
@@ -76,8 +56,11 @@ struct MarkdownEditor: NSViewRepresentable {
               let width = proposal.width, width > 0
         else { return nil }
         container.size = NSSize(width: width - view.textContainerInset.width * 2, height: .greatestFiniteMagnitude)
+        context.coordinator.fitPictures(to: container.size.width)
         layout.ensureLayout(for: container)
-        let content = layout.usedRect(for: container).height + view.textContainerInset.height * 2 + 6
+        let used = layout.usedRect(for: container).height + view.textContainerInset.height * 2 + 6
+        // The room below the last line of the text isn't part of what the layout counts as used.
+        let content = max(used, (view as? MarkdownTextView)?.picturesBottom ?? 0)
         let height = min(max(ceil(content), minHeight), maxHeight ?? .greatestFiniteMagnitude)
         // Keep the document view as tall as its text so it scrolls inside the capped editor.
         let document = max(height, ceil(content))
@@ -89,10 +72,12 @@ struct MarkdownEditor: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        handle?.view = scroll.documentView as? MarkdownTextView
         scroll.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
         scroll.hasVerticalScroller = maxHeight != nil
         guard let view = scroll.documentView as? MarkdownTextView else { return }
         view.placeholder = placeholder
+        view.isEditable = isEditable
         if !view.hasMarkedText(), view.string != text {
             let selection = view.selectedRanges
             // New text from outside (another work item, an agent): the old undo steps no longer fit it.
@@ -110,8 +95,46 @@ struct MarkdownEditor: NSViewRepresentable {
         weak var view: MarkdownTextView?
         /// The paragraphs shown as raw Markdown: those under the selection while the editor is focused.
         private var activeRange: NSRange?
+        /// The pictures in the text, and the width they were last fitted to.
+        private var found: [NotePicture] = []
+        private var pictureWidth: CGFloat = 0
 
         init(_ parent: MarkdownEditor) { self.parent = parent }
+
+        /// The text view, styled and connected to this coordinator.
+        func makeView() -> MarkdownTextView {
+            // TextKit 1, for the layout manager delegate that hides Markdown characters.
+            let storage = NSTextStorage()
+            let layout = MarkdownLayoutManager()
+            storage.addLayoutManager(layout)
+            let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+            container.widthTracksTextView = true
+            layout.addTextContainer(container)
+            let view = MarkdownTextView(frame: .zero, textContainer: container)
+            layout.delegate = self
+            view.delegate = self
+            view.coordinator = self
+            view.isRichText = false
+            view.allowsUndo = true
+            view.drawsBackground = false
+            view.isAutomaticQuoteSubstitutionEnabled = false
+            view.isAutomaticDashSubstitutionEnabled = false
+            view.textContainerInset = NSSize(width: 0, height: 2)
+            view.textContainer?.lineFragmentPadding = 0
+            view.isVerticallyResizable = true
+            view.isHorizontallyResizable = false
+            view.autoresizingMask = [.width]
+            view.minSize = NSSize(width: 0, height: 0)
+            view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            view.placeholder = parent.placeholder
+            view.string = parent.text
+            view.isEditable = parent.isEditable
+            view.typingAttributes = MarkdownStyler.baseAttributes
+            self.view = view
+            parent.handle?.view = view
+            restyle()
+            return view
+        }
 
         func textDidChange(_ notification: Notification) {
             // An input method is still composing: wait for the committed text.
@@ -131,15 +154,70 @@ struct MarkdownEditor: NSViewRepresentable {
         }
 
         private func currentActiveRange(_ view: MarkdownTextView) -> NSRange? {
-            guard view.isFocused else { return nil }
+            guard view.isFocused, view.isEditable else { return nil }
             return (view.string as NSString).paragraphRange(for: view.selectedRange())
         }
 
-        func restyle() {
+        /// Styles again when there are pictures and the editor's width changed.
+        func fitPictures(to width: CGFloat) {
+            if !found.isEmpty, width != pictureWidth { restyle(isSizing: true) }
+        }
+
+        /// Finds the pictures, hides the text of those that stand in its place, and keeps their room free.
+        private func placePictures(in storage: NSTextStorage, width: CGFloat) -> [ShownPicture] {
+            let text = storage.string as NSString
+            found = notePictures(notes: storage.string)
+            pictureWidth = width
+            guard !found.isEmpty, width > 40 else { return [] }
+            // Each line without its newline.
+            var lines: [NSRange] = []
+            var start = 0
+            for line in storage.string.split(separator: "\n", omittingEmptySubsequences: false) {
+                lines.append(NSRange(location: start, length: line.utf16.count))
+                start += line.utf16.count + 1
+            }
+            return found.compactMap { picture in
+                let first = Int(picture.firstLine), last = Int(picture.lastLine)
+                guard first <= last, last < lines.count else { return nil }
+                let range = NSUnionRange(lines[first], lines[last])
+                let isEdited = activeRange.map { NSIntersectionRange($0, range).length > 0 } ?? false
+                let isProblem = if case .problem = picture.content { true } else { false }
+                let isBelow = isEdited || isProblem
+                guard let shown = ShownPicture(
+                    picture, line: lines[isBelow ? last : first], isBelow: isBelow, width: width, imagePath: parent.imagePath)
+                else { return nil }
+                if isBelow {
+                    let old = storage.attribute(.paragraphStyle, at: shown.line.location, effectiveRange: nil) as? NSParagraphStyle
+                    let style = (old ?? .default).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                    style.paragraphSpacing = shown.room
+                    storage.addAttribute(.paragraphStyle, value: style, range: text.paragraphRange(for: shown.line))
+                    return shown
+                }
+                for key: NSAttributedString.Key in [.markdownCodeBlock, .markdownInlineCode, .markdownSymbol, .link, .strikethroughStyle] {
+                    storage.removeAttribute(key, range: range)
+                }
+                for index in first...last {
+                    let style = NSMutableParagraphStyle()
+                    style.minimumLineHeight = index == first ? shown.room : 0.1
+                    style.maximumLineHeight = style.minimumLineHeight
+                    let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 1), .paragraphStyle: style]
+                    storage.addAttributes(attributes, range: text.paragraphRange(for: lines[index]))
+                    // Not the newline: without it there would be no next line.
+                    storage.addAttribute(.markdownHidden, value: true, range: lines[index])
+                }
+                return shown
+            }
+        }
+
+        func restyle(isSizing: Bool = false) {
             // Restyling replaces the attributes of the uncommitted text an input method is composing.
             guard let view, !view.hasMarkedText(), let storage = view.textStorage else { return }
             activeRange = currentActiveRange(view)
             MarkdownStyler.style(storage, active: activeRange)
+            let hadPictures = !view.pictures.isEmpty
+            storage.beginEditing()
+            view.pictures = placePictures(in: storage, width: view.textContainer?.size.width ?? 0)
+            storage.endEditing()
             if let layout = view.layoutManager {
                 let all = NSRange(location: 0, length: storage.length)
                 layout.invalidateGlyphs(forCharacterRange: all, changeInLength: 0, actualCharacterRange: nil)
@@ -147,6 +225,10 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             view.typingAttributes = MarkdownStyler.baseAttributes
             view.needsDisplay = true
+            // Folding a picture away or back changes the height without a change to the text.
+            if !isSizing, hadPictures || !view.pictures.isEmpty {
+                view.enclosingScrollView?.invalidateIntrinsicContentSize()
+            }
         }
 
         // Hides the Markdown characters marked by the styler, and draws a bullet or a box in place
@@ -252,9 +334,7 @@ final class MarkdownTextView: NSTextView {
             defer { try? FileManager.default.removeItem(at: tempURL) }
             do {
                 try png.write(to: tempURL, options: .atomic)
-                if let storageKey = onPasteImage(tempURL, filename) {
-                    insertText("![Pasted image](attachments/\(storageKey))", replacementRange: selectedRange())
-                }
+                if let storageKey = onPasteImage(tempURL, filename) { insertImage(storageKey, name: "Pasted image") }
             } catch {
                 NSSound.beep()
             }
@@ -263,8 +343,94 @@ final class MarkdownTextView: NSTextView {
         super.paste(sender)
     }
 
+    /// An image shows when it has a line of its own.
+    private func insertImage(_ storageKey: String, name: String) {
+        let range = selectedRange()
+        let before = startsLine(range) ? "" : "\n"
+        let after = endsLine(range) ? "" : "\n"
+        insertText("\(before)![\(name)](attachments/\(storageKey))\(after)", replacementRange: range)
+    }
+
+    private func startsLine(_ range: NSRange) -> Bool {
+        range.location == 0 || (string as NSString).character(at: range.location - 1) == 10
+    }
+
+    private func endsLine(_ range: NSRange) -> Bool {
+        NSMaxRange(range) >= (string as NSString).length || (string as NSString).character(at: NSMaxRange(range)) == 10
+    }
+
+    /// Puts a snippet where the caret is, on lines of its own, and selects the part to type over.
+    func insert(_ snippet: NoteSnippet) {
+        guard isEditable else { return }
+        window?.makeFirstResponder(self)
+        let range = selectedRange()
+        let parts = noteInsert(
+            snippet: snippet, selection: (string as NSString).substring(with: range),
+            hasBefore: !startsLine(range), hasAfter: !endsLine(range))
+        insertText(parts.before + parts.selected + parts.after, replacementRange: range)
+        setSelectedRange(NSRange(location: range.location + parts.before.utf16.count, length: parts.selected.utf16.count))
+        scrollRangeToVisible(selectedRange())
+    }
+
+    /// Asks for an image, attaches it to the item, and shows it where the caret is.
+    func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        guard let attach = coordinator?.parent.onPasteImage, panel.runModal() == .OK, let url = panel.url,
+              let storageKey = attach(url, url.lastPathComponent)
+        else { return }
+        window?.makeFirstResponder(self)
+        let name = url.lastPathComponent.components(separatedBy: CharacterSet(charactersIn: "[]\n")).joined(separator: " ")
+        insertImage(storageKey, name: name)
+    }
+
+    /// The pictures of the notes, set as they are styled.
+    var pictures: [ShownPicture] = [] {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+
+    /// Where a picture stands, once its line is laid out.
+    func frame(of picture: ShownPicture) -> NSRect {
+        let length = (string as NSString).length
+        // Text just deleted: the pictures follow in a moment.
+        guard let layout = layoutManager, picture.line.location < length else { return .zero }
+        // Below, it follows the last piece of a wrapped line.
+        let end = min(NSMaxRange(picture.line), length) - 1
+        let character = picture.isBelow ? max(picture.line.location, end) : picture.line.location
+        let glyph = layout.glyphIndexForCharacter(at: character)
+        let top = picture.isBelow
+            ? layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).maxY
+            : layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+        let origin = textContainerOrigin
+        return NSRect(origin: NSPoint(x: origin.x, y: origin.y + top + ShownPicture.gap), size: picture.size)
+    }
+
+    /// How far down the pictures reach: the text view stays at least this tall.
+    var picturesBottom: CGFloat {
+        pictures.map { frame(of: $0).maxY + ShownPicture.gap }.max() ?? 0
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        // The room under the last line isn't in the height the text view gives itself.
+        super.setFrameSize(NSSize(width: newSize.width, height: max(newSize.height, picturesBottom)))
+    }
+
+    private func largerButton(of picture: ShownPicture) -> NSRect? {
+        guard picture.opensLarger else { return nil }
+        let frame = self.frame(of: picture)
+        return NSRect(x: frame.maxX - 26, y: frame.minY + 6, width: 20, height: 20)
+    }
+
+    private func openLarger(_ picture: ShownPicture, from button: NSRect) {
+        if case .drawing(let drawing) = picture.content {
+            LargeDrawingView.open(drawing, from: button, of: self)
+        } else if let path = picture.imagePath {
+            NSWorkspace.shared.open(URL(filePath: path))
+        }
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard isFocused, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
+        guard isFocused, isEditable, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
             return super.performKeyEquivalent(with: event)
         }
         switch event.charactersIgnoringModifiers {
@@ -311,6 +477,11 @@ final class MarkdownTextView: NSTextView {
         for (_, range) in ranges {
             let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             var panel = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            // Not the room kept for a picture under the block.
+            if glyphs.length > 0 {
+                let bottom = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+                panel.size.height = min(panel.height, bottom - panel.minY)
+            }
             panel.origin.x = 0
             panel.size.width = container.size.width
             panel = panel.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y).insetBy(dx: 0, dy: -3)
@@ -343,12 +514,27 @@ final class MarkdownTextView: NSTextView {
             }
             return
         }
+        for picture in pictures where frame(of: picture).contains(point) {
+            if let button = largerButton(of: picture), button.insetBy(dx: -4, dy: -4).contains(point) {
+                openLarger(picture, from: button)
+                return
+            }
+            if isEditable, !picture.isBelow {
+                // Its text takes its place, with the picture below it.
+                window?.makeFirstResponder(self)
+                setSelectedRange(NSRange(location: picture.line.location, length: 0))
+                return
+            }
+        }
         super.mouseDown(with: event)
     }
 
     override func resetCursorRects() {
         super.resetCursorRects()
         for block in codeBlocks { addCursorRect(copyButtonRect(for: block.panel), cursor: .pointingHand) }
+        for picture in pictures {
+            if let button = largerButton(of: picture) { addCursorRect(button, cursor: .pointingHand) }
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -360,6 +546,22 @@ final class MarkdownTextView: NSTextView {
                 .applying(.init(paletteColors: [copiedBlock == index ? .controlAccentColor : .secondaryLabelColor]))
             if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Copy code")?.withSymbolConfiguration(configuration) {
                 let button = copyButtonRect(for: block.panel)
+                let size = image.size
+                image.draw(in: NSRect(x: button.midX - size.width / 2, y: button.midY - size.height / 2, width: size.width, height: size.height))
+            }
+        }
+        for picture in pictures {
+            let frame = self.frame(of: picture)
+            guard frame.intersects(dirtyRect) else { continue }
+            picture.draw(in: frame)
+            guard let button = largerButton(of: picture) else { continue }
+            NSColor.textBackgroundColor.withAlphaComponent(0.7).setFill()
+            NSBezierPath(roundedRect: button, xRadius: 5, yRadius: 5).fill()
+            let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+                .applying(.init(paletteColors: [.secondaryLabelColor]))
+            if let image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: "Open larger")?
+                .withSymbolConfiguration(configuration)
+            {
                 let size = image.size
                 image.draw(in: NSRect(x: button.midX - size.width / 2, y: button.midY - size.height / 2, width: size.width, height: size.height))
             }

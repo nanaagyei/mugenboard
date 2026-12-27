@@ -975,6 +975,30 @@ fn draw_icon(name: &str, cr: &cairo::Context) {
             cr.close_path();
             poly(cr, &[(9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
         }
+        "check" => poly(cr, &[(3.0, 8.5), (6.5, 12.0), (13.0, 4.5)]),
+        "link" => {
+            // Two chain links on a slant.
+            for turn in [0.0, PI] {
+                let _ = cr.save();
+                cr.translate(8.0, 8.0);
+                cr.rotate(turn - PI / 4.0);
+                cr.move_to(-0.8, -2.2);
+                cr.line_to(3.4, -2.2);
+                cr.arc(3.4, 0.0, 2.2, -PI / 2.0, PI / 2.0);
+                cr.line_to(1.6, 2.2);
+                let _ = cr.restore();
+            }
+        }
+        "expand" => {
+            // Two corners pulled apart.
+            for (x, y, side) in [(13.0, 3.0, -1.0), (3.0, 13.0, 1.0)] {
+                cr.move_to(x + 4.0 * side, y);
+                cr.line_to(x, y);
+                cr.line_to(x, y - 4.0 * side);
+                cr.move_to(x, y);
+                cr.line_to(x + 4.0 * side, y - 4.0 * side);
+            }
+        }
         "folder" => {
             poly(cr, &[(2.0, 4.0), (6.2, 4.0), (7.6, 5.8), (14.0, 5.8), (14.0, 13.0), (2.0, 13.0)]);
             cr.close_path();

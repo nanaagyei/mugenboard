@@ -53,6 +53,8 @@ How to report, with the `mugen` command
   Once I answered, the same with working instead of blocked.
 - When you're finished: commit your work on this branch, then:
   mugen agents finish {id} --agent {agent} --claim KEY --summary \"What you did, in a few sentences\"
+- Notes and the summary are Markdown, and I see them formatted. Where it explains something better, use a code
+  block, a table, or a ```mermaid flowchart or sequenceDiagram.
 - When you stop without finishing: commit what is worth keeping, add what is left to the notes, then:
   mugen release {id} --agent {agent} --claim KEY
 - The whole task, with its links and attached files: mugen show {id}

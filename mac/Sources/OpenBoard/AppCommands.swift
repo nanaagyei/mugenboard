@@ -265,6 +265,7 @@ struct AppCommands: Commands {
             Button("Review Agent’s Work…") { if let model { model.runBeingReviewed = model.runToReview(selectedTask) } }
                 .keyboardShortcut("y", modifiers: [.command, .shift])
                 .disabled(model?.runToReview(selectedTask) == nil)
+            InsertCommands()
             Button("Create GitHub Issue…") { if let model, let selectedTask { model.taskBecomingIssue = selectedTask } }
                 .keyboardShortcut("g", modifiers: [.command, .control])
                 .disabled(model?.canCreateGitHubIssue(selectedTask) != true)

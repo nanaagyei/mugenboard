@@ -40,6 +40,8 @@ extension AgentRunState {
 extension AgentRun {
     /// What it said last: its summary once it ended, its note until then.
     var words: String { summary.isEmpty ? note : summary }
+    /// The first line of that, for a card or a list. The rest, with its code and diagrams, is in the review.
+    var gist: String { noteGist(notes: words) }
 
     var start: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
 
@@ -186,10 +188,7 @@ private struct AgentRunCard: View {
                 .truncationMode(.middle)
                 .help(run.branch)
             if !run.words.isEmpty {
-                Text(verbatim: run.words)
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                MarkdownEditor(text: .constant(run.words), isEditable: false, imagePath: model.noteImagePath)
             }
             changes
             AgentRunActions(model: model, run: run)
@@ -323,8 +322,8 @@ private struct AgentRunRow: View {
                         Text(model.identifier(of: task)).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text(task.title).font(.callout.weight(.semibold)).lineLimit(1)
                     }
-                    if !run.words.isEmpty {
-                        Text(verbatim: run.words).font(.callout).lineLimit(3)
+                    if !run.gist.isEmpty {
+                        Text(verbatim: run.gist).font(.callout).lineLimit(3)
                     }
                     TimelineView(.everyMinute) { _ in
                         Text(when).font(.caption).foregroundStyle(.secondary)

@@ -132,9 +132,7 @@ fn fill(view: &Rc<Window>, review: &AgentReview) {
         view.body.append(&head);
     }
     if !review.summary.is_empty() {
-        let summary = ui::wrapped(&review.summary, "", 110);
-        summary.set_selectable(true);
-        view.body.append(&summary);
+        view.body.append(&crate::markdown::reader(&view.app, &review.summary, 200));
     }
     let place = ui::hbox(6);
     place.append(&ui::icon("branch"));
