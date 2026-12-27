@@ -12,6 +12,7 @@ struct OpenBoardApp: App {
                 switch launch {
                 case .ready(let model):
                     ContentView(model: model)
+                        .onOpenURL(perform: model.openLink)
                         .runsTestTools(model)
                 case .failed(let message):
                     ContentUnavailableView(
@@ -109,6 +110,7 @@ enum Launch {
             let model = AppModel(store: store, storePath: path, defaults: defaults)
             if testStore == nil {
                 Backups.runIfDue(model: model)
+                model.sharing.hub.startSyncing()
             }
             return .ready(model)
         } catch {

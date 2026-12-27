@@ -299,7 +299,7 @@ impl People {
             members: self.app.store.members(Some(self.project.clone())).unwrap_or_default(),
             shared: shared.into_iter().find(|one| one.project_id.as_ref() == Some(&self.project)),
             people: hub.people(self.project.clone()).ok().flatten(),
-            requests: hub.requests(self.project.clone()),
+            requests: hub.requests(self.project.clone()).unwrap_or_default(),
             named_me: !self.app.store.profile().unwrap_or_default().name.is_empty(),
         }
     }
@@ -431,8 +431,10 @@ impl People {
         self.status.append(&line);
 
         let row = ui::hbox(8);
-        if shared.is_owner {
-            for (title, for_me) in [("Invite Someone…", false), ("Add My Other Computer…", true)] {
+        if !shared.is_out {
+            // Everyone adds their own computers; other people are an owner's to invite.
+            let all = [("Invite Someone…", false), ("Add My Other Computer…", true)];
+            for (title, for_me) in all.into_iter().filter(|(_, for_me)| *for_me || shared.is_owner) {
                 let people = self.clone();
                 row.append(&ui::text_button(title, if for_me { "pill" } else { "pill primary" }, move || {
                     if let Some(project) = people.project() {

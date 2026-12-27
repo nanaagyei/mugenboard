@@ -129,6 +129,7 @@ struct ContentView: View {
         }
         .modifier(PlanningEditors(model: model))
         .modifier(GitHubPrompts(model: model))
+        .modifier(SharingSheets(model: model))
         .modifier(ProjectPrompts(model: model))
         .modifier(NamePrompt(model: model))
         .modifier(LanePrompts(model: model))

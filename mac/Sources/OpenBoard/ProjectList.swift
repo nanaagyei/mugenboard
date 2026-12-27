@@ -91,6 +91,13 @@ struct ProjectList: View {
             Text(project.name)
                 .fontWeight(isCurrent ? .semibold : .regular)
                 .lineLimit(1)
+            if let shared = model.sharing.shared(project.id) {
+                Image(systemName: "person.2.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .help("Shared. \(shared.line)")
+                    .accessibilityLabel("Shared")
+            }
             Spacer(minLength: 6)
             if let count = openCounts[project.id], count > 0 {
                 Text("\(count)")

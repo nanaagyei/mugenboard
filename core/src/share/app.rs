@@ -148,6 +148,14 @@ impl SharingHub {
         Ok(store)
     }
 
+    /// Who asks to join, less those only someone else can let in: an owner answers everyone, others
+    /// just their own other computers.
+    fn to_answer(&self, shared: Option<&Sharing>, project_id: &str) -> Vec<SharingRequest> {
+        let Some(shared) = shared else { return Vec::new() };
+        let asking = self.requests.of(project_id).into_iter();
+        asking.filter(|one| is_for(shared, one.person.as_ref())).map(shown).collect()
+    }
+
     fn name_of(&self, project_id: &str) -> Result<String, CoreError> {
         Ok(db::project(&self.store.connection(), project_id)?.name)
     }
@@ -190,7 +198,7 @@ impl SharingHub {
                 people: shared.iter().flat_map(|shared| &shared.people).map(|person| person.id.clone()).collect(),
                 is_out: shared.as_ref().is_some_and(|shared| shared.me.is_none()),
                 is_owner: shared.as_ref().is_some_and(is_owner),
-                asking: project_id.as_deref().map_or(0, |id| self.requests.of(id).len() as u32),
+                asking: project_id.as_deref().map_or(0, |id| self.to_answer(shared.as_ref(), id).len() as u32),
                 name: asked.project,
                 from: asked.inviter,
                 code: asked.code,
@@ -201,7 +209,8 @@ impl SharingHub {
         Ok(all)
     }
 
-    /// Who is in, and which invitations are open. Nothing when the project isn't shared.
+    /// Who is in, and which open invitations the person here can take back. Nothing when the project
+    /// isn't shared.
     pub fn people(&self, project_id: String) -> Result<Option<SharingPeople>, CoreError> {
         let now = db::now_millis();
         Ok(self.store.sharing(&project_id)?.map(|shared| SharingPeople {
@@ -217,15 +226,20 @@ impl SharingHub {
                 .collect(),
             invitations: shared
                 .invitations
-                .into_iter()
-                .map(|open| SharingInvitation { id: open.id, person: open.person, ends: ends(open.ends - now) })
+                .iter()
+                .filter(|open| is_for(&shared, open.person.as_ref()))
+                .map(|open| SharingInvitation {
+                    id: open.id.clone(),
+                    person: open.person.clone(),
+                    ends: ends(open.ends - now),
+                })
                 .collect(),
         }))
     }
 
-    /// Who asks to join, as last seen.
-    pub fn requests(&self, project_id: String) -> Vec<SharingRequest> {
-        self.requests.of(&project_id).into_iter().map(shown).collect()
+    /// Who asks to join and can be let in by the person here, as last seen.
+    pub fn requests(&self, project_id: String) -> Result<Vec<SharingRequest>, CoreError> {
+        Ok(self.to_answer(self.store.sharing(&project_id)?.as_ref(), &project_id))
     }
 
     /// Said before a project is shared: what everyone who is invited gets to see.
@@ -296,8 +310,8 @@ impl SharingHub {
     /// Syncs, and looks who asks to join.
     pub fn look(&self, project_id: String) -> Result<Vec<SharingRequest>, CoreError> {
         let asking = self.hub.asking(&*self.own_store()?, &project_id)?;
-        self.requests.set(&project_id, asking.clone());
-        Ok(asking.into_iter().map(shown).collect())
+        self.requests.set(&project_id, asking);
+        self.requests(project_id)
     }
 
     /// Lets in who shows this code. `member` says who they are, when they were on the board by name.
@@ -351,6 +365,12 @@ impl SharingHub {
 
 fn is_owner(shared: &Sharing) -> bool {
     shared.people.iter().any(|person| person.owner && shared.me.as_ref() == Some(&person.id))
+}
+
+/// Whether an invitation is this person's to answer or take back: an owner's always, and one for a
+/// computer of their own.
+fn is_for(shared: &Sharing, person: Option<&String>) -> bool {
+    is_owner(shared) || (person.is_some() && person == shared.me.as_ref())
 }
 
 fn state(status: &Status, arrived: bool, shared: Option<&Sharing>) -> SharingState {

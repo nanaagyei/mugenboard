@@ -127,6 +127,10 @@ private struct SpaceIcon: View {
         model.projectDraft == nil && model.spaceID == project.id
     }
 
+    private var shared: SharedProject? { model.sharing.shared(project.id) }
+
+    private var name: String { shared == nil ? project.name : "\(project.name), shared" }
+
     /// The icon shows for the current project and under the pointer; the rest are dots.
     private var showsIcon: Bool {
         !project.icon.isEmpty && (isCurrent || isHovered || isTargeted)
@@ -152,12 +156,21 @@ private struct SpaceIcon: View {
             }
             .animation(.snappy(duration: 0.15), value: showsIcon)
             .frame(width: SpaceIcons.iconSize, height: SpaceIcons.iconSize)
+            // Quiet while all is well: its page shows who is in it.
+            .overlay(alignment: .bottomTrailing) {
+                if let shared, shared.state == .attention || shared.asking > 0 {
+                    Circle()
+                        .fill(shared.asking > 0 ? Color.accentColor : .orange)
+                        .frame(width: 6, height: 6)
+                        .offset(x: -3, y: -3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(index < 9 ? "\(project.name) (⌃\(index + 1))" : project.name)
-        .accessibilityLabel(project.name)
+        .help(index < 9 ? "\(name) (⌃\(index + 1))" : name)
+        .accessibilityLabel(name)
         .contextMenu { ProjectMenu(model: model, project: project) }
         .draggable(ProjectDrag(id: project.id)) {
             ProjectTile(icon: project.icon, size: 22)

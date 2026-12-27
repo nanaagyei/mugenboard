@@ -123,7 +123,7 @@ fn from_sharing_to_joining_every_step_says_where_it_stands() {
     let before = ama.app.generation();
     let asking = ama.app.look(project.clone()).unwrap();
     assert_eq!((asking.len(), &asking[0].code, &*asking[0].name), (1, &code, "Ben"));
-    assert_eq!((ama.only().asking, ama.app.requests(project.clone())), (1, asking));
+    assert_eq!((ama.only().asking, ama.app.requests(project.clone()).unwrap()), (1, asking));
     assert!(ama.app.generation() > before);
     ama.app.let_in(project.clone(), code, None).unwrap();
     assert_eq!(ama.only().asking, 0);
@@ -160,6 +160,36 @@ fn an_invitation_or_a_request_can_be_taken_back() {
     ama.app.invite(project.clone(), true).unwrap();
     let people = ama.app.people(project).unwrap().unwrap();
     assert_eq!(people.invitations[0].person.as_ref(), Some(&people.people[0].id));
+}
+
+/// Another computer of one's own needs no owner, and nobody is shown what they can't answer.
+#[test]
+fn everyone_adds_their_own_computers_and_only_owners_other_people() {
+    let world = World::new();
+    let (ama, ben, project, _) = world.two();
+    let (laptop, kofi) = (world.person("Ben's laptop"), world.person("Kofi"));
+    assert!(ben.app.invite(project.clone(), false).is_err(), "only an owner invites someone else");
+
+    let link = ama.app.invite(project.clone(), false).unwrap();
+    kofi.app.join(link).unwrap();
+    assert!(ben.app.look(project.clone()).unwrap().is_empty(), "Kofi isn't Ben's to let in");
+    assert_eq!(ben.only().asking, 0);
+    assert!(ben.app.people(project.clone()).unwrap().unwrap().invitations.is_empty());
+    assert_eq!(ama.app.look(project.clone()).unwrap().len(), 1);
+
+    let link = ben.app.invite(project.clone(), true).unwrap();
+    let me = ben.app.people(project.clone()).unwrap().unwrap();
+    let mine = me.people.iter().find(|person| person.is_me).unwrap();
+    assert_eq!(me.invitations.iter().map(|open| open.person.clone()).collect::<Vec<_>>(), [Some(mine.id.clone())]);
+    let code = laptop.app.join(link).unwrap();
+    let asking = ben.app.look(project.clone()).unwrap();
+    assert_eq!(asking.iter().map(|one| &one.code).collect::<Vec<_>>(), [&code]);
+    assert_eq!(ben.only().asking, 1);
+    ben.app.let_in(project.clone(), code, None).unwrap();
+    laptop.sync();
+    assert_eq!(laptop.only().project_id, Some(project.clone()));
+    let people = ben.app.people(project).unwrap().unwrap().people;
+    assert_eq!(people.iter().find(|person| person.is_me).unwrap().computers, 2);
 }
 
 #[test]

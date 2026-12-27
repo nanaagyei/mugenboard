@@ -38,6 +38,9 @@ struct AppCommands: Commands {
             Button("New Project…") { model?.beginNewProject() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model == nil)
+            Button("Join a Shared Project…") { model?.sharingSheet = .join(link: "") }
+                .keyboardShortcut("j", modifiers: [.command, .option])
+                .disabled(model == nil)
         }
 
         CommandMenu("Project") {
@@ -63,6 +66,19 @@ struct AppCommands: Commands {
             .keyboardShortcut("a", modifiers: [.command, .option, .shift])
             .disabled(focusedModule == nil)
             Divider()
+            let isShared = model?.isShared(model?.spaceProject) == true
+            Button(isShared ? "People…" : "Share Project…") { withSpace { $0.showSharing(of: $1) } }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!hasSpace)
+            Button("Invite Someone…") { withSpace { $0.sharingSheet = .invite($1, forMe: false) } }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(model?.canInvite(to: model?.spaceProject) != true)
+            Button("Sync Shared Project Now") { withSpace { $0.syncShared($1) } }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(model?.canSyncShared(model?.spaceProject) != true)
+            Button("Leave Project…") { withSpace { $0.sharingSheet = .leave($1) } }
+                .disabled(!isShared)
+            Divider()
             Button("GitHub…") { withSpace { $0.showGitHub(for: $1) } }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .disabled(!hasSpace)
@@ -83,7 +99,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut("a", modifiers: [.command, .control])
                 .disabled(!hasSpace)
             Button("Delete Project…") { withSpace { $0.projectPendingDeletion = $1 } }
-                .disabled(!hasSpace)
+                .disabled(!hasSpace || model?.isShared(model?.spaceProject) == true)
         }
 
         CommandGroup(replacing: .importExport) {
@@ -247,6 +263,13 @@ struct AppCommands: Commands {
                 .keyboardShortcut("m", modifiers: [.command, .shift])
                 .disabled(selectedTask == nil || selectedTask.map { model?.isMine($0) == true } == true)
             if let model, let selectedTask { AssignMenu(model: model, task: selectedTask) }
+            Button("View Both Changes…") {
+                if let model, let selectedTask, let clash = model.clashes(of: selectedTask).first {
+                    model.sharingSheet = .both(selectedTask, clash)
+                }
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .disabled(model?.clashes(of: selectedTask).isEmpty != false)
             Divider()
             Button("Move to Next Lane") { moveSelectedTask(by: 1) }
                 .keyboardShortcut("]")

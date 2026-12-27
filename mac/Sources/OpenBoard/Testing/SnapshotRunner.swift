@@ -139,6 +139,7 @@ enum SnapshotRunner {
         await captureGitHub(model: model, window: window, output: output)
         await captureAgentRuns(model: model, window: window, output: output)
         await capturePeople(model: model, window: window, output: output)
+        await captureSharing(model: model, window: window, output: output)
         if let project = model.projects.first {
             model.destination = .project(project.id)
             model.projectTab = .workItems

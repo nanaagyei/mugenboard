@@ -25,6 +25,8 @@ struct PaletteCommand: Identifiable {
                            keywords: "create add task issue") { $0.beginNewTask() },
             PaletteCommand(id: "new-project", title: "New Project…", symbol: "plus.square", shortcut: "⇧⌘N",
                            keywords: "create add space") { $0.beginNewProject() },
+            PaletteCommand(id: "join", title: "Join a Shared Project…", symbol: "person.2", shortcut: "⌥⌘J",
+                           keywords: "invitation link paste people") { $0.sharingSheet = .join(link: "") },
             PaletteCommand(id: "home", title: "Go to Home", symbol: "house", shortcut: "⌘0") { $0.destination = .home },
             PaletteCommand(id: "agents", title: "Go to Agents", symbol: "sparkles", shortcut: "⇧⌘J",
                            keywords: "runs claude codex waiting review") { $0.destination = .agents },
@@ -77,6 +79,25 @@ struct PaletteCommand: Identifiable {
                     $0.archiveProject(project)
                 },
             ]
+            if model.isShared(project) {
+                commands.append(PaletteCommand(id: "people", title: "People in \(name)…", symbol: "person.2", shortcut: "⇧⌘S",
+                                               keywords: "shared invite members") { $0.showPeople(of: project) })
+                if model.canInvite(to: project) {
+                    commands.append(PaletteCommand(id: "invite", title: "Invite Someone to \(name)…", symbol: "person.badge.plus",
+                                                   shortcut: "⌥⌘I", keywords: "share link people") {
+                        $0.sharingSheet = .invite(project, forMe: false)
+                    })
+                }
+                if model.canSyncShared(project) {
+                    commands.append(PaletteCommand(id: "sync-shared", title: "Sync \(name) Now", symbol: "arrow.triangle.2.circlepath",
+                                                   shortcut: "⌥⌘S", keywords: "shared send get") { $0.syncShared(project) })
+                }
+                commands.append(PaletteCommand(id: "leave", title: "Leave \(name)…", symbol: "rectangle.portrait.and.arrow.right",
+                                               keywords: "stop sharing") { $0.sharingSheet = .leave(project) })
+            } else {
+                commands.append(PaletteCommand(id: "share", title: "Share \(name)…", symbol: "person.2", shortcut: "⇧⌘S",
+                                               keywords: "people invite project") { $0.showSharing(of: project) })
+            }
             if model.canSyncGitHub(project) {
                 commands.append(PaletteCommand(id: "github-sync", title: "Sync \(name) with GitHub Now", symbol: "arrow.triangle.2.circlepath",
                                                shortcut: "⌥⌘G", keywords: "issues refresh") { $0.syncGitHubAndTell(project) })

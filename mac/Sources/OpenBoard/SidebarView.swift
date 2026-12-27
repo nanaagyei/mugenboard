@@ -142,6 +142,9 @@ private struct PagerPages: View {
                     } actions: {
                         Button("New Project") { model.beginNewProject() }
                             .glassButton(prominent: true)
+                        Button("Join a Shared Project…") { model.sharingSheet = .join(link: "") }
+                            .glassButton()
+                        JoiningRows(model: model)
                     }
                 }
             }
@@ -197,6 +200,14 @@ private struct SpacePage: View {
                 ForEach(ProjectTab.allCases) { tab in
                     SidebarRow(title: tab.title, symbol: tab.symbol, isSelected: isSelected(tab)) { open(tab) }
                 }
+
+                if let shared = model.sharing.shared(project.id) {
+                    SidebarRow(title: "People", symbol: "person.2", isSelected: false, trailing: AnyView(
+                        SharedFaces(model: model, shared: shared, size: 18)
+                    )) { model.showPeople(of: project) }
+                    .help(shared.line)
+                }
+                JoiningRows(model: model)
 
                 PinnedSection(model: model, project: project)
 
@@ -286,6 +297,7 @@ struct SidebarRow: View {
     /// Colors the icon, for labels.
     var tint: Color?
     let isSelected: Bool
+    var trailing: AnyView?
     let action: () -> Void
     @ViewState private var isHovered = false
 
@@ -315,6 +327,7 @@ struct SidebarRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            trailing
         }
         .padding(.horizontal, 8)
         .frame(height: 28)

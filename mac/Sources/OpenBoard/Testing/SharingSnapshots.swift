@@ -1,0 +1,112 @@
+#if TEST_TOOLS
+import AppKit
+import OpenBoardCore
+
+/// Sharing in snapshot runs, with made-up people and states: no repository, and no keys in the Keychain.
+/// Saves `share-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J.
+extension SnapshotRunner {
+    static func captureSharing(model: AppModel, window: NSWindow, output: URL) async {
+        guard let project = model.projects.first else { return }
+        model.destination = .project(project.id)
+        model.projectTab = .workItems
+        guard let task = model.tasks.first(where: { $0.status != .done }) else { return }
+
+        // ⇧⌘S opens Share Project, and ⌥⌘J takes its place.
+        press("s", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(900))
+        var opened = false
+        if case .share = model.sharingSheet { opened = window.attachedSheet != nil }
+        press("j", [.command, .option])
+        try? await Task.sleep(for: .milliseconds(900))
+        var swapped = false
+        if case .join = model.sharingSheet { swapped = window.attachedSheet != nil }
+        model.sharingSheet = nil
+        try? await Task.sleep(for: .milliseconds(500))
+        if !(opened && swapped) { failures += 1 }
+        log("\(opened && swapped ? "" : "FAIL ")SHARING ⇧⌘S opened Share Project \(opened), then ⌥⌘J took its place \(swapped)")
+
+        model.saveProfile(Profile(name: "Ama Mensah", color: "teal", icon: "🌍"))
+        // The shots of people before these removed some of them.
+        for member in model.people where member.projectId == project.id && member.state == .removed { model.returnPerson(member) }
+        let known = Set(model.people(inProject: project.id).map(\.name))
+        for name in ["Ben Osei", "Kofi", "Esi Boateng"] where !known.contains(name) { model.addPerson(named: name, to: project) }
+        let members = model.people(inProject: project.id)
+        guard let me = members.first(where: \.isMe), let ben = members.first(where: { $0.name == "Ben Osei" }),
+              let kofi = members.first(where: { $0.name == "Kofi" }) else {
+            failures += 1
+            log("FAIL SHARING the made-up people aren't on the board")
+            return
+        }
+        func shared(_ state: SharingState, _ line: String, waiting: UInt32 = 0, asking: UInt32 = 0) -> SharedProject {
+            SharedProject(number: "n1", projectId: project.id, name: "", from: "", code: "", state: state, line: line,
+                          waiting: waiting, people: [me.id, ben.id, kofi.id], isOut: false, isOwner: true, asking: asking)
+        }
+        let joining = SharedProject(
+            number: "n2", projectId: nil, name: "Field Notes", from: "Ben Osei", code: "K7QF-M2XD", state: .joining,
+            line: "Waiting to be let in.", waiting: 0, people: [], isOut: false, isOwner: false, asking: 0)
+        let people = SharingPeople(
+            people: [
+                SharingPerson(id: me.id, isMe: true, isOwner: true, computers: 2),
+                SharingPerson(id: ben.id, isMe: false, isOwner: false, computers: 1),
+                SharingPerson(id: kofi.id, isMe: false, isOwner: true, computers: 1),
+            ],
+            invitations: [SharingInvitation(id: "i1", person: nil, ends: "Ends in 6 days.")])
+        let request = SharingRequest(name: "Esi Boateng", code: "R4TB-9WQC", person: nil, contested: false, expired: false)
+        let clash = SharingClash(field: "title", who: "Ben Osei", mine: task.title, theirs: "\(task.title), on every page",
+                                 mineCounts: true)
+        let address = "git@example.org:ama/board.git"
+
+        let sheets: [(String, SharingSheet)] = [
+            ("choose", .share(project)),
+            ("checking", .share(project, at: .checking(address))),
+            ("explain", .share(project, at: .explain(address))),
+            ("shared", .share(project, at: .shared)),
+            ("invite", .invite(project, forMe: false, link: "mugen://join#made-up-for-this-picture-only-and-long-enough-to-be-cut")),
+            ("let-in", .letIn(project, request)),
+            ("join-paste", .join(link: "")),
+            ("join-broken", .join(link: "mugen://join#broken")),
+            ("joining", .joining("n2")),
+            ("leave", .leave(project)),
+            ("both", .both(task, clash)),
+        ]
+        model.sharing.pretend(projects: [shared(.upToDate, "Up to date."), joining], people: people, requests: [request],
+                              clashes: [task.id: [clash]])
+        for (name, sheet) in sheets {
+            await captureSheets(window: window, output: output) {
+                model.sharingSheet = sheet
+            } dismiss: {
+                model.sharingSheet = nil
+            } name: { "share-\(name)-\($0)" }
+        }
+        await captureSheets(window: window, output: output) {
+            model.showPeople(of: project)
+        } dismiss: {
+            model.projectBeingEdited = nil
+        } name: { "share-people-\($0)" }
+
+        // The page, the sidebar, and a work item two people changed.
+        let states: [(String, SharedProject)] = [
+            ("up-to-date", shared(.upToDate, "Up to date.")),
+            ("waiting", shared(.waiting, "3 changes waiting.", waiting: 3)),
+            ("asking", shared(.upToDate, "Up to date.", asking: 1)),
+            ("attention", shared(.attention, "This computer may not write to the repository.")),
+        ]
+        for (name, state) in states {
+            model.sharing.pretend(projects: [state, joining], people: people, requests: [], clashes: [task.id: [clash]])
+            model.selectedTaskID = name == "up-to-date" ? task.id : nil
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(700))
+                capture(window, to: output.appending(path: "share-page-\(name)-\(mode).png"))
+            }
+        }
+
+        // As it was, for the shots that follow.
+        model.sharing.stopPretending()
+        model.selectedTaskID = nil
+        for member in model.people where member.state == .active { model.removePerson(member) }
+        model.saveProfile(Profile(name: "", color: "", icon: ""))
+        NSApp.appearance = nil
+    }
+}
+#endif
