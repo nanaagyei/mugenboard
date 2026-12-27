@@ -356,6 +356,10 @@ pub struct TaskItem {
     /// nothing holds the task. Never exported: a claim in a file is stale.
     #[serde(default, skip_serializing)]
     pub agent_claim: String,
+    /// The member of its project the task is assigned to. Only `set_assignee` and `assign_to_me`
+    /// change it; an open task of someone who was removed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee_id: Option<String>,
 }
 
 /// One change to a task, for its history: which field, from what, to what, and when. Values are the
@@ -365,7 +369,7 @@ pub struct TaskItem {
 pub struct TaskChange {
     pub task_id: String,
     pub at: i64,
-    /// `created`, `title`, `notes`, `status`, `type`, `priority`, `due date`, `module`, `labels`, `cycle`.
+    /// `created`, `title`, `notes`, `status`, `type`, `priority`, `due date`, `module`, `labels`, `cycle`, `assignee`.
     pub field: String,
     #[serde(default)]
     pub old_value: String,
@@ -381,6 +385,14 @@ pub struct TaskChange {
     /// This entry's number in this store, for restoring it (`t<seq>`). Export files leave it out.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub seq: i64,
+    /// The member who made the change, by themselves or with the agent in `actor`. Empty when their
+    /// name wasn't set, for a connector, and in older entries.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub member_id: String,
+    /// Who made it, for people: "Ama", "Claude for Ama", or the actor when no person is known.
+    /// Worked out when it's read.
+    #[serde(default, skip_deserializing, skip_serializing_if = "String::is_empty")]
+    pub who: String,
 }
 
 /// Everything a project starts with, from the New Project form in the sidebar.

@@ -10,6 +10,7 @@ use crate::model::{
     AgentSession, Attachment, Cycle, DEFAULT_PROJECT_ICON, ItemLink, Lane, LinkKind, Module, OutsideLink,
     PROJECT_COLORS, Pin, PinKind, Project, TaskChange, TaskItem, TaskLabel, TaskStatus, suggested_key,
 };
+use crate::people;
 
 pub(crate) type Migration = fn(&Connection) -> Result<(), CoreError>;
 
@@ -53,6 +54,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     add_project_brief,
     add_agent_runs,
     add_agent_checks,
+    people::create_tables,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -70,7 +72,9 @@ const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
      t.sort_order, t.created_at, t.completed_at, t.number, \
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
-     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date";
+     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, \
+     (SELECT a.member_id FROM task_assignee a JOIN member m ON m.id = a.member_id \
+      WHERE a.task_id = t.id AND (m.state = 'active' OR t.status = 'done'))";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     prepare_with(conn, MIGRATIONS, FORK_MIGRATIONS)
@@ -1048,6 +1052,14 @@ pub(crate) fn next_clock(conn: &Connection) -> Result<String, CoreError> {
 /// Saves a history entry. A local edit is `stamped` with this device and a new clock; history read
 /// from an export file keeps neither, since it was made before it got here.
 pub(crate) fn record_change(conn: &Connection, change: &TaskChange, stamped: bool) -> Result<(), CoreError> {
+    let mut author = change.member_id.clone();
+    if stamped && author.is_empty() {
+        let project: Option<String> = conn
+            .prepare_cached("SELECT project_id FROM task WHERE id = ?1")?
+            .query_row([&change.task_id], |row| row.get(0))
+            .optional()?;
+        author = people::author(conn, &project.unwrap_or_default(), &change.actor)?.unwrap_or_default();
+    }
     let (device, clock) = if stamped { (device_id(conn)?, next_clock(conn)?) } else { Default::default() };
     conn.prepare_cached(
         "INSERT INTO task_change (task_id, at, field, old_value, new_value, actor, device, clock, outcome)
@@ -1064,7 +1076,7 @@ pub(crate) fn record_change(conn: &Connection, change: &TaskChange, stamped: boo
         clock,
         change.outcome
     ])?;
-    Ok(())
+    people::sign_last(conn, "task", &author)
 }
 
 pub(crate) struct LatestChange {
@@ -1106,8 +1118,12 @@ pub(crate) fn record_change_raw(
     new_raw: &serde_json::Value,
 ) -> Result<(), CoreError> {
     record_change(conn, change, true)?;
-    conn.prepare_cached("UPDATE task_change SET old_raw = ?1, new_raw = ?2 WHERE seq = last_insert_rowid()")?
-        .execute(params![old_raw.to_string(), new_raw.to_string()])?;
+    // Not `last_insert_rowid`: signing the entry was an insert too.
+    conn.prepare_cached(
+        "UPDATE task_change SET old_raw = ?1, new_raw = ?2
+         WHERE seq = (SELECT MAX(seq) FROM task_change WHERE task_id = ?3)",
+    )?
+    .execute(params![old_raw.to_string(), new_raw.to_string(), change.task_id])?;
     Ok(())
 }
 
@@ -1115,8 +1131,10 @@ pub(crate) fn record_change_raw(
 /// see it (`change` is the id `restore_change` takes).
 pub(crate) fn item_changes(conn: &Connection, project_id: &str) -> Result<Vec<serde_json::Value>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT seq, entity, entity_id, at, field, old_value, new_value, actor, outcome, reason FROM entity_change
-         WHERE project_id = ?1 ORDER BY seq DESC",
+        "SELECT seq, entity, entity_id, at, field, old_value, new_value, actor, outcome, reason,
+                COALESCE((SELECT m.name FROM change_member c JOIN member m ON m.id = c.member_id
+                          WHERE c.kind = 'item' AND c.seq = entity_change.seq), '')
+         FROM entity_change WHERE project_id = ?1 ORDER BY seq DESC",
     )?;
     let rows = statement.query_map([project_id], |row| {
         let mut entry = serde_json::json!({
@@ -1129,7 +1147,7 @@ pub(crate) fn item_changes(conn: &Connection, project_id: &str) -> Result<Vec<se
             "to": row.get::<_, String>(6)?,
             "actor": row.get::<_, String>(7)?,
         });
-        for (key, index) in [("outcome", 8), ("reason", 9)] {
+        for (key, index) in [("outcome", 8), ("reason", 9), ("person", 10)] {
             let value: String = row.get(index)?;
             if !value.is_empty() {
                 entry[key] = serde_json::json!(value);
@@ -1157,19 +1175,25 @@ pub(crate) fn delete_change(conn: &Connection, seq: i64) -> Result<(), CoreError
 pub(crate) fn task_changes(conn: &Connection, task_id: Option<&str>) -> Result<Vec<TaskChange>, CoreError> {
     let order = if task_id.is_some() { "DESC" } else { "ASC" };
     let sql = format!(
-        "SELECT task_id, at, field, old_value, new_value, actor, outcome, seq FROM task_change
-         WHERE ?1 IS NULL OR task_id = ?1 ORDER BY at {order}, seq {order}"
+        "SELECT t.task_id, t.at, t.field, t.old_value, t.new_value, t.actor, t.outcome, t.seq,
+                COALESCE(c.member_id, ''), COALESCE(m.name, '')
+         FROM task_change t LEFT JOIN change_member c ON c.kind = 'task' AND c.seq = t.seq
+                            LEFT JOIN member m ON m.id = c.member_id
+         WHERE ?1 IS NULL OR t.task_id = ?1 ORDER BY t.at {order}, t.seq {order}"
     );
     let changes = conn
         .prepare_cached(&sql)?
         .query_map([task_id], |row| {
+            let (actor, name): (String, String) = (row.get(5)?, row.get(9)?);
             Ok(TaskChange {
+                who: people::who(&name, &actor),
+                actor,
+                member_id: row.get(8)?,
                 task_id: row.get(0)?,
                 at: row.get(1)?,
                 field: row.get(2)?,
                 old_value: row.get(3)?,
                 new_value: row.get(4)?,
-                actor: row.get(5)?,
                 outcome: row.get(6)?,
                 seq: row.get(7)?,
             })
@@ -1359,6 +1383,7 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         agent_claim: row.get(19)?,
         commit_id: row.get(20)?,
         commit_date: row.get(21)?,
+        assignee_id: row.get(22)?,
     })
 }
 
@@ -1992,7 +2017,7 @@ pub(crate) fn set_pin_order(conn: &Connection, ordered_ids: &[String]) -> Result
 pub(crate) fn delete_row(conn: &Connection, entity: &str, id: &str) -> Result<usize, CoreError> {
     let (table, sql) = match entity {
         "project" => ("project", "SELECT id FROM project WHERE id = ?1".to_string()),
-        "lane" | "label" | "cycle" | "module" | "task" | "pin" => {
+        "lane" | "label" | "cycle" | "module" | "task" | "pin" | "member" => {
             (entity, format!("SELECT project_id FROM {entity} WHERE id = ?1"))
         }
         "outside" => (
@@ -2022,6 +2047,7 @@ pub(crate) fn delete_row(conn: &Connection, entity: &str, id: &str) -> Result<us
 /// with the whole row as it was, so it can be brought back.
 fn keep_deleted(conn: &Connection, entity: &str, id: &str, project_id: &str) -> Result<(), CoreError> {
     let Some(actor) = feed::actor(conn) else { return Ok(()) };
+    let author = people::author(conn, project_id, &actor)?;
     let json = |value: Result<serde_json::Value, serde_json::Error>| value.unwrap_or_default();
     let (name, row) = match entity {
         "project" => project(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
@@ -2030,6 +2056,7 @@ fn keep_deleted(conn: &Connection, entity: &str, id: &str, project_id: &str) -> 
         "cycle" => cycle(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
         "module" => module(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
         "task" => task(conn, id).map(|row| (row.title.clone(), json(serde_json::to_value(row))))?,
+        "member" => people::member(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
         "link" => item_link(conn, id).map(|row| (row.kind.as_str().to_string(), json(serde_json::to_value(row))))?,
         "outside" => outside_link(conn, id)
             .map(|row| (format!("{} {}", row.connector, row.outside_id), json(serde_json::to_value(row))))?,
@@ -2050,7 +2077,7 @@ fn keep_deleted(conn: &Connection, entity: &str, id: &str, project_id: &str) -> 
         next_clock(conn)?,
         row.to_string()
     ])?;
-    Ok(())
+    people::sign_last(conn, "item", &author.unwrap_or_default())
 }
 
 #[cfg(test)]

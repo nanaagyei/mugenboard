@@ -12,6 +12,8 @@ shows in the app within a second, and each edit is kept in the task's History.
   `backlog`, `todo`, `doing`, `done`. A project may have several lanes of one status.
 - Labels and modules are named per project. Unknown names are refused with the list of real ones;
   run `mugen projects` to see them, or create them with `label-add` / `module-add` (`create_label` / `create_module`).
+- People are named per project too. `me` stands for the user, once they set their name
+  (`mugen me --name "Ama"`, or Settings); don't set or change it for them.
 - Priority: `none`, `low`, `medium`, `high`, `urgent`. Type: `task`, `bug`, `feature`, `improvement`.
 - Due dates are `YYYY-MM-DD`.
 
@@ -23,20 +25,33 @@ The command is `mugen`; `openboard`, its first name, runs the same thing. Every 
 mugen projects                                  projects, keys, lanes, labels, modules
 mugen repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
 mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
-              [--agent claude] [--session working]
+              [--assignee me] [--agent claude] [--session working]
                                                     open work items in board order (--blocked shows only blocked items,
-                                                    --all adds done, --archived lists the archived ones instead)
-mugen next [WEB] [--label Bug] [--module Launch] top open To Do item by priority, due date, and position
-mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`)
+                                                    --all adds done, --archived lists the archived ones instead,
+                                                    --assignee takes a name, me, or none)
+mugen next [WEB] [--label Bug] [--module Launch] [--assignee me]
+                                                    top open To Do item by priority, due date, and position
+mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`,
+                                                    and `person` when it's known)
 mugen show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
 mugen search "header bug" [--limit 20]          search every project
 mugen add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--commit-id abc1234]
-              [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch] [--top]
+              [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch]
+              [--assignee Ben] [--top]
 mugen label-add WEB "Perf" [--color orange]     create a label in a project
 mugen module-add WEB "Checkout" [--description …] create a module in a project
 mugen label-edit WEB Bug [--name …] [--color …] rename or recolor a label
 mugen module-edit WEB Launch [--name …] [--description …]
+mugen people WEB                                who is in a project, and who was
+mugen person-add WEB "Ben" [--color teal] [--icon 🌍]
+                                                    add someone, so items can be assigned to them
+mugen person-edit WEB Ben [--name …] [--color …] [--icon …] [--me] [--back]
+                                                    --me: this is the user; --back: undo a removal
+mugen person-remove WEB Ben                     their name stays in History and on what they
+                                                    finished; their open items become unassigned
+mugen me [--name "Ama"] [--color teal] [--icon 🌍]
+                                                    the name the user's changes carry; for the user to set
 mugen project-add "Mobile App" [--key APP] [--icon …] [--color teal]
 mugen project-edit WEB [--name …] [--key …] [--icon …] [--color …] [--notes …]
 mugen lane-add WEB Review --status doing [--index N]
@@ -48,6 +63,7 @@ mugen edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doi
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--commit-id abc1234 | --no-commit-id]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
+              [--assignee Ben | --no-assignee]
               [--agent-session blocked | working --agent claude --claim KEY]
 mugen claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
                                                     prints the claim KEY, yours alone
@@ -193,7 +209,8 @@ Link each project to a local Git working tree in Project Settings or with `mugen
 `--label` repeats; on `edit` it replaces all labels, while `--add-label` and `--remove-label`
 change some. `--append-notes` adds a paragraph to the notes; prefer it to rewriting `--notes`.
 Each change records an `actor` in History: set `OPENBOARD_ACTOR` on the CLI (defaults to `"cli"`),
-while MCP records the client's `clientInfo.name` and app edits record `""`.
+while MCP records the client's `clientInfo.name` and app edits record `""`. Once the user has set
+their name, each change also keeps the `person` it was made by or for: "Claude for Ama" in the apps.
 
 ## MCP
 
@@ -203,7 +220,7 @@ Add it to Claude Code with `claude mcp add mugen -- mugen mcp`. Tools: `set_proj
 `list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `list_changes`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
 the user can undo in the app. Export, import, connector links (`connect` and the rest), and creating or editing
-projects and lanes (and editing labels and modules) are on the command only;
+projects, lanes, and people (and editing labels and modules) are on the command only;
 `get_task` shows an item's `outside_links`. Use `brief: true` for a handoff without history.
 When `notes_truncated` is true, read the full item for earlier instructions. Brief links include
 only `relation` and `target`. Follow `blocked_by` links as needed and use the full item for link IDs.
@@ -253,6 +270,7 @@ changes keep merging: don't rename them, and give new text people read the name 
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
+  - `src/people.rs` who is in a project, who a task is assigned to, and who made a change. A person sets a name once (`profile`, this device only) and is a member of each project under a random id of its own; they join with their first change there (`author`, called where the feed and History are written) or when they set the name. Members and assignees are change lines of their own kinds, never fields of a task, so an older version refuses just those. `change_member` says who made a row of the feed or of History; names are looked up when shown (`TaskChange.who`). A removed person keeps their row. Lines of a kind this version doesn't know wait in `waiting_line` and are applied after an update.
   - `src/picture.rs` finds the diagrams, tables, and images in notes (`note_pictures`) and lays the first two out as boxes, lines, and words with places (`Drawing`), so both apps show the same picture and only draw: no web view, no Mermaid library, nothing from the network. `picture/flow/` reads and arranges flowcharts, `sequence.rs` sequence diagrams, `table.rs` tables; what it can't read comes back as a `Problem` in plain words, never an error or a panic (a test feeds it thousands of odd inputs). `snippet.rs` is what the Insert menus put in. The apps draw in `linux/src/markdown/pictures.rs` and `NotePictures.swift`: in place of the text, or below it while the caret is in it.
   - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the command, installed as `mugen` (`mugen mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`mugen help`, MCP `instructions`), so keep it in step with the tools.
   - `src/agents/` the AI tools on this computer. A profile is plain data (program and arguments, one word each; never a shell line, never a flag that turns the tool's own questions off). `find.rs` looks in the PATH, the usual folders, then asks the login shell once, and runs `--version` with a time limit; it never opens a tool's sign-in files. `brief.rs` writes what an agent is told: task text stands in a marked block it can't end, and people read the brief before Start sends that same text. `launch.rs` opens the terminal, which runs `mugen agents open FILE` on a private file read once, so no shell line ever holds task text. Only something the person did here may call `AgentHub::start`: never a synced change, a GitHub event, or an agent (the command needs a terminal). The apps still never claim; the agent does. `runs.rs` keeps each start in `agent_run`: the row holds what was written down, and the state people see is worked out when it's read, from that, the claim, and whether the wrapper (`mugen agents open`, `run_here`) still holds the lock on its file in `AgentRuns/` beside the store. The system lets go of that lock however the wrapper ends, so a killed terminal or a restart shows as Lost, and no process id is ever looked up again; Stop leaves a file the wrapper looks for. The claim key never leaves the row. `review.rs` lists what an agent changed and the lines of each file, `checks.rs` runs the project's checks (`project_check`, `agent_check`): the app starts them once when an agent finishes, under a lock so two windows don't, and holds them for the person when the agent changed a file they are made of (`made_of`). Accept, Ask for Changes, and Discard work only on a run in Review, and only by a person. These tables are for this device only: never add them to the change feed or the export, since a command that came from elsewhere must not run here.

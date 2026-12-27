@@ -14,17 +14,18 @@ use crate::model::{
     OutsideLink, PROJECT_COLORS, Pin, Project, TaskChange, TaskItem, TaskLabel, TaskStatus, normalize_agent,
     normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates, validate_date,
 };
+use crate::people::{self, Member};
 
 const FORMAT: &str = "openboard";
 /// Version 2 added lanes, version 3 project keys, task numbers, labels, and five priorities,
 /// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks,
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
 /// version 13 History outcomes and outside links, version 14 archived modules,
-/// version 15 attachment metadata (files remain in `attachments/`).
+/// version 15 attachment metadata (files remain in `attachments/`), version 16 people, assignees, and who made a change.
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 15;
+const VERSION: u32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -92,6 +93,9 @@ struct ExportFile {
     /// Version 15: local attachment metadata only; file bytes remain in `attachments/`.
     #[serde(default)]
     attachments: Vec<Attachment>,
+    /// Version 16: the projects' people. Which one is the reader is never in it.
+    #[serde(default)]
+    members: Vec<Member>,
 }
 
 pub(crate) fn export(connection: &Connection) -> Result<String, CoreError> {
@@ -145,6 +149,7 @@ fn build_export_file(connection: &Connection, only: Option<&str>) -> Result<Expo
         links,
         outside_links,
         attachments,
+        members: people::members(connection, only)?,
     })
 }
 
@@ -345,9 +350,10 @@ fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), Cor
         .chain(file.pins.iter().map(|item| item.id.as_str()))
         .chain(file.links.iter().map(|item| item.id.as_str()))
         .chain(file.outside_links.iter().map(|item| item.id.as_str()))
+        .chain(file.members.iter().map(|item| item.id.as_str()))
         .collect();
     let kept_projects: HashSet<&str> = file.projects.iter().map(|project| project.id.as_str()).collect();
-    for entity in ["project", "outside_link", "link", "pin", "task", "label", "cycle", "module", "lane"] {
+    for entity in ["project", "outside_link", "link", "pin", "task", "label", "cycle", "module", "lane", "member"] {
         let sql = match entity {
             "project" => "SELECT id, id FROM project".to_string(),
             "link" => {
@@ -379,10 +385,11 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
     validate(&file)?;
 
     let transaction = db::write(connection)?;
+    let not_joining = people::NotJoining::start();
     if mode == ImportMode::Replace {
         record_replaced(&transaction, &file)?;
         transaction.execute_batch(
-            "DELETE FROM attachment; DELETE FROM outside_link; DELETE FROM item_link; DELETE FROM task_change; DELETE FROM pin; DELETE FROM task; DELETE FROM label; \
+            "DELETE FROM change_member WHERE kind = 'task'; DELETE FROM attachment; DELETE FROM outside_link; DELETE FROM item_link; DELETE FROM task_change; DELETE FROM pin; DELETE FROM task; DELETE FROM label; \
              DELETE FROM cycle; DELETE FROM module; DELETE FROM lane; DELETE FROM project;",
         )?;
     }
@@ -440,6 +447,17 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
             )));
         }
         db::upsert_module(&transaction, module)?;
+    }
+    for member in &file.members {
+        if !db::project_exists(&transaction, &member.project_id)? {
+            return Err(CoreError::import(format!("'{}' belongs to a project that is not in the file.", member.name)));
+        }
+        // Someone with this id in another project is not the person in the file.
+        if people::member(&transaction, &member.id).is_ok_and(|saved| saved.project_id != member.project_id) {
+            continue;
+        }
+        people::upsert_member(&transaction, &Member { is_me: false, ..member.clone() })?;
+        people::recognize_me(&transaction, member)?;
     }
     for project in &file.projects {
         if db::lanes(&transaction, &project.id)?.is_empty() {
@@ -540,6 +558,10 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
             Attachment { filename: attachment.filename.trim().to_string(), mime_type, ..attachment.clone() };
         db::write_attachment(&transaction, &normalized)?;
     }
+    drop(not_joining);
+    for project in &file.projects {
+        people::me(&transaction, &project.id, true)?;
+    }
     transaction.commit()?;
 
     Ok(ImportSummary { projects: file.projects.len() as u32, tasks: file.tasks.len() as u32 })
@@ -584,7 +606,16 @@ fn place_task(connection: &Connection, task: &TaskItem, number: i64, version: u3
         .filter(|id| db::label(connection, id).is_ok_and(|label| label.project_id == task.project_id))
         .cloned()
         .collect();
-    db::set_task_labels(connection, &task.id, &label_ids)
+    db::set_task_labels(connection, &task.id, &label_ids)?;
+    // Files before version 16 know nothing of people: a task already in the store keeps its assignee.
+    if version >= 16 {
+        let assignee = task
+            .assignee_id
+            .as_deref()
+            .filter(|id| people::member(connection, id).is_ok_and(|member| in_project(&member.project_id)));
+        people::save_assignee(connection, &db::task(connection, &task.id)?, assignee)?;
+    }
+    Ok(())
 }
 
 /// The agent fields a task from a file may bring: a valid name, and a session that holds nothing.
@@ -658,6 +689,14 @@ fn validate(file: &ExportFile) -> Result<(), CoreError> {
     }
     for module in &file.modules {
         required_text(&module.name, "Module name").map_err(as_import_error)?;
+    }
+    let mut member_ids = HashSet::new();
+    for member in &file.members {
+        people::checked_name(&member.name).map_err(as_import_error)?;
+        people::checked_icon(&member.icon).map_err(as_import_error)?;
+        if !member_ids.insert(member.id.as_str()) {
+            return Err(CoreError::import(format!("Person id {} appears twice.", member.id)));
+        }
     }
     let mut task_ids = HashSet::new();
     for task in &file.tasks {

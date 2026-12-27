@@ -26,6 +26,7 @@ use crate::error::CoreError;
 use crate::model::{
     AgentSession, Cycle, LinkKind, Module, NewProject, PinKind, Project, TaskItem, TaskLabel, TaskStatus,
 };
+use crate::people::{Member, Profile};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -196,6 +197,29 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "update_label" => to_json(store.update_label(a.get::<TaskLabel>("label")?)),
         "delete_label" => to_json(store.delete_label(a.get("id")?)),
         "set_task_labels" => to_json(store.set_task_labels(a.get("task_id")?, a.get("label_ids")?)),
+
+        "profile" => to_json(store.profile()),
+        "set_profile" => to_json(store.set_profile(a.get::<Profile>("profile")?)),
+        "members" => to_json(store.members(a.optional("project_id")?).map(|members| {
+            // `is_me` is left out of JSON everywhere else, where it would tell others.
+            members
+                .into_iter()
+                .map(|member| {
+                    let is_me = member.is_me;
+                    let mut value = json!(member);
+                    value["is_me"] = json!(is_me);
+                    value
+                })
+                .collect::<Vec<_>>()
+        })),
+        "add_member" => to_json(store.add_member(a.get("project_id")?, a.get("name")?)),
+        "update_member" => to_json(store.update_member(a.get::<Member>("member")?)),
+        "remove_member" => to_json(store.remove_member(a.get("id")?)),
+        "return_member" => to_json(store.return_member(a.get("id")?)),
+        "set_me" => to_json(store.set_me(a.get("member_id")?)),
+        "set_assignee" => to_json(store.set_assignee(a.get("task_id")?, a.get("member_id")?)),
+        "assign_to_me" => to_json(store.assign_to_me(a.get("task_id")?)),
+        "my_tasks" => to_json(store.my_tasks()),
 
         "lanes" => to_json(store.lanes(a.get("project_id")?)),
         "create_lane" => {
@@ -698,5 +722,33 @@ mod tests {
         drop(dst);
         drop(store);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn people_and_assignees_through_the_bridge() {
+        let store = ProjectStore::open(crate::store::IN_MEMORY.into()).unwrap();
+        let project = ok(call(&store, "create_project", &json!({ "name": "Website" })));
+        assert_eq!(ok(call(&store, "profile", &Value::Null))["name"], "");
+        let me = json!({ "profile": { "name": "Ama" } });
+        assert_eq!(ok(call(&store, "set_profile", &me))["name"], "Ama");
+        let mut ben = ok(call(&store, "add_member", &json!({ "project_id": project["id"], "name": "Ben" })));
+        ben["color"] = json!("red");
+        ok(call(&store, "update_member", &json!({ "member": ben })));
+        let members = ok(call(&store, "members", &json!({ "project_id": project["id"] })));
+        assert_eq!((&members[0]["is_me"], &members[1]["is_me"]), (&json!(true), &json!(false)));
+        assert_eq!(members[1]["color"], "red");
+        let lanes = ok(call(&store, "lanes", &json!({ "project_id": project["id"] })));
+        let task =
+            ok(call(&store, "create_task", &json!({ "lane_id": lanes[1]["id"], "title": "T", "at_top": false })));
+        ok(call(&store, "assign_to_me", &json!({ "task_id": task["id"] })));
+        assert_eq!(ok(call(&store, "my_tasks", &Value::Null)).as_array().unwrap().len(), 1);
+        let assigned = json!({ "task_id": task["id"], "member_id": ben["id"] });
+        assert_eq!(ok(call(&store, "set_assignee", &assigned))["assignee_id"], ben["id"]);
+        assert_eq!(ok(call(&store, "task_history", &json!({ "task_id": task["id"] })))[0]["who"], "Ama");
+        assert_eq!(ok(call(&store, "remove_member", &json!({ "id": ben["id"] })))["state"], "removed");
+        ok(call(&store, "return_member", &json!({ "id": ben["id"] })));
+        ok(call(&store, "set_me", &json!({ "member_id": ben["id"] })));
+        let nobody = json!({ "task_id": task["id"], "member_id": null });
+        assert!(ok(call(&store, "set_assignee", &nobody)).get("assignee_id").is_none());
     }
 }

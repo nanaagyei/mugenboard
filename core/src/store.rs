@@ -98,6 +98,7 @@ impl ProjectStore {
         };
         db::upsert_project(&transaction, &project)?;
         db::insert_default_lanes(&transaction, &project.id)?;
+        crate::people::me(&transaction, &project.id, true)?;
         transaction.commit()?;
         Ok(project)
     }
@@ -412,6 +413,7 @@ impl ProjectStore {
             agent: String::new(),
             agent_session: AgentSession::None,
             agent_claim: String::new(),
+            assignee_id: None,
         }
         .with_status(lane.status);
         if at_top {
@@ -1412,6 +1414,8 @@ impl ProjectStore {
             actor: self.current_actor(),
             outcome: outcome.into(),
             seq: 0,
+            member_id: String::new(),
+            who: String::new(),
         };
         db::record_change(&self.connection(), &change, true)
     }
@@ -1644,6 +1648,8 @@ fn record(
             actor: actor.into(),
             outcome: String::new(),
             seq: 0,
+            member_id: String::new(),
+            who: String::new(),
         },
         true,
     )
@@ -1651,7 +1657,7 @@ fn record(
 
 /// A history entry that keeps the raw values too (see `db::record_change_raw`).
 #[allow(clippy::too_many_arguments)]
-fn record_raw(
+pub(crate) fn record_raw(
     connection: &Connection,
     task_id: &str,
     field: &str,
@@ -1668,6 +1674,8 @@ fn record_raw(
         actor: actor.into(),
         outcome: String::new(),
         seq: 0,
+        member_id: String::new(),
+        who: String::new(),
     };
     db::record_change_raw(connection, &change, &old_raw, &new_raw)
 }

@@ -16,6 +16,7 @@ pub mod ffi;
 mod git;
 pub mod github;
 mod model;
+mod people;
 pub mod picture;
 mod restore;
 mod search;
@@ -30,6 +31,7 @@ pub use model::{
     AgentSession, Attachment, Cycle, ItemLink, Lane, LinkKind, Module, NewProject, OutsideLink, Pin, PinKind, Priority,
     Project, SwimlaneMove, TaskChange, TaskItem, TaskKind, TaskLabel, TaskStatus, ThemeMode,
 };
+pub use people::{Member, MemberState, Profile};
 pub use search::SearchResults;
 pub use store::ProjectStore;
 pub use transfer::{BundleSummary, ImportMode, ImportSummary};
