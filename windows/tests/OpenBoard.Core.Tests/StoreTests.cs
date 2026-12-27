@@ -26,7 +26,10 @@ public class StoreTests
         var task = temp.Store.CreateTask(lane.Id, "Fix it", false);
         var edited = temp.Store.UpdateTask(task with
         {
-            Notes = "**bold**", Priority = Priority.Urgent, Kind = TaskKind.Bug, DueDate = "2026-12-01",
+            Notes = "**bold**",
+            Priority = Priority.Urgent,
+            Kind = TaskKind.Bug,
+            DueDate = "2026-12-01",
         });
         Assert.Equal(Priority.Urgent, edited.Priority);
         Assert.Equal(TaskKind.Bug, edited.Kind);

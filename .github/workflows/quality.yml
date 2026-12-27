@@ -1,0 +1,116 @@
+# Quick checks for every pull request, whatever it changes: the parts no app build looks at.
+# Rust, C#, and Swift are checked where they build (core.yml, linux.yml, windows.yml, mac.yml).
+name: Quality
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Exact versions, so a new release of a tool can't fail a pull request that didn't change anything.
+  ACTIONLINT: actionlint-py==1.7.12.25
+  ZIZMOR: zizmor==1.33.1
+  SHELLCHECK: shellcheck-py==0.12.0.1
+  RUFF: ruff==0.17.8
+  MYPY: mypy==2.5.0
+  TYPOS: typos==1.53.0
+  EDITORCONFIG: editorconfig-checker==3.11.1
+
+jobs:
+  dependencies:
+    name: New packages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # Refuses a pull request that brings in a package with a known vulnerability.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  csharp:
+    name: C# format
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: windows/global.json
+      - run: dotnet format whitespace . --folder --verify-no-changes
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Mistakes
+        run: uvx --from "$ACTIONLINT" --with "$SHELLCHECK" actionlint
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+      - name: Security
+        run: uvx "$ZIZMOR" --offline --min-severity medium .github
+
+  scripts:
+    name: Scripts and spelling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Shell
+        run: git ls-files '*.sh' | xargs grep -lE '^#!.*(bash|/sh)' | xargs uvx --from "$SHELLCHECK" shellcheck -S warning
+      - name: Zsh syntax
+        run: |
+          sudo apt-get install -y --no-install-recommends zsh > /dev/null
+          git ls-files '*.sh' | xargs grep -lE '^#!.*zsh' | xargs -n1 zsh -n
+      - name: Python lint
+        run: git ls-files '*.py' samples/connector/*/bin/s3 samples/connector/*/bin/inbox | xargs uvx "$RUFF" check --isolated --select E9,F,B --ignore B904
+      - name: Python types
+        run: |
+          for program in samples/connector/s3/bin/s3 samples/connector/inbox/bin/inbox; do
+            uvx "$MYPY" --scripts-are-modules "$program"
+          done
+      - name: Spelling
+        run: uvx "$TYPOS"
+      - name: Whitespace and line endings
+        run: uvx --from "$EDITORCONFIG" ec
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site/tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: HTML
+        run: npm run html
+      - name: Lint and format
+        run: npm run lint
+      - name: Types
+        run: npm run types
+      - name: The page in a browser
+        run: npx playwright install --with-deps chromium && npm run page

@@ -17,7 +17,7 @@ if [[ -z "$last" ]]; then echo 0.3.0; exit 0; fi
 major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
 
 if [[ "$bump" == auto ]]; then
-  bump=patch
+  bump="patch"
   if grep -qx enhancement <<< "$labels"; then bump=minor; fi
   if grep -qx breaking <<< "$labels"; then
     if ((major > 0)); then bump=major; else bump=minor; fi

@@ -3,10 +3,11 @@ const names = { mac: "Mac", windows: "Windows", linux: "Linux" };
 
 // Downloads. Until there is a release, the same buttons lead to the build steps.
 const released = Boolean(facts.version);
-const linkFor = (os) => released
-  ? `${facts.repo}/releases/latest/download/${facts.files[os]}`
-  : `${facts.repo}#${facts.build[os] ?? facts.build.windows}`;
-for (const a of document.querySelectorAll("[data-os]")) {
+const linkFor = (os) =>
+  released ? `${facts.repo}/releases/latest/download/${facts.files[os]}` : `${facts.repo}#${facts.build[os] ?? facts.build.windows}`;
+/** @type {NodeListOf<HTMLAnchorElement>} */
+const downloads = document.querySelectorAll("[data-os]");
+for (const a of downloads) {
   a.href = linkFor(a.dataset.os);
   if (!released && a.matches(".btn")) a.textContent = "Build it from source";
 }
@@ -19,7 +20,7 @@ document.getElementById("get-sub").textContent = released
 const agent = navigator.userAgent;
 const phone = /Android|iPhone|iPad|Mobile/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
 const own = phone ? null : /Windows/.test(agent) ? "windows" : /Mac/.test(agent) ? "mac" : /Linux/.test(agent) ? "linux" : null;
-const main = document.getElementById("hero-download");
+const main = /** @type {HTMLAnchorElement} */ (document.getElementById("hero-download"));
 if (own) document.querySelector(`[data-platform="${own}"]`).classList.add("own");
 if (own && released) main.href = linkFor(own);
 main.querySelector("span").textContent = !released ? "Get Mugen" : own ? `Download for ${names[own]}` : "Download";
@@ -34,16 +35,23 @@ copy.addEventListener("click", async () => {
     getSelection().selectAllChildren(copy.querySelector("code"));
     label.textContent = "Selected";
   }
-  setTimeout(() => { label.textContent = "Copy"; }, 1600);
+  setTimeout(() => {
+    label.textContent = "Copy";
+  }, 1600);
 });
 
 // The shared board's cursors move only while they're on screen, and the closing mark's card drops in once.
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const giant = document.getElementById("giant");
 if (!still) giant.classList.add("wait");
-new IntersectionObserver(([entry], seen) => {
-  if (!entry.isIntersecting) return;
-  giant.classList.replace("wait", "drop");
-  seen.disconnect();
-}, { threshold: 1 }).observe(giant);
-new IntersectionObserver(([entry]) => entry.target.classList.toggle("on", entry.isIntersecting)).observe(document.querySelector(".s-share"));
+new IntersectionObserver(
+  ([entry], seen) => {
+    if (!entry.isIntersecting) return;
+    giant.classList.replace("wait", "drop");
+    seen.disconnect();
+  },
+  { threshold: 1 },
+).observe(giant);
+new IntersectionObserver(([entry]) => entry.target.classList.toggle("on", entry.isIntersecting)).observe(
+  document.querySelector(".s-share"),
+);

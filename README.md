@@ -4,6 +4,11 @@
 
 <h1 align="center">Mugen</h1>
 
+<p align="center">
+  <a href="https://github.com/nanaagyei/mugenboard/releases/latest"><img src="https://img.shields.io/github/v/release/nanaagyei/mugenboard?label=version&color=46a758" alt="Latest version"></a>
+  <a href="https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml?query=branch%3Adev"><img src="https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml/badge.svg?branch=dev" alt="Quality checks"></a>
+</p>
+
 <p align="center"><b>Plan. Organize. Execute.</b><br>
 A small, native project manager for one person on macOS, Windows, and Linux, with room for your AI agents.</p>
 
