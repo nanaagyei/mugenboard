@@ -373,7 +373,8 @@ impl Alive {
         let Some(folder) = locks(&store.connection()) else { return Ok(None) };
         std::fs::create_dir_all(&folder)?;
         let _ = std::fs::remove_file(stop_file(&folder, id));
-        let file = File::options().create(true).append(true).open(lock_file(&folder, id))?;
+        // Windows locks only a file that is open for reading or for all writing, not just appending.
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(lock_file(&folder, id))?;
         file.lock()?;
         Ok(Some(Alive { _file: file, folder, id: id.into() }))
     }
