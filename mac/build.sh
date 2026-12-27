@@ -43,6 +43,10 @@ copy_if_changed() {
   cmp -s "$1" "$2" || cp "$1" "$2"
 }
 
+# Rust keeps the paths of its packages in what it builds (for panic messages). They would show the
+# name of whoever built the app, so the home folder is written as /build.
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+
 echo "rust core"
 generated=$(mktemp -d)
 # Cargo finds core/.cargo/config.toml (the deployment target) and uniffi-bindgen finds
@@ -159,6 +163,11 @@ done
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo "note: add ~/.local/bin to PATH to run mugen from anywhere"
 
 if [[ " $* " == *" --dmg "* ]]; then
+  # Other people download this one: nothing in it may name the person who built it.
+  if grep -rqaF "$HOME/" "$app"; then
+    echo "build failed: the app contains the path of your home folder ($HOME)"
+    exit 1
+  fi
   mkdir -p "$dist"
   dmg="$dist/$name-$version.dmg"
   "$here/tools/make_dmg.sh" "$app" "$dmg" "$name" "$scratch"
