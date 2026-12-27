@@ -62,6 +62,7 @@ pub fn stand_in(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<String>>>)
 #[derive(Default)]
 pub struct Repo {
     pub issues: Vec<Value>,
+    pub pulls: Vec<Value>,
     /// `GET /repos/…` and so on, without the query.
     pub asked: Vec<String>,
     /// Seconds after 2030-01-01 of the next change. Tests that need an older or newer one set it.
@@ -70,6 +71,8 @@ pub struct Repo {
     pub drops_labels: bool,
     /// Does the next write, then hangs up before answering.
     pub hang_up: bool,
+    /// The sign-in may not read pull requests.
+    pub hides_pulls: bool,
     /// Runs during the next write, before it is answered.
     pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// Answers everything with this instead.
@@ -120,6 +123,59 @@ impl Repo {
         labels.iter().map(|label| label["name"].as_str().unwrap().to_string()).collect()
     }
 
+    /// Opens a pull request from `branch` in the repository `from`. Numbers start at 1001 here, so
+    /// they can't be mistaken for issues.
+    pub fn open_pull(&mut self, branch: &str, from: &str, body: &str) -> i64 {
+        let number = 1001 + self.pulls.len() as i64;
+        self.pulls.push(json!({ "number": number, "title": branch, "body": body, "state": "open", "draft": false,
+            "merged_at": null, "closed_at": null, "head": { "ref": branch, "repo": { "full_name": from } },
+            "html_url": format!("https://github.com/ama/site/pull/{number}"), "reviews": [] }));
+        self.edit_pull(number, json!({}));
+        number
+    }
+
+    pub fn edit_pull(&mut self, number: i64, fields: Value) {
+        self.clock += 1;
+        let at = time(self.clock);
+        let pull = self.pulls.iter_mut().find(|pull| pull["number"] == number).unwrap();
+        for (name, value) in fields.as_object().unwrap() {
+            pull[name] = value.clone();
+        }
+        pull["updated_at"] = json!(at);
+    }
+
+    pub fn merge(&mut self, number: i64) {
+        let at = time(self.clock + 1);
+        self.edit_pull(number, json!({ "state": "closed", "merged_at": at, "closed_at": at }));
+    }
+
+    pub fn review(&mut self, number: i64, person: &str, verdict: &str) {
+        self.edit_pull(number, json!({}));
+        let pull = self.pulls.iter_mut().find(|pull| pull["number"] == number).unwrap();
+        pull["reviews"].as_array_mut().unwrap().push(json!({ "user": { "login": person }, "state": verdict }));
+    }
+
+    fn list_pulls(&self, rest: &str, page: usize, head: &str) -> (u16, String, Value) {
+        if self.hides_pulls {
+            return (403, String::new(), json!({ "message": "Resource not accessible by integration" }));
+        }
+        if let Some(number) = rest.strip_prefix('/').and_then(|rest| rest.strip_suffix("/reviews")) {
+            let pull = self.pulls.iter().find(|pull| pull["number"].as_i64() == number.parse().ok()).unwrap();
+            return (200, String::new(), pull["reviews"].clone());
+        }
+        let mut found = self.pulls.clone();
+        found.sort_by_key(|pull| std::cmp::Reverse(pull["updated_at"].as_str().unwrap().to_string()));
+        let etag = format!(
+            "\"p{page}-{}\"",
+            found.first().map(|pull| pull["updated_at"].to_string()).unwrap_or_default().replace('"', "")
+        );
+        if head.to_lowercase().contains(&format!("if-none-match: {}", etag.to_lowercase())) {
+            return (304, String::new(), Value::Null);
+        }
+        let found: Vec<Value> = found.into_iter().skip((page - 1) * 100).take(100).collect();
+        (200, format!("ETag: {etag}\r\n"), json!(found))
+    }
+
     /// The writes asked for since the last look.
     pub fn writes(&mut self) -> usize {
         std::mem::take(&mut self.asked).iter().filter(|line| !line.starts_with("GET")).count()
@@ -142,6 +198,9 @@ impl Repo {
         let option = |name: &str| {
             query.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('=')).unwrap_or_default()
         };
+        if let Some(rest) = path.strip_prefix("/repos/ama/site/pulls") {
+            return Some(self.list_pulls(rest, option("page").parse().unwrap_or(1), head));
+        }
         let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         let number = path.strip_prefix("/repos/ama/site/issues/").and_then(|text| text.parse::<i64>().ok());
         let missing = Some((404, String::new(), json!({ "message": "Not Found" })));

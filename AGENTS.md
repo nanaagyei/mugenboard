@@ -137,7 +137,8 @@ mugen github import WEB [--label bug]… [--yes]  bring its open issues in as To
                                                     issue that has an item is skipped
 mugen github sync [WEB] [--follow]              make linked items and their issues the same: title,
                                                     notes, labels, open or closed (Done). The newest
-                                                    edit wins and the other stays in History;
+                                                    edit wins and the other stays in History. An
+                                                    item whose branch was merged moves to Done;
                                                     --follow goes on, once a minute
 mugen github create WEB-12                      make a GitHub issue of an item (only this sends a
                                                     new item to GitHub); ask the user first
