@@ -9,7 +9,7 @@
 //! lane, label, module, or cycle, the whole project (the database took more than one row with it).
 //! Each discarded change stays in History as `discarded`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -288,7 +288,11 @@ fn older_than_feed(conn: &Connection, project: &str) -> Result<Option<String>, C
 }
 
 /// Feed rows as change lines, with their `seq`.
-fn lines(conn: &Connection, filter: &str, values: impl rusqlite::Params) -> Result<Vec<(i64, Line)>, CoreError> {
+pub(crate) fn lines(
+    conn: &Connection,
+    filter: &str,
+    values: impl rusqlite::Params,
+) -> Result<Vec<(i64, Line)>, CoreError> {
     let sql = format!(
         "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new,
                 COALESCE((SELECT member_id FROM change_member WHERE kind = 'feed' AND change_member.seq = change_feed.seq), '')
@@ -316,6 +320,7 @@ fn lines(conn: &Connection, filter: &str, values: impl rusqlite::Params) -> Resu
                 old: value(row.get(11)?),
                 new: value(row.get(12)?),
                 member: row.get(13)?,
+                clocks: BTreeMap::new(),
             },
         ))
     })?;

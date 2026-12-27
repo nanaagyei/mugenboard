@@ -1,0 +1,802 @@
+//! The privacy boundary of a shared project. `going_out` is the only way out, `coming_in` the only
+//! way in, and nothing else may read the change feed for sharing.
+//!
+//! What leaves contains nothing from any other project; what comes in changes nothing outside it.
+//! Three rules hold that up:
+//!
+//! - **The project named on a line proves nothing.** The row itself is looked up here (`home`).
+//! - **Only what's listed travels** (`KINDS`). A new kind of data or a new field stays home until
+//!   someone adds it there, and a test fails until they decided.
+//! - **What others have is written down** (`share_row`). A row they don't have, such as a task from a
+//!   private project, goes out as it is now, without its past. One that left goes out as a delete that
+//!   doesn't say where it went.
+//!
+//! Old values never go out (nobody needs them), and neither do feed numbers: they count every change
+//! on this device, so gaps between them would show how much happens in other projects. A line's id is
+//! its clock instead. The device id is the same in every project, so someone who is in two of them can
+//! tell that both are on one computer.
+
+use std::collections::{BTreeMap, HashMap};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Map, Value, json};
+
+use super::shared;
+use crate::apply::{self, Line, Refusal, Shown, Summary, Unreadable};
+use crate::db;
+use crate::discard;
+use crate::error::CoreError;
+use crate::feed;
+use crate::model::normalized_key;
+
+/// A kind of item that travels, with its fields.
+struct Kind {
+    entity: &'static str,
+    /// Set once, with the row.
+    fixed: &'static [&'static str],
+    /// Can be changed later.
+    open: &'static [&'static str],
+    /// Known, and never sent or taken in.
+    home: &'static [&'static str],
+}
+
+static KINDS: [Kind; 9] = [
+    Kind {
+        entity: "project",
+        fixed: &["id", "created_at"],
+        open: &["name", "notes", "key", "icon", "color"],
+        // Putting a project away or giving it a theme is each person's own choice.
+        home: &["archived", "sort_order", "theme_colors", "theme_mode", "theme_intensity", "theme_grain"],
+    },
+    Kind { entity: "lane", fixed: &["id", "project_id"], open: &["name", "status", "sort_order"], home: &[] },
+    Kind { entity: "label", fixed: &["id", "project_id"], open: &["name", "color", "sort_order"], home: &[] },
+    Kind {
+        entity: "cycle",
+        fixed: &["id", "project_id"],
+        open: &["name", "start_date", "end_date", "sort_order"],
+        home: &[],
+    },
+    Kind {
+        entity: "module",
+        fixed: &["id", "project_id"],
+        open: &["name", "description", "sort_order", "archived"],
+        home: &[],
+    },
+    Kind {
+        entity: "member",
+        fixed: &["id", "project_id", "created_at"],
+        open: &["name", "color", "icon", "state"],
+        home: &["is_me"],
+    },
+    Kind {
+        entity: "task",
+        fixed: &["id", "project_id", "created_at", "sort_order"],
+        open: &[
+            "lane_id",
+            "number",
+            "title",
+            "notes",
+            "status",
+            "priority",
+            "due_date",
+            "completed_at",
+            "commit_id",
+            "commit_date",
+            "label_ids",
+            "kind",
+            "cycle_id",
+            "module_id",
+            "archived_at",
+        ],
+        // The assignee is a kind of its own.
+        home: &["agent", "agent_session", "agent_claim", "assignee_id"],
+    },
+    Kind { entity: "assignee", fixed: &[], open: &["member_id"], home: &[] },
+    // Made and removed, never changed.
+    Kind {
+        entity: "link",
+        fixed: &["id", "source_item", "kind", "target_item", "target_ref", "created_at"],
+        open: &[],
+        home: &[],
+    },
+];
+
+/// Kinds that never travel: pins are personal, and an outside link carries a connector's own notes
+/// about someone's account.
+#[cfg(test)]
+const HOME_KINDS: [&str; 2] = ["pin", "outside"];
+
+/// Orders that travel. The order of projects and of pins is personal.
+const ORDERS: [(&str, &str); 2] = [("project", "lanes"), ("lane", "tasks")];
+
+const MAX_WAITING: i64 = 20_000;
+const MAX_WAITING_LENGTH: usize = 256 * 1024;
+const MAX_ACTOR: usize = 64;
+const MAX_ID: usize = 200;
+
+fn kind(entity: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|kind| kind.entity == entity)
+}
+
+impl Kind {
+    fn travels(&self, field: &str) -> bool {
+        self.fixed.contains(&field) || self.open.contains(&field)
+    }
+
+    fn can_archive(&self) -> bool {
+        self.open.contains(&"archived") || self.open.contains(&"archived_at")
+    }
+}
+
+// MARK: Where a row really is
+
+/// The project a row is in, by the row itself. `None` when it isn't here, and for a link that can't
+/// travel: one to an item of another project, or to a file on this device.
+fn home(conn: &Connection, entity: &str, id: &str) -> Result<Option<String>, CoreError> {
+    let sql = match entity {
+        "project" => "SELECT id FROM project WHERE id = ?1",
+        "lane" => "SELECT project_id FROM lane WHERE id = ?1",
+        "label" => "SELECT project_id FROM label WHERE id = ?1",
+        "cycle" => "SELECT project_id FROM cycle WHERE id = ?1",
+        "module" => "SELECT project_id FROM module WHERE id = ?1",
+        "member" => "SELECT project_id FROM member WHERE id = ?1",
+        "task" | "assignee" => "SELECT project_id FROM task WHERE id = ?1",
+        "link" => {
+            "SELECT source.project_id FROM item_link link
+             JOIN task source ON source.id = link.source_item
+             LEFT JOIN task target ON target.id = link.target_item
+             WHERE link.id = ?1 AND (target.project_id = source.project_id
+                OR (link.target_item IS NULL AND (link.target_ref LIKE 'https://%' OR link.target_ref LIKE 'http://%')))"
+        }
+        _ => return Ok(None),
+    };
+    Ok(conn.prepare_cached(sql)?.query_row([id], |row| row.get(0)).optional()?)
+}
+
+fn is_in(conn: &Connection, project_id: &str, entity: &str, id: &str) -> Result<bool, CoreError> {
+    Ok(home(conn, entity, id)?.as_deref() == Some(project_id))
+}
+
+/// What a field points at.
+fn points_at(field: &str) -> Option<&'static str> {
+    Some(match field {
+        "lane_id" => "lane",
+        "module_id" => "module",
+        "cycle_id" => "cycle",
+        "member_id" => "member",
+        "label_ids" => "label",
+        "source_item" | "target_item" => "task",
+        _ => return None,
+    })
+}
+
+/// Whether the value names something that is here, in another project.
+fn is_foreign(conn: &Connection, project_id: &str, field: &str, value: &Value) -> Result<bool, CoreError> {
+    let Some(entity) = points_at(field) else { return Ok(false) };
+    let ids = match value {
+        Value::Array(ids) => ids.iter().filter_map(Value::as_str).collect(),
+        other => other.as_str().into_iter().collect::<Vec<_>>(),
+    };
+    for id in ids {
+        if home(conn, entity, id)?.is_some_and(|home| home != project_id) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// MARK: Out
+
+/// Change lines ready to encrypt and send, and what to remember once they are stored.
+#[derive(Debug, Default)]
+pub struct Batch {
+    pub lines: Vec<Value>,
+    /// The place in the feed it reaches.
+    through: i64,
+    /// Rows the others have after this: up to which feed row, or `None` when it's gone for them.
+    rows: HashMap<(String, String), Option<i64>>,
+    /// Rows that came from another project, with the clock of that move.
+    moved: Vec<(String, String, String)>,
+}
+
+/// The row a line is about. An assignee is part of its task.
+fn row_key(entity: &str, id: &str) -> (String, String) {
+    (if entity == "assignee" { "task" } else { entity }.to_string(), id.to_string())
+}
+
+struct Outgoing<'a> {
+    conn: &'a Connection,
+    project_id: &'a str,
+    device: String,
+    /// This device's newest clock, for lines that aren't one edit.
+    clock: String,
+    latest: i64,
+    batch: Batch,
+}
+
+impl<'a> Outgoing<'a> {
+    fn new(conn: &'a Connection, project_id: &'a str) -> Result<Self, CoreError> {
+        let (device, clock): (String, String) =
+            conn.query_row("SELECT id, clock FROM device", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let clock = if clock.is_empty() { format!("{:013}-0000-{device}", 0) } else { clock };
+        let latest = feed::latest(conn)?;
+        Ok(Self { conn, project_id, device, clock, latest, batch: Batch { through: latest, ..Batch::default() } })
+    }
+
+    fn known(&self, key: &(String, String)) -> Result<Option<i64>, CoreError> {
+        if let Some(known) = self.batch.rows.get(key) {
+            return Ok(*known);
+        }
+        Ok(self
+            .conn
+            .prepare_cached("SELECT seq FROM share_row WHERE project_id = ?1 AND entity = ?2 AND entity_id = ?3")?
+            .query_row(params![self.project_id, key.0, key.1], |row| row.get(0))
+            .optional()?)
+    }
+
+    fn change(&mut self, seq: i64, line: &Line) -> Result<(), CoreError> {
+        let Some(kind) = kind(&line.entity) else { return Ok(()) };
+        let key = row_key(&line.entity, &line.entity_id);
+        let known = self.known(&key)?;
+        if !is_in(self.conn, self.project_id, &line.entity, &line.entity_id)? {
+            if known.is_some() {
+                self.gone(&key, line.at)?;
+            }
+            return Ok(());
+        }
+        if known.is_some_and(|known| seq <= known) {
+            return Ok(());
+        }
+        // Both ends go first; the link then goes with the second of them.
+        if line.entity == "link" && !self.ends_known(&line.entity_id)? {
+            return Ok(());
+        }
+        let moved = line.op == "set" && line.field == "project_id";
+        let made_here = line.op == "create" && line.project_id == self.project_id;
+        if moved || (known.is_none() && !made_here) {
+            return self.copy(&key.0, &key.1);
+        }
+        if line.project_id != self.project_id {
+            return Ok(());
+        }
+        let Some(new) = self.allowed(kind, line)? else {
+            // A new row that names something of another project by now: the row itself doesn't.
+            return if known.is_none() { self.copy(&key.0, &key.1) } else { Ok(()) };
+        };
+        if known.is_none() {
+            self.batch.rows.insert(key, Some(seq));
+        }
+        let member = if is_in(self.conn, self.project_id, "member", &line.member)? { &line.member } else { "" };
+        let mut out = self.line(&line.clock, "", line.at, &line.entity, &line.entity_id, &line.op);
+        out["actor"] = json!(line.actor);
+        if !member.is_empty() {
+            out["member"] = json!(member);
+        }
+        if !line.field.is_empty() {
+            out["field"] = json!(line.field);
+        }
+        if !new.is_null() || line.op == "set" {
+            out["new"] = new;
+        }
+        self.batch.lines.push(out);
+        Ok(())
+    }
+
+    /// What of a line's new value may go out, or `None` when nothing of the line may.
+    fn allowed(&self, kind: &Kind, line: &Line) -> Result<Option<Value>, CoreError> {
+        Ok(match line.op.as_str() {
+            "create" => {
+                let mut row = line.new.as_object().cloned().unwrap_or_default();
+                row.retain(|field, _| kind.travels(field));
+                for (field, value) in &row {
+                    if is_foreign(self.conn, self.project_id, field, value)? {
+                        return Ok(None);
+                    }
+                }
+                if kind.entity == "project" {
+                    row.insert("sort_order".into(), json!(0));
+                }
+                Some(Value::Object(row))
+            }
+            "set" if kind.open.contains(&line.field.as_str()) => {
+                (!is_foreign(self.conn, self.project_id, &line.field, &line.new)?).then(|| line.new.clone())
+            }
+            "archive" | "restore" if kind.can_archive() => Some(Value::Null),
+            "delete" if kind.entity != "project" => Some(Value::Null),
+            "order" => match ORDERS.iter().find(|order| **order == (kind.entity, line.field.as_str())) {
+                Some((_, field)) => {
+                    let entity = if *field == "lanes" { "lane" } else { "task" };
+                    let mut ids = Vec::new();
+                    for id in line.new.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        if is_in(self.conn, self.project_id, entity, id)? {
+                            ids.push(id);
+                        }
+                    }
+                    Some(json!(ids))
+                }
+                None => None,
+            },
+            _ => None,
+        })
+    }
+
+    fn line(&self, clock: &str, part: &str, at: i64, entity: &str, id: &str, op: &str) -> Value {
+        json!({
+            "id": format!("{clock}{part}"),
+            "clock": clock,
+            "at": at,
+            "device": self.device,
+            "actor": "",
+            "entity": entity,
+            "entity_id": id,
+            "project_id": self.project_id,
+            "op": op,
+        })
+    }
+
+    /// The row left the project or was deleted; which of the two stays here.
+    fn gone(&mut self, key: &(String, String), at: i64) -> Result<(), CoreError> {
+        let last = feed::current_clock(self.conn, &key.0, &key.1, "")?;
+        let clock = if last.ends_with(&self.device) { last } else { self.clock.clone() };
+        let line = self.line(&clock, "/gone", at, &key.0, &key.1, "delete");
+        self.batch.lines.push(line);
+        self.batch.rows.insert(key.clone(), None);
+        Ok(())
+    }
+
+    fn ends_known(&self, link_id: &str) -> Result<bool, CoreError> {
+        let link = db::item_link(self.conn, link_id)?;
+        for end in [Some(link.source_item), link.target_item].into_iter().flatten() {
+            if self.known(&row_key("task", &end))?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The row as it is now, with when each of its fields was set and nothing about its past.
+    fn copy(&mut self, entity: &str, id: &str) -> Result<(), CoreError> {
+        let Some(kind) = kind(entity) else { return Ok(()) };
+        let mut row = apply::row_map(self.conn, entity, id)?;
+        row.retain(|field, _| kind.travels(field));
+        let mut labels = Vec::new();
+        for label in row.remove("label_ids").iter().filter_map(Value::as_array).flatten().filter_map(Value::as_str) {
+            if is_in(self.conn, self.project_id, "label", label)? {
+                labels.push(label.to_string());
+            }
+        }
+        labels.sort();
+        for field in ["module_id", "cycle_id"] {
+            if let Some(value) = row.get_mut(field)
+                && is_foreign(self.conn, self.project_id, field, value)?
+            {
+                *value = Value::Null;
+            }
+        }
+        if is_foreign(self.conn, self.project_id, "lane_id", row.get("lane_id").unwrap_or(&Value::Null))? {
+            return Ok(());
+        }
+        let mut clocks = self.clocks(entity, id)?;
+        if let Some(moved) = clocks.remove("project_id") {
+            self.batch.moved.push((entity.into(), id.into(), moved.clone()));
+            let whole = clocks.entry(String::new()).or_default();
+            *whole = moved.max(whole.clone());
+        }
+        if entity == "project" {
+            row.insert("sort_order".into(), json!(0));
+            row.insert("key".into(), self.project_key(&row)?);
+        }
+        let label_clock = clocks.remove("label_ids").unwrap_or_default();
+        clocks.retain(|key, _| key.is_empty() || kind.travels(key) || (key == "archived" && kind.can_archive()));
+        // Its labels are at least as new as the row itself, like every field of it.
+        let whole = clocks.entry(String::new()).or_default().clone();
+        let at = row.get("created_at").and_then(Value::as_i64).unwrap_or_default();
+        let part = format!("/{entity}/{id}");
+        let clock = self.clock.clone();
+        let mut line = self.line(&clock, &part, at, entity, id, "create");
+        line["new"] = Value::Object(row);
+        line["clocks"] = json!(clocks);
+        self.batch.lines.push(line);
+        self.batch.rows.insert(row_key(entity, id), Some(self.latest));
+        if entity != "task" {
+            return Ok(());
+        }
+
+        if !labels.is_empty() || !label_clock.is_empty() {
+            self.copy_part(
+                at,
+                ("task", id),
+                "set",
+                "label_ids",
+                json!(labels),
+                &[("", &whole), ("label_ids", &label_clock)],
+            );
+        }
+        let assigned = self.clocks("assignee", id)?.remove("member_id").unwrap_or_default();
+        let member = apply::row_map(self.conn, "assignee", id)?.remove("member_id").unwrap_or(Value::Null);
+        let foreign = is_foreign(self.conn, self.project_id, "member_id", &member)?;
+        if !foreign && (!member.is_null() || !assigned.is_empty()) {
+            self.copy_part(at, ("assignee", id), "set", "member_id", member, &[("member_id", &assigned)]);
+        }
+        for link in db::item_links(self.conn, Some(id))? {
+            let key = row_key("link", &link.id);
+            if self.known(&key)?.is_none()
+                && is_in(self.conn, self.project_id, "link", &link.id)?
+                && self.ends_known(&link.id)?
+            {
+                self.copy("link", &link.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn copy_part(&mut self, at: i64, row: (&str, &str), op: &str, field: &str, new: Value, clocks: &[(&str, &String)]) {
+        let part = format!("/{}/{}/{field}", row.0, row.1);
+        let mut line = self.line(&self.clock, &part, at, row.0, row.1, op);
+        line["field"] = json!(field);
+        line["new"] = new;
+        line["clocks"] = json!(clocks.iter().copied().collect::<BTreeMap<_, _>>());
+        self.batch.lines.push(line);
+    }
+
+    fn clocks(&self, entity: &str, id: &str) -> Result<BTreeMap<String, String>, CoreError> {
+        let mut statement =
+            self.conn.prepare_cached("SELECT field, clock FROM field_clock WHERE entity = ?1 AND entity_id = ?2")?;
+        let rows = statement.query_map([entity, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The key people chose. The one here can end in a number because another project on this device
+    /// has the same key, which is nobody's business.
+    fn project_key(&self, row: &Map<String, Value>) -> Result<Value, CoreError> {
+        let chosen: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT CASE op WHEN 'create' THEN json_extract(new, '$.key') ELSE json_extract(new, '$') END
+                 FROM change_feed WHERE entity = 'project' AND entity_id = ?1
+                   AND (op = 'create' OR (op = 'set' AND field = 'key')) ORDER BY clock DESC LIMIT 1",
+                [self.project_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(chosen.map(Value::from).or_else(|| row.get("key").cloned()).unwrap_or(json!("")))
+    }
+
+    fn rows(&self, sql: &str) -> Result<Vec<String>, CoreError> {
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map([self.project_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+/// The whole project as it is now, for people who weren't there. Projects can be older than the
+/// feed, so it's read from the rows themselves.
+pub(super) fn starting_copy(conn: &Connection, project_id: &str) -> Result<Batch, CoreError> {
+    let mut out = Outgoing::new(conn, project_id)?;
+    // Every row again, whatever the others have: whoever gets this may have nothing.
+    let known: Vec<(String, String)> = conn
+        .prepare("SELECT entity, entity_id FROM share_row WHERE project_id = ?1")?
+        .query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    out.batch.rows.extend(known.into_iter().map(|key| (key, None)));
+    for (entity, sql) in [
+        ("project", "SELECT id FROM project WHERE id = ?1"),
+        ("lane", "SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order, id"),
+        ("label", "SELECT id FROM label WHERE project_id = ?1 ORDER BY sort_order, id"),
+        ("cycle", "SELECT id FROM cycle WHERE project_id = ?1 ORDER BY sort_order, id"),
+        ("module", "SELECT id FROM module WHERE project_id = ?1 ORDER BY sort_order, id"),
+        ("member", "SELECT id FROM member WHERE project_id = ?1 ORDER BY created_at, id"),
+        ("task", "SELECT id FROM task WHERE project_id = ?1 ORDER BY number, id"),
+    ] {
+        for id in out.rows(sql)? {
+            out.copy(entity, &id)?;
+        }
+    }
+    // The rows carry their places; this says when they were put there.
+    if let Some(clock) = out.clocks("project", project_id)?.remove("lanes") {
+        let ids = out.rows("SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order")?;
+        out.copy_part(0, ("project", project_id), "order", "lanes", json!(ids), &[("lanes", &clock)]);
+    }
+    for lane in out.rows("SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order, id")? {
+        if let Some(clock) = out.clocks("lane", &lane)?.remove("tasks") {
+            let ids = db::task_ids_in_lane(conn, &lane)?;
+            out.copy_part(0, ("lane", &lane), "order", "tasks", json!(ids), &[("tasks", &clock)]);
+        }
+    }
+    Ok(out.batch)
+}
+
+/// What changed here since the last batch that was `sent`.
+pub(super) fn going_out(conn: &Connection, project_id: &str, limit: u32) -> Result<Batch, CoreError> {
+    let share = shared(conn, project_id)?;
+    let mut out = Outgoing::new(conn, project_id)?;
+    // Deleting the project here is leaving it, not deleting it for everyone.
+    if !db::project_exists(conn, project_id)? {
+        return Ok(Batch { through: share.place, ..Batch::default() });
+    }
+    let ours = discard::lines(
+        conn,
+        "seq > ?1 AND origin = '' AND device = ?2 ORDER BY seq LIMIT ?3",
+        params![share.place, out.device, limit],
+    )?;
+    if ours.len() as u64 == u64::from(limit) {
+        out.batch.through = ours.last().map_or(share.place, |(seq, _)| *seq);
+    }
+    for (seq, line) in &ours {
+        out.change(*seq, line)?;
+    }
+    Ok(out.batch)
+}
+
+/// Remembers what a stored batch told the others.
+pub(super) fn sent(conn: &Connection, project_id: &str, batch: &Batch) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE share_project SET place = MAX(place, ?2) WHERE project_id = ?1",
+        params![project_id, batch.through],
+    )?;
+    for ((entity, id), seq) in &batch.rows {
+        match seq {
+            Some(seq) => conn
+                .prepare_cached(
+                    "INSERT OR REPLACE INTO share_row (project_id, entity, entity_id, seq) VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute(params![project_id, entity, id, seq])?,
+            None => conn
+                .prepare_cached("DELETE FROM share_row WHERE project_id = ?1 AND entity = ?2 AND entity_id = ?3")?
+                .execute(params![project_id, entity, id])?,
+        };
+    }
+    // The others count a row that moved in from that moment, so this device does too.
+    for (entity, id, clock) in &batch.moved {
+        feed::bump_clock(conn, entity, id, "", clock)?;
+    }
+    Ok(())
+}
+
+// MARK: In
+
+/// Why a line was turned away. No reason says anything about what is on this device beyond the
+/// shared project: a row of another project and one that doesn't exist read the same.
+enum Turned {
+    Refused(String),
+    /// Kept until Mugen is updated here.
+    Waiting(String),
+}
+
+fn refused<T>(reason: &str) -> Result<T, Turned> {
+    Err(Turned::Refused(reason.into()))
+}
+
+const OUTSIDE: &str = "This change is about something outside the shared project.";
+const HOME: &str = "This kind of change isn't shared.";
+
+/// Lines from one device for one shared project. Every line is applied or turned away on its own.
+pub(super) fn coming_in(
+    conn: &Connection,
+    project_id: &str,
+    from: &str,
+    lines: &[Value],
+) -> Result<Summary, CoreError> {
+    let share = shared(conn, project_id)?;
+    if share.arrived && !db::project_exists(conn, project_id)? {
+        return Err(CoreError::invalid("This project isn't on this device any more."));
+    }
+    let device = db::device_id(conn)?;
+    let mut summary = Summary::default();
+    for value in take_waiting(conn, project_id)? {
+        let from = value["device"].as_str().unwrap_or_default().to_string();
+        one(conn, project_id, &device, &from, &value, &mut summary)?;
+    }
+    for value in lines {
+        one(conn, project_id, &device, from, value, &mut summary)?;
+    }
+    if !share.arrived && db::project_exists(conn, project_id)? {
+        conn.execute("UPDATE share_project SET arrived = 1 WHERE project_id = ?1", [project_id])?;
+    }
+    Ok(summary)
+}
+
+fn one(
+    conn: &Connection,
+    project_id: &str,
+    device: &str,
+    from: &str,
+    value: &Value,
+    summary: &mut Summary,
+) -> Result<(), CoreError> {
+    let line = match judge(conn, project_id, from, value)? {
+        Ok(line) => line,
+        Err(turned) => {
+            let id: String = value["id"].as_str().unwrap_or_default().chars().take(MAX_ID).collect();
+            let reason = match turned {
+                Turned::Refused(reason) => reason,
+                Turned::Waiting(reason) => {
+                    keep_waiting(conn, project_id, &id, value)?;
+                    format!("{reason} It's kept until Mugen is updated here.")
+                }
+            };
+            keep_reason(conn, project_id, from, &id, &reason)?;
+            summary.refused += 1;
+            summary.refusals.push(Refusal { id, reason });
+            return Ok(());
+        }
+    };
+    let is_new = line.op == "create" && !apply::exists(conn, &line.entity, &line.entity_id)?;
+    apply::take(conn, device, &line, summary)?;
+    if is_new && is_in(conn, project_id, &line.entity, &line.entity_id)? {
+        // The others have it: from here on, changes to it are enough.
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO share_row (project_id, entity, entity_id, seq) VALUES (?1, ?2, ?3, ?4)",
+        )?
+        .execute(params![project_id, line.entity, line.entity_id, feed::latest(conn)?])?;
+    }
+    Ok(())
+}
+
+/// Reads a line and holds it to the boundary. What `apply` gets from here can only touch the shared
+/// project; whether it also makes sense there is up to `apply`.
+fn judge(conn: &Connection, project_id: &str, from: &str, value: &Value) -> Result<Result<Line, Turned>, CoreError> {
+    let mut line = match Line::parse(value) {
+        Ok(line) => line,
+        Err(Unreadable::Broken(reason)) => return Ok(Err(Turned::Refused(reason))),
+        Err(Unreadable::Newer(reason)) if value["device"] == from && value["project_id"] == project_id => {
+            return Ok(Err(Turned::Waiting(reason)));
+        }
+        Err(Unreadable::Newer(_)) => return Ok(refused(OUTSIDE)),
+    };
+    if line.device != from {
+        return Ok(refused("This change says it was made on another device than the one that sent it."));
+    }
+    // Otherwise one device could use up the id of another's change, and that one would be skipped.
+    if !line.id.starts_with(&line.clock) || line.id.len() > MAX_ID {
+        return Ok(refused("The change's id isn't its own."));
+    }
+    if line.project_id != project_id {
+        return Ok(refused(OUTSIDE));
+    }
+    let Some(kind) = kind(&line.entity) else { return Ok(refused(HOME)) };
+    if let Some(Value::Object(clocks)) = value.get("clocks") {
+        line.clocks = clocks
+            .iter()
+            .filter(|(key, _)| {
+                let key = key.as_str();
+                key.is_empty()
+                    || kind.travels(key)
+                    || (key == "archived" && kind.can_archive())
+                    || ORDERS.contains(&(kind.entity, key))
+            })
+            .map(|(key, clock)| (key.clone(), clock.as_str().unwrap_or_default().to_string()))
+            .collect();
+        line.clocks.entry(String::new()).or_default();
+    }
+
+    // The row itself decides, whatever the line says about it.
+    let here = apply::exists(conn, &line.entity, &line.entity_id)?;
+    if line.entity == "project" && line.entity_id != project_id {
+        return Ok(refused(OUTSIDE));
+    }
+    if here && !is_in(conn, project_id, &line.entity, &line.entity_id)? {
+        return Ok(refused(OUTSIDE));
+    }
+    let key = if line.op == "create" { &line.new["key"] } else { &line.new };
+    if line.entity == "project"
+        && (line.op == "create" || line.field == "key")
+        && !key.as_str().is_some_and(|key| normalized_key(key).is_ok_and(|normal| normal == key))
+    {
+        return Ok(refused("That isn't a project key."));
+    }
+    match line.op.as_str() {
+        "create" => {
+            let Value::Object(row) = &mut line.new else { return Ok(refused("The change has no item.")) };
+            row.retain(|field, _| kind.travels(field));
+            match kind.entity {
+                "project" => {
+                    if !here {
+                        row.insert("sort_order".into(), json!(db::next_project_order(conn)?));
+                    }
+                }
+                "link" => {
+                    for end in ["source_item", "target_item"] {
+                        if let Some(id) = row.get(end).and_then(Value::as_str)
+                            && !is_in(conn, project_id, "task", id)?
+                        {
+                            return Ok(refused(OUTSIDE));
+                        }
+                    }
+                    let reference = row.get("target_ref").and_then(Value::as_str);
+                    if reference.is_some_and(|at| !at.starts_with("https://") && !at.starts_with("http://")) {
+                        return Ok(refused("A link to a file on someone's computer isn't shared."));
+                    }
+                }
+                "assignee" => return Ok(refused(HOME)),
+                _ if row.get("project_id").and_then(Value::as_str) != Some(project_id) => {
+                    return Ok(refused(OUTSIDE));
+                }
+                _ => {}
+            }
+        }
+        "set" if kind.open.contains(&line.field.as_str()) => {}
+        "set" if kind.fixed.contains(&line.field.as_str()) || kind.home.contains(&line.field.as_str()) => {
+            return Ok(refused(HOME));
+        }
+        "set" => return Ok(Err(Turned::Waiting(format!("Unknown detail '{}'.", line.field)))),
+        "archive" | "restore" if kind.can_archive() => {}
+        "delete" if kind.entity != "project" => {}
+        "order" if ORDERS.contains(&(kind.entity, line.field.as_str())) => {}
+        _ => return Ok(refused(HOME)),
+    }
+
+    // Never the sender's word for what was here before, or for someone who isn't in the project.
+    line.old = Value::Null;
+    if !is_in(conn, project_id, "member", &line.member)? {
+        line.member.clear();
+    }
+    line.actor = line.actor.chars().filter(|c| !c.is_control()).take(MAX_ACTOR).collect();
+    Ok(Ok(line))
+}
+
+/// History of the project says what was turned away, once per line.
+fn keep_reason(conn: &Connection, project_id: &str, from: &str, id: &str, reason: &str) -> Result<(), CoreError> {
+    let told: bool = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM entity_change WHERE project_id = ?1 AND origin = ?2 AND outcome = 'refused')",
+        )?
+        .query_row([project_id, id], |row| row.get(0))?;
+    if told || !db::project_exists(conn, project_id)? {
+        return Ok(());
+    }
+    let line = Line {
+        id: id.into(),
+        clock: String::new(),
+        at: db::now_millis(),
+        device: from.into(),
+        actor: String::new(),
+        entity: "project".into(),
+        entity_id: project_id.into(),
+        project_id: project_id.into(),
+        op: String::new(),
+        field: String::new(),
+        old: Value::Null,
+        new: Value::Null,
+        member: String::new(),
+        clocks: BTreeMap::new(),
+    };
+    apply::record(conn, &line, "refused", Shown::text("shared change", "", ""), reason)
+}
+
+fn keep_waiting(conn: &Connection, project_id: &str, id: &str, value: &Value) -> Result<(), CoreError> {
+    let text = value.to_string();
+    if text.len() <= MAX_WAITING_LENGTH {
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO share_waiting (project_id, id, line)
+             SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM share_waiting WHERE project_id = ?1) < ?4",
+        )?
+        .execute(params![project_id, id, text, MAX_WAITING])?;
+    }
+    Ok(())
+}
+
+/// Lines an earlier version couldn't read and this one can. They are judged like any other.
+fn take_waiting(conn: &Connection, project_id: &str) -> Result<Vec<Value>, CoreError> {
+    let kept: Vec<(String, String)> = conn
+        .prepare_cached("SELECT id, line FROM share_waiting WHERE project_id = ?1 ORDER BY rowid")?
+        .query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut ready = Vec::new();
+    for (id, text) in kept {
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let from = value["device"].as_str().unwrap_or_default().to_string();
+        if matches!(judge(conn, project_id, &from, &value)?, Err(Turned::Waiting(_))) {
+            continue;
+        }
+        conn.prepare_cached("DELETE FROM share_waiting WHERE project_id = ?1 AND id = ?2")?
+            .execute([project_id, &id])?;
+        ready.push(value);
+    }
+    Ok(ready)
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

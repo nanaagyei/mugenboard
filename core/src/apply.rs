@@ -9,6 +9,8 @@
 //! A line about something this version doesn't know (a newer one made it) is refused too, but kept
 //! as it came in `waiting_line`. Once this version is updated it's applied with the next batch.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -63,6 +65,9 @@ pub(crate) struct Line {
     pub new: Value,
     /// The member who made it, empty when the sender didn't say.
     pub member: String,
+    /// Only in a copy of a row as it is now (`share`), never read from a line of the feed: when each
+    /// of its fields was last set, by `feed::clock_key`, with `""` for the row as a whole.
+    pub clocks: BTreeMap<String, String>,
 }
 
 /// Why a line can't be read.
@@ -83,6 +88,19 @@ const MAX_WAITING: i64 = 20_000;
 const MAX_WAITING_LENGTH: usize = 256 * 1024;
 
 impl Line {
+    fn is_copy(&self) -> bool {
+        !self.clocks.is_empty()
+    }
+
+    /// When this line's value for `key` was set.
+    fn clock_for(&self, key: &str) -> &str {
+        if !self.is_copy() {
+            return &self.clock;
+        }
+        let at = |key: &str| self.clocks.get(key).map(String::as_str).unwrap_or_default();
+        at(key).max(at(""))
+    }
+
     pub fn parse(value: &Value) -> Result<Self, Unreadable> {
         let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let line = Self {
@@ -99,6 +117,7 @@ impl Line {
             old: value.get("old").cloned().unwrap_or(Value::Null),
             new: value.get("new").cloned().unwrap_or(Value::Null),
             member: text("member"),
+            clocks: BTreeMap::new(),
         };
         if line.id.is_empty() {
             return Err("The change has no id.".to_string().into());
@@ -181,6 +200,8 @@ pub struct Refusal {
 pub(crate) enum Outcome {
     Applied,
     Older,
+    /// A copy with nothing newer than what's here.
+    Same,
     Refused(String),
 }
 
@@ -207,50 +228,64 @@ pub(crate) fn apply(conn: &Connection, lines: &[Value]) -> Result<Summary, CoreE
                     continue;
                 }
             };
-            if line.device == device || feed::has_line(conn, &line.id, &device)? {
-                summary.skipped += 1;
-                continue;
-            }
-            conn.execute_batch("SAVEPOINT apply_line")?;
-            let outcome = match apply_line(conn, &line, &mut summary) {
-                Ok(outcome) => outcome,
-                Err(
-                    error @ (CoreError::InvalidInput { .. } | CoreError::NotFound { .. } | CoreError::Import { .. }),
-                ) => Outcome::Refused(error.to_string()),
-                Err(error) => {
-                    conn.execute_batch("ROLLBACK TO apply_line; RELEASE apply_line")?;
-                    return Err(error);
-                }
-            };
-            match outcome {
-                Outcome::Applied | Outcome::Older => {
-                    feed::insert_line(conn, &line)?;
-                    conn.execute_batch("RELEASE apply_line")?;
-                    if matches!(outcome, Outcome::Applied) {
-                        summary.applied += 1;
-                    } else {
-                        summary.older += 1;
-                    }
-                }
-                Outcome::Refused(reason) => {
-                    conn.execute_batch("ROLLBACK TO apply_line; RELEASE apply_line")?;
-                    let shown = if line.entity == "assignee" { shown(conn, &line).ok() } else { None };
-                    record(conn, &line, "refused", shown.unwrap_or_else(|| Shown::raw(&line)), &reason)?;
-                    summary.refused += 1;
-                    summary.refusals.push(Refusal { id: line.id.clone(), reason });
-                }
-            }
+            take(conn, &device, &line, &mut summary)?;
         }
         Ok(summary)
     })
 }
 
+/// Applies one line on its own savepoint, puts it in this store's feed, and counts what became of it.
+pub(crate) fn take(conn: &Connection, device: &str, line: &Line, summary: &mut Summary) -> Result<(), CoreError> {
+    if line.device == device || feed::has_line(conn, &line.id, device)? {
+        summary.skipped += 1;
+        return Ok(());
+    }
+    conn.execute_batch("SAVEPOINT apply_line")?;
+    let outcome = match apply_line(conn, line, summary) {
+        Ok(outcome) => outcome,
+        Err(error @ (CoreError::InvalidInput { .. } | CoreError::NotFound { .. } | CoreError::Import { .. })) => {
+            Outcome::Refused(error.to_string())
+        }
+        Err(error) => {
+            conn.execute_batch("ROLLBACK TO apply_line; RELEASE apply_line")?;
+            return Err(error);
+        }
+    };
+    match outcome {
+        Outcome::Applied | Outcome::Older => {
+            feed::insert_line(conn, line)?;
+            conn.execute_batch("RELEASE apply_line")?;
+            if matches!(outcome, Outcome::Applied) {
+                summary.applied += 1;
+            } else {
+                summary.older += 1;
+            }
+        }
+        Outcome::Same => {
+            conn.execute_batch("RELEASE apply_line")?;
+            summary.skipped += 1;
+        }
+        Outcome::Refused(reason) => {
+            conn.execute_batch("ROLLBACK TO apply_line; RELEASE apply_line")?;
+            let shown = if line.entity == "assignee" { shown(conn, line).ok() } else { None };
+            record(conn, line, "refused", shown.unwrap_or_else(|| Shown::raw(line)), &reason)?;
+            summary.refused += 1;
+            summary.refusals.push(Refusal { id: line.id.clone(), reason });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<Outcome, CoreError> {
     let seen = Clock::parse(&line.clock).ok_or_else(|| CoreError::invalid("The change has no clock."))?;
     db::see_clock(conn, &seen)?;
+    for clock in line.clocks.values().filter(|clock| !clock.is_empty()) {
+        let seen = Clock::parse(clock).ok_or_else(|| CoreError::invalid("The change has no clock."))?;
+        db::see_clock(conn, &seen)?;
+    }
     let key = feed::clock_key(&line.op, &line.field);
     let current = feed::current_clock(conn, &line.entity, &line.entity_id, &key)?;
-    let newer = line.clock > current;
+    let newer = line.clock_for(&key) > current.as_str();
     if line.entity == "assignee" && (line.op.as_str(), line.field.as_str()) != ("set", "member_id") {
         return Err(CoreError::invalid("Who a task is assigned to is only ever set."));
     }
@@ -269,13 +304,21 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
                     continue;
                 }
                 let one = Line { op: "set".into(), field: field.clone(), new: new.clone(), ..line.clone() };
-                let current = feed::current_clock(conn, &line.entity, &line.entity_id, field)?;
-                if line.clock > current {
+                let key = match field.as_str() {
+                    "archived_at" | "archived" if line.is_copy() => "archived",
+                    _ => field,
+                };
+                let current = feed::current_clock(conn, &line.entity, &line.entity_id, key)?;
+                if line.clock_for(key) > current.as_str() {
                     set(conn, &one, summary)?;
                     any_newer = true;
                 }
             }
-            Ok(if any_newer { Outcome::Applied } else { older(conn, line)? })
+            match any_newer {
+                true => Ok(Outcome::Applied),
+                false if line.is_copy() => Ok(Outcome::Same),
+                false => older(conn, line),
+            }
         }
         _ if !exists(conn, &line.entity, &line.entity_id)? && !(line.op == "order" && line.entity_id.is_empty()) => {
             if line.op == "delete" {
@@ -283,6 +326,24 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
                 return Ok(Outcome::Applied);
             }
             Err(CoreError::invalid(format!("This {} isn't on this device.", line.entity)))
+        }
+        // What belongs to a copied row but is a change of its own: its labels, assignee, and order.
+        // Equal clocks are the same edit, and a row from before the feed has none on either side.
+        "set" | "order" if line.is_copy() => {
+            let unset = line.op == "set"
+                && line.clock_for(&key) == current
+                && current_value(conn, line).unwrap_or(Value::Null) != line.new;
+            if !newer && !unset {
+                return Ok(Outcome::Same);
+            }
+            // The row's own entry is enough for History.
+            let _quiet = Quiet::start();
+            if line.op == "set" {
+                set(conn, line, summary)?
+            } else {
+                order(conn, line)?
+            }
+            Ok(Outcome::Applied)
         }
         _ if !newer => older(conn, line),
         "set" => {
@@ -483,7 +544,7 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
             db::write_task(conn, &task)?;
             db::sync_next_number(conn, &task.project_id)?;
             record(conn, line, "applied", Shown::text("created", "", &lane.name), "")?;
-            settle_number(conn, &task, &line.clock, summary)?;
+            settle_number(conn, &task, line.clock_for("number"), summary)?;
             return Ok(());
         }
         other => return Err(CoreError::invalid(format!("Unknown kind of item '{other}'."))),
@@ -862,7 +923,7 @@ fn current_value(conn: &Connection, line: &Line) -> Option<Value> {
 }
 
 /// The row as it is here, in the export file's field names.
-fn row_map(conn: &Connection, entity: &str, id: &str) -> Result<Map<String, Value>, CoreError> {
+pub(crate) fn row_map(conn: &Connection, entity: &str, id: &str) -> Result<Map<String, Value>, CoreError> {
     Ok(match entity {
         "project" => to_map(&db::project(conn, id)?),
         "lane" => to_map(&db::lane(conn, id)?),

@@ -155,6 +155,12 @@ pub(crate) fn insert_line(conn: &Connection, line: &crate::apply::Line) -> Resul
         line.new.to_string()
     ])?;
     people::sign_last(conn, "feed", &line.member)?;
+    if !line.clocks.is_empty() {
+        for (key, clock) in line.clocks.iter().filter(|(_, clock)| !clock.is_empty()) {
+            bump_clock(conn, &line.entity, &line.entity_id, key, clock)?;
+        }
+        return Ok(());
+    }
     bump_clock(conn, &line.entity, &line.entity_id, &clock_key(&line.op, &line.field), &line.clock)
 }
 
