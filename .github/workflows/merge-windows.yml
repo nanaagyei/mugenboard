@@ -62,7 +62,7 @@ jobs:
       # The steps check who commented, since the job's "if" can't read env.
       - name: Get the script from main
         if: contains(fromJSON(env.WINDOWS_MERGERS_IDS), github.event.comment.user.id)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           sparse-checkout: .github/scripts/merge

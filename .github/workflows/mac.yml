@@ -32,17 +32,23 @@ jobs:
   mac:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The runner's default Xcode can be older than the one the app is written against.
       - name: Use the newest Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           echo "::notice title=Toolchain::$(basename "$xcode"), $(swift --version 2>&1 | head -1)"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
       - name: Build the app
         run: SIGN_IDENTITY=- mac/build.sh
+      # After the build, which generates the core's Swift bindings the tests link to.
+      - name: Tests
+        run: swift test
+        working-directory: mac
       - name: Make the DMG
         run: mac/tools/make_dmg.sh "$HOME/Applications/Mugen.app" dist/ci.dmg

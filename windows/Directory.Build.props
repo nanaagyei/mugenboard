@@ -4,6 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Known vulnerabilities fail the restore, in packages that other packages bring in too. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
     <Version Condition="'$(Version)' == ''">0.1.0</Version>
     <Company>Mugen</Company>
     <Product>Mugen</Product>

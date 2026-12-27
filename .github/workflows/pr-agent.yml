@@ -52,7 +52,7 @@ jobs:
       # helper steps fail too and the review still runs.
       - name: Get the scripts from main
         continue-on-error: true
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           sparse-checkout: .github/scripts/pr-agent

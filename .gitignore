@@ -17,3 +17,7 @@
 /.claude/
 /site/clips/
 /mac/tools/rename.sh
+
+# Tools for the site checks
+/site/tests/node_modules/
+__pycache__/

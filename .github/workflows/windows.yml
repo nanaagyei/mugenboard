@@ -34,7 +34,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Version
         id: version
@@ -44,7 +46,7 @@ jobs:
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $version = $env:GITHUB_REF_NAME.Substring(1) }
           "value=$version" >> $env:GITHUB_OUTPUT
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
       - name: Rust tests
@@ -71,7 +73,7 @@ jobs:
           if ($LASTEXITCODE -ne 1) { exit 1 }
           exit 0
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
       # dotnet runs from windows/, where global.json pins the SDK.
@@ -111,7 +113,7 @@ jobs:
           $guide = & dist/Mugen-windows-x64/bin/openboard.cmd help 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0 -or $guide -notmatch 'Working with Mugen tasks') { Write-Host $guide; exit 1 }
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install the WinApp CLI
@@ -125,7 +127,7 @@ jobs:
           ./windows/tests/ui/run.ps1 -App "$PWD/dist/Mugen-windows-x64" -Out "$PWD/artifacts/screenshots" -WinApp $winapp
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots
           path: artifacts/screenshots
@@ -137,11 +139,11 @@ jobs:
           New-Item -ItemType Directory -Force artifacts | Out-Null
           Compress-Archive -Path dist/Mugen-windows-x64/* -DestinationPath artifacts/Mugen-windows-x64.zip
           Compress-Archive -Path dist/Mugen-windows-arm64/* -DestinationPath artifacts/Mugen-windows-arm64.zip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mugen-windows-x64
           path: artifacts/Mugen-windows-x64.zip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Mugen-windows-arm64
           path: artifacts/Mugen-windows-arm64.zip
