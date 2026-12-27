@@ -17,6 +17,7 @@ trim_trailing_whitespace = false
 
 [*.cmd]
 end_of_line = unset
+insert_final_newline = unset
 
 # How the C# code is laid out (`dotnet format whitespace`): several short values may share a line.
 [*.cs]
