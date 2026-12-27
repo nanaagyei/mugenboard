@@ -215,11 +215,13 @@ internal sealed class GitHubDialog
                     Content = Ui.Columns("44,*,auto", Ui.Caption($"#{issue.Number}"), Ui.Text(issue.Title).Tip(issue.Title),
                         LabelNames(issue)),
                 }.Id($"github-issue-{issue.Number}", $"#{issue.Number} {issue.Title}");
-                box.Click += (_, _) =>
+                void Ticked(object sender, RoutedEventArgs e)
                 {
                     choice.Tick(issue.Number, box.IsChecked == true);
                     Count();
-                };
+                }
+                box.Checked += Ticked;
+                box.Unchecked += Ticked;
                 list.Items.Add(new ListViewItem { Content = box, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false });
             }
             Count();
