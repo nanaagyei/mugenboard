@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using OpenBoard.Core;
 
 namespace OpenBoard.App;
@@ -103,8 +104,22 @@ internal sealed class GitHubDialog
                 Stage.Repository => Repositories(),
                 _ => Issues(),
             };
+            TakeFocus();
         }
         Buttons();
+    }
+
+    /// Each step starts in its first control. Left on Cancel, the focus would also take the highlight
+    /// from the main button.
+    private void TakeFocus()
+    {
+        if (body.Content is not FrameworkElement shown) return;
+        void Take(object sender, RoutedEventArgs e)
+        {
+            shown.Loaded -= Take;
+            if (!isClosed && FocusManager.FindFirstFocusableElement(shown) is Control first) first.Focus(FocusState.Programmatic);
+        }
+        shown.Loaded += Take;
     }
 
     private void Buttons()
@@ -116,7 +131,6 @@ internal sealed class GitHubDialog
             Stage.Issues when hub.Preview.Value is { Issues.Count: > 0 } => $"Import {IssueChoice.Count(count)}",
             _ => "",
         };
-        // The dialog highlights its main button only when this changes while there is one.
         dialog.DefaultButton = dialog.PrimaryButtonText.Length > 0 ? ContentDialogButton.Primary : ContentDialogButton.None;
         dialog.IsPrimaryButtonEnabled = working is null && (stage == Stage.Repository ? picked is not null : count > 0);
         body.IsEnabled = working is null;

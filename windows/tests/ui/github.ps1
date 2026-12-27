@@ -88,6 +88,7 @@ foreach ($theme in 'light', 'dark') {
             Click 'github-repository-ama/site'
             Invoke-Ui 'PrimaryButton'
             Wait 'github-issues' 20000
+            if ((Ui get-focused) -match 'CloseButton') { throw 'The focus stayed on Cancel' }
             Shot 'github-issues'
         }
 
