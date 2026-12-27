@@ -84,6 +84,10 @@ to look at will wait until they have one.
 
 - `cargo test` passes and `mac/build.sh` builds without warnings (and, for the Windows or Linux
   app, its own tests and build pass).
+- The quick checks run on every pull request (`.github/workflows/quality.yml`: workflows, scripts,
+  spelling, whitespace, C# format, and the site). To run the site's yourself:
+  `cd site/tests && npm ci && npx playwright install chromium`, then `npm run html`, `lint`, `types`,
+  and `page`. `npm run format` fixes the layout of its scripts.
 - If you added or finished a feature in one of the apps, its row in `FEATURE_PARITY.md` says so.
 - The branch is up to date with `dev`.
 
@@ -92,7 +96,7 @@ to look at will wait until they have one.
 Anyone can open a pull request from a fork; you don't need to be invited. Nobody pushes to `dev` or
 `main` directly. A pull request is merged when:
 
-- **All checks** passes. It waits for the builds your change starts. The first time you contribute,
+- **All checks** passes. It waits for the builds and checks your change starts. The first time you contribute,
   the maintainer has to start them for you.
 - The maintainer approved it. New commits after that need a new approval.
 - Every review conversation is resolved.

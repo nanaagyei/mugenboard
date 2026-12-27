@@ -1,0 +1,4 @@
+rules:
+  # OpenBoard's own workflows, turned off here and kept so its changes merge.
+  dangerous-triggers:
+    ignore: [pr-agent.yml, merge-windows.yml]

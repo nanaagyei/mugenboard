@@ -1,0 +1,12 @@
+# Words the spell checker doesn't know but are right here.
+[files]
+extend-exclude = ["*.resx", "*.lock", "package-lock.json", "windows/src/OpenBoard.Core/EmojiData.cs", "mac/Sources/OpenBoard/Emoji*.swift", "*.svg"]
+
+[default.extend-words]
+gam = "gam"
+THS = "THS"
+mappin = "mappin"
+PN = "PN"
+
+[default.extend-identifiers]
+WriteableBitmap = "WriteableBitmap"

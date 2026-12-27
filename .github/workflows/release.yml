@@ -47,7 +47,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The runner's default Xcode can be older than the one the app is written against, and an older
       # Swift compiler crashed building it (signal 11). Use the newest Xcode the image has.
       - name: Use the newest Xcode
@@ -104,7 +106,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: GTK 4
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev
       - name: Test and build
@@ -131,10 +135,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          workspaces: core
+          persist-credentials: false
       - name: Rust tests
         working-directory: core
         run: cargo test --locked
@@ -149,7 +152,7 @@ jobs:
         run: |
           rustup target add aarch64-pc-windows-msvc
           cargo build --release --locked --lib --bin openboard --target aarch64-pc-windows-msvc
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
       # dotnet runs from windows/, where global.json pins the SDK.

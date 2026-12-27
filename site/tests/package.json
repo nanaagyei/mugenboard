@@ -1,0 +1,18 @@
+{
+  "name": "mugen-site-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "html": "html-validate --config htmlvalidate.json ../index.html",
+    "types": "tsc -p jsconfig.json",
+    "lint": "biome lint --error-on-warnings .. && biome format ../main.js ../theme.js page.js",
+    "format": "biome format --write ../main.js ../theme.js page.js",
+    "page": "node page.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "html-validate": "11.30.0",
+    "playwright": "1.66.1",
+    "typescript": "5.9.3"
+  }
+}

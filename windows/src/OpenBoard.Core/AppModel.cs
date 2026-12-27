@@ -1020,8 +1020,10 @@ public sealed class AppModel : INotifyPropertyChanged
         {
             var themed = draft with
             {
-                ThemeColors = project.ThemeColors.ToList(), ThemeMode = project.ThemeMode,
-                ThemeIntensity = project.ThemeIntensity, ThemeGrain = project.ThemeGrain,
+                ThemeColors = project.ThemeColors.ToList(),
+                ThemeMode = project.ThemeMode,
+                ThemeIntensity = project.ThemeIntensity,
+                ThemeGrain = project.ThemeGrain,
             };
             if (!themed.Same(draft)) ProjectDraft = themed;
             return;
@@ -1273,7 +1275,11 @@ public sealed class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.CreateTask(draft.LaneId, draft.Title, NewTasksGoOnTop)) is not { } task) return false;
         var edited = task with
         {
-            Notes = draft.Notes, Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate, ModuleId = draft.ModuleId,
+            Notes = draft.Notes,
+            Kind = draft.Kind,
+            Priority = draft.Priority,
+            DueDate = draft.DueDate,
+            ModuleId = draft.ModuleId,
         };
         Attempt(() => Store.UpdateTask(edited));
         if (draft.LabelIds.Count > 0) Attempt(() => Store.SetTaskLabels(task.Id, draft.LabelIds));
@@ -1291,7 +1297,11 @@ public sealed class AppModel : INotifyPropertyChanged
         if (title.Length == 0) return false;
         Save(baseTask with
         {
-            Title = title, Notes = draft.Notes, Kind = draft.Kind, Priority = draft.Priority, DueDate = draft.DueDate,
+            Title = title,
+            Notes = draft.Notes,
+            Kind = draft.Kind,
+            Priority = draft.Priority,
+            DueDate = draft.DueDate,
             ModuleId = draft.ModuleId,
         }, baseTask);
         if (!baseTask.LabelIds.ToHashSet().SetEquals(draft.LabelIds))

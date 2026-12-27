@@ -1,0 +1,40 @@
+# Known vulnerabilities, licenses, and sources of the Rust packages the apps ship (deny.toml). Runs when
+# they change, and every week, since a vulnerability can be found in a package that didn't change.
+# NuGet checks the Windows app's packages, and those they bring in, as it restores them
+# (windows/Directory.Build.props). Dependabot opens the updates.
+name: Dependencies
+
+on:
+  push:
+    branches: [main, dev]
+    paths: ["**/Cargo.lock", "deny.toml", ".github/workflows/dependencies.yml"]
+  pull_request:
+    paths: ["**/Cargo.lock", "deny.toml", ".github/workflows/dependencies.yml"]
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust packages (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, linux]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: ${{ matrix.part }}/Cargo.toml
+          command: check
+          arguments: --locked

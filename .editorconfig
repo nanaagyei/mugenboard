@@ -14,3 +14,12 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.cmd]
+end_of_line = unset
+
+# How the C# code is laid out (`dotnet format whitespace`): several short values may share a line.
+[*.cs]
+csharp_preserve_single_line_statements = true
+csharp_preserve_single_line_blocks = true
+csharp_new_line_before_members_in_object_initializers = false
