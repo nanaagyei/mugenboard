@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use gtk4 as gtk;
+use openboard_core::github::app::{explain_github_problem, label_names, told};
 use openboard_core::github::import::{self, INSTALL, Issue, Preview, Repository};
 use openboard_core::github::{Account, DeviceCode, GitHub, Poll, SignIn, sync};
 use openboard_core::{CoreError, Project, ProjectStore, TaskItem, worktree};
@@ -37,14 +38,10 @@ pub(crate) fn work<T: Send + 'static>(
     });
 }
 
-/// A message of the core without what is for the command only. Some end with the address where
-/// Mugen is given access, which the windows offer as a button instead: true when it did.
+/// A message of the core as the windows say it, and whether giving Mugen access would help.
 pub(crate) fn plain(message: &str) -> (String, bool) {
-    let message = message.split(" Run `mugen").next().unwrap_or_default();
-    match message.strip_suffix(INSTALL) {
-        Some(text) => (format!("{}.", text.trim_end_matches([':', ' ', '.'])), true),
-        None => (message.to_string(), false),
-    }
+    let problem = explain_github_problem(message);
+    (problem.message, problem.needs_access)
 }
 
 /// Opens a web page. Without a browser to open it, says so and shows the address.
@@ -87,7 +84,7 @@ fn is_open(window: &gtk::Window) -> bool {
 
 /// Whether signing in again is the way out of a failure.
 fn needs_sign_in(message: &str) -> bool {
-    message.contains("ign in") || message.contains("isn't connected")
+    explain_github_problem(message).needs_sign_in
 }
 
 /// The buttons of a state, at the right like the other windows' buttons.
@@ -612,30 +609,6 @@ impl Link {
     }
 }
 
-/// What a sync did, a line each, for the person who asked for it.
-fn told(report: &sync::Report) -> Vec<String> {
-    let items = |count: usize| if count == 1 { "1 work item".to_string() } else { format!("{count} work items") };
-    let mut lines = Vec::new();
-    if !report.received.is_empty() {
-        lines.push(format!("{} updated from GitHub.", items(report.received.len())));
-    }
-    if !report.sent.is_empty() {
-        lines.push(format!("{} sent to GitHub.", items(report.sent.len())));
-    }
-    if !report.finished.is_empty() {
-        lines.push(format!("Moved to Done after a merge: {}.", report.finished.join(", ")));
-    }
-    if !report.disconnected.is_empty() {
-        lines.push(format!("Issue gone or out of reach: {}.", report.disconnected.join(", ")));
-    }
-    if !report.local_pictures.is_empty() {
-        let names = report.local_pictures.join(", ");
-        lines.push(format!("Has a picture that is only on this computer: {names}."));
-    }
-    lines.extend(report.problems.iter().map(|problem| plain(problem).0));
-    lines
-}
-
 // ---- import ----
 
 /// The import window: the open issues with a box each, and a label to show only some.
@@ -667,14 +640,6 @@ fn choose_issues(app: &A, parent: &gtk::Window, project: &Project) {
 
 fn count(issues: usize) -> String {
     if issues == 1 { "1 Issue".into() } else { format!("{issues} Issues") }
-}
-
-/// The names of every label on the issues, once each, in order.
-fn label_names(issues: &[Issue]) -> Vec<String> {
-    let mut names: Vec<String> = issues.iter().flat_map(|i| &i.labels).map(|label| label.name.clone()).collect();
-    names.sort_by_key(|name| name.to_lowercase());
-    names.dedup();
-    names
 }
 
 /// The issues an import takes: those the label shows, without the ones unticked.
@@ -987,15 +952,5 @@ mod tests {
         assert_eq!(numbers(Some("bug"), &[1]), [2]);
         assert_eq!(label_names(&issues), ["bug", "docs"]);
         assert_eq!((count(1), count(24)), ("1 Issue".into(), "24 Issues".into()));
-    }
-
-    #[test]
-    fn the_address_for_access_becomes_a_button() {
-        let lost = format!("Mugen can't reach ama/site any more: {INSTALL}");
-        assert_eq!(plain(&lost), ("Mugen can't reach ama/site any more.".into(), true));
-        let signed_out = "GitHub isn't connected. Run `mugen github login` first.";
-        assert_eq!(plain(signed_out), ("GitHub isn't connected.".into(), false));
-        assert!(needs_sign_in(signed_out) && needs_sign_in("GitHub no longer accepts this sign-in. Sign in again."));
-        assert!(!needs_sign_in("Couldn't reach GitHub. Check the internet connection."));
     }
 }

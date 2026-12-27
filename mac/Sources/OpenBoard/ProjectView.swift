@@ -110,12 +110,14 @@ private struct ProjectHeader: View {
     }
 
     private var hasChips: Bool {
-        model.projectTab == .workItems && (model.moduleFilter != nil || (layout == .kanban && swimlanes != .none))
+        model.projectTab == .workItems && (model.moduleFilter != nil || model.gitHub.links[project.id]?.problem != nil
+            || (layout == .kanban && swimlanes != .none))
     }
 
     /// What the board is narrowed to or grouped by.
     private var chips: some View {
         HStack(spacing: 14) {
+            GitHubNotSyncingButton(model: model, project: project)
             ActiveScopeChips(model: model)
             if layout == .kanban && swimlanes != .none {
                 SwimlaneScopeChip(swimlanes: swimlanes) {
@@ -598,6 +600,9 @@ struct WorkItemRow: View {
                 .foregroundStyle(.secondary)
             }
             ForEach(model.labels(of: task).prefix(2), id: \.id) { LabelChip(label: $0) }
+            if let gitHub = model.gitHub.tasks[task.id] {
+                GitHubChip(item: gitHub)
+            }
             if task.agentSession.holds {
                 AgentChip(task: task)
             }

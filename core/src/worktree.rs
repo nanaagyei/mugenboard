@@ -1,6 +1,7 @@
 //! Start Work: a branch for a task in a folder of its own (a Git worktree) beside the repository, so
 //! the files open there are left alone. Nothing here pushes, or touches uncommitted work.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
@@ -58,6 +59,14 @@ fn save(store: &ProjectStore, task_id: &str, branch: &str, folder: &str) -> Resu
         params![task_id, branch, folder],
     )?;
     Ok(())
+}
+
+/// `work` of every task, by id.
+pub(crate) fn all(store: &ProjectStore) -> Result<HashMap<String, Work>, CoreError> {
+    let connection = store.connection();
+    let mut statement = connection.prepare("SELECT task_id, branch, folder FROM task_work")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, Work { branch: row.get(1)?, folder: row.get(2)? })))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// `feat/31-dark-mode`: the task's type, its issue's number (its own id without one), its title.

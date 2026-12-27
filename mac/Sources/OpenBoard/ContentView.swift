@@ -126,6 +126,7 @@ struct ContentView: View {
             ProjectSettingsView(model: model, project: edited.project)
         }
         .modifier(PlanningEditors(model: model))
+        .modifier(GitHubPrompts(model: model))
         .modifier(ProjectPrompts(model: model))
         .modifier(LanePrompts(model: model))
         .modifier(TaskAndErrorPrompts(model: model))

@@ -89,8 +89,8 @@ extension SnapshotRunner {
         // A link chip and a synced History entry on the first work item.
         if let task = model.tasks.first(where: { $0.projectId == project.id }) {
             _ = model.attempt {
-                try model.store.connectTask(taskId: task.id, connector: "github", outsideId: "acme/web#24",
-                                            url: "https://github.com/acme/web/issues/24")
+                try model.store.connectTask(taskId: task.id, connector: "forge", outsideId: "acme/web#24",
+                                            url: "https://forge.example/acme/web/issues/24")
             }
             model.reload()
             model.selectedTaskID = task.id

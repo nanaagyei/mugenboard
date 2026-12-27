@@ -8,6 +8,7 @@ extension SettingsTab {
         case .sidebar: "Sidebar"
         case .board: "Board"
         case .data: "Data"
+        case .gitHub: "GitHub"
         case .connectors: "Connectors"
         case .icon: "Icon"
         }
@@ -20,6 +21,7 @@ extension SettingsTab {
         case .sidebar: "sidebar.left"
         case .board: "rectangle.split.3x1"
         case .data: "externaldrive"
+        case .gitHub: "arrow.triangle.pull"
         case .connectors: "puzzlepiece.extension"
         case .icon: "app.dashed"
         }
@@ -183,6 +185,14 @@ extension SettingEntry {
         id: "transfer", pane: .data, title: "Import and export",
         keywords: "json move copy another mac migrate")
 
+    // GitHub
+    static let gitHubAccount = SettingEntry(
+        id: "gitHubAccount", pane: .gitHub, title: "Account",
+        keywords: "github sign in login connect disconnect code gh")
+    static let gitHubProjects = SettingEntry(
+        id: "gitHubProjects", pane: .gitHub, title: "Linked projects",
+        keywords: "github repository repositories issues sync pull requests")
+
     // Icon
     static let appIconLook = SettingEntry(
         id: SettingKey.appIconLook, pane: .icon, title: "Look", section: appIconSection,
@@ -209,6 +219,7 @@ extension SettingEntry {
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
+        gitHubAccount, gitHubProjects,
         appIconLook, appIcon,
     ]
 }

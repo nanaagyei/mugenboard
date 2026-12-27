@@ -63,6 +63,13 @@ struct AppCommands: Commands {
             .keyboardShortcut("a", modifiers: [.command, .option, .shift])
             .disabled(focusedModule == nil)
             Divider()
+            Button("GitHub…") { withSpace { $0.showGitHub(for: $1) } }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(!hasSpace)
+            Button("Sync with GitHub Now") { withSpace { $0.syncGitHubAndTell($1) } }
+                .keyboardShortcut("g", modifiers: [.command, .option])
+                .disabled(model?.canSyncGitHub(model?.spaceProject) != true)
+            Divider()
             Button("Export Project…") { withSpace { DataTransfer.exportProject($1, from: $0) } }
                 .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(!hasSpace)
@@ -245,6 +252,13 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(selectedTask == nil || selectedTask?.status == .done)
+            Divider()
+            Button("Start Work…") { if let model, let selectedTask { model.taskStartingWork = selectedTask } }
+                .keyboardShortcut("b", modifiers: [.command, .control])
+                .disabled(model?.canStartWork(selectedTask) != true)
+            Button("Create GitHub Issue…") { if let model, let selectedTask { model.taskBecomingIssue = selectedTask } }
+                .keyboardShortcut("g", modifiers: [.command, .control])
+                .disabled(model?.canCreateGitHubIssue(selectedTask) != true)
             Divider()
             Button("Release from Agent") {
                 if let model, let selectedTask { model.releaseTask(selectedTask) }

@@ -1,8 +1,9 @@
 //! GitHub, built into the core so every app and the command share it: signing in (`auth`) and the
 //! HTTPS client (`http`), linking a project to a repository and importing its issues (`import`),
 //! keeping both sides the same (`sync`), and their pull requests (`pulls`).
-//! `mugen github …` is in `command`.
+//! `app` is what the apps show, and `mugen github …` is in `command`.
 
+pub mod app;
 mod auth;
 pub mod command;
 mod http;

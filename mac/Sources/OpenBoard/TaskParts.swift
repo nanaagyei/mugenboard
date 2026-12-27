@@ -62,6 +62,7 @@ struct TaskCard: View {
     var module: Module?
     let isSelected: Bool
     var isBlocked = false
+    var gitHub: GitHubTask?
     /// In-place rename: the card shows a text field while `isRenaming`; a click on the title calls
     /// `onTitleClick`, and the field reports the new title (or `nil` for Escape) to `onRename`.
     var isRenaming = false
@@ -99,6 +100,7 @@ struct TaskCard: View {
             || (showsLabels && !labels.isEmpty)
             || (showsModule && module != nil)
             || task.agentSession.holds
+            || gitHub?.chip != nil
     }
 
     var body: some View {
@@ -154,6 +156,9 @@ struct TaskCard: View {
                     }
                     if showsDueDate, let dueDate = task.dueDate {
                         DueChip(dueDate: dueDate, isDone: isDone)
+                    }
+                    if let gitHub {
+                        GitHubChip(item: gitHub)
                     }
                     if task.agentSession.holds {
                         AgentChip(task: task)
@@ -239,6 +244,12 @@ struct TaskMenu: View {
         }
         Button("Add Link…") {
             model.taskAddingLink = task
+        }
+        if model.canStartWork(task) {
+            Button("Start Work…") { model.taskStartingWork = task }
+        }
+        if model.canCreateGitHubIssue(task) {
+            Button("Create GitHub Issue…") { model.taskBecomingIssue = task }
         }
         Divider()
         if task.agentSession.holds {

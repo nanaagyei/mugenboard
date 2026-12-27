@@ -356,6 +356,12 @@ impl ConnectorHub {
         }
     }
 
+    /// When the once-a-minute sync last found every linked project the same as GitHub, in
+    /// milliseconds since 1970; nothing until then, or while another process does it.
+    pub fn github_checked(&self) -> Option<i64> {
+        lock(&self.github).as_ref().and_then(Watcher::checked)
+    }
+
     /// Stops every run and the scheduler; the app calls it when it quits.
     pub fn stop(&self) {
         if let Some(scheduler) = lock(&self.scheduler).take() {

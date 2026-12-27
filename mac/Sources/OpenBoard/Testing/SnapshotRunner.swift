@@ -136,6 +136,7 @@ enum SnapshotRunner {
         await checkItemLinks(model: model, window: window, output: output)
 
         await setUpConnectors(model: model, window: window, output: output)
+        await captureGitHub(model: model, window: window, output: output)
         if let project = model.projects.first {
             model.destination = .project(project.id)
             model.projectTab = .workItems
@@ -163,6 +164,7 @@ enum SnapshotRunner {
                     try? await Task.sleep(for: .milliseconds(600))
                     capture(settings, to: output.appending(path: "settings-\(tab.rawValue)-\(mode).png"))
                 }
+                await captureGitHubSettings(model: model, settings: settings, mode: mode, output: output)
                 // The Inbox row folded open: its own file (typed or chosen), project, and lane.
                 if model.connector(withID: "inbox") != nil {
                     model.revealedSetting = SettingEntry.connectorID("inbox", "file")
@@ -1474,7 +1476,7 @@ enum SnapshotRunner {
         model.dragging = page.dragsTask ? sampleDrag(in: model) : nil
     }
 
-    private static func captureSheets(
+    static func captureSheets(
         window: NSWindow,
         output: URL,
         present: () -> Void,

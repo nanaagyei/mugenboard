@@ -189,7 +189,10 @@ struct TaskDetailView: View {
                                      completedAt: task.completedAt, onSubmit: saveText)
                 }
 
-                let outsideLinks = model.outsideLinks(of: task)
+                TaskGitHubSection(model: model, task: task)
+
+                // GitHub has rows of its own.
+                let outsideLinks = model.outsideLinks(of: task).filter { $0.connector != "github" }
                 if !outsideLinks.isEmpty {
                     GlassGroup { OutsideLinkChips(links: outsideLinks).padding(12) }
                 }

@@ -65,6 +65,8 @@ struct PaletteCommand: Identifiable {
                                keywords: "project") { $0.beginRename(project) },
                 PaletteCommand(id: "settings", title: "Project Settings for \(name)…", symbol: "gearshape", shortcut: "⌥⌘,",
                                keywords: "key labels") { $0.projectBeingEdited = project },
+                PaletteCommand(id: "github", title: "GitHub Repository of \(name)…", symbol: "arrow.triangle.pull", shortcut: "⇧⌘G",
+                               keywords: "import issues link connect") { $0.showGitHub(for: project) },
                 PaletteCommand(id: "module", title: "New Module in \(name)…", symbol: "shippingbox", shortcut: "⌃⌘M",
                                keywords: "create") { $0.newModule(in: project) },
                 PaletteCommand(id: "archived-items", title: "Archived Work Items in \(name)…", symbol: "archivebox",
@@ -73,6 +75,10 @@ struct PaletteCommand: Identifiable {
                     $0.archiveProject(project)
                 },
             ]
+            if model.canSyncGitHub(project) {
+                commands.append(PaletteCommand(id: "github-sync", title: "Sync \(name) with GitHub Now", symbol: "arrow.triangle.2.circlepath",
+                                               shortcut: "⌥⌘G", keywords: "issues refresh") { $0.syncGitHubAndTell(project) })
+            }
             for (index, style) in OverviewStyle.allCases.enumerated() {
                 commands.append(PaletteCommand(id: "overview-\(style)", title: "Overview: \(style.title)", symbol: style.symbol,
                                                shortcut: "⌥⌘\(index + 1)", keywords: "progress project layout") { model in
@@ -152,6 +158,16 @@ struct PaletteCommand: Identifiable {
                     $0.requestDelete(task)
                 },
             ]
+            if model.canStartWork(task) {
+                commands.append(PaletteCommand(id: "task-start-work", title: "Start Work on \(id)…", symbol: "arrow.triangle.branch",
+                                               shortcut: "⌃⌘B", keywords: "branch git worktree folder") { $0.taskStartingWork = task })
+            }
+            if model.canCreateGitHubIssue(task) {
+                commands.append(PaletteCommand(id: "task-github-issue", title: "Create GitHub Issue from \(id)…",
+                                               symbol: "smallcircle.filled.circle", shortcut: "⌃⌘G", keywords: "send publish") {
+                    $0.taskBecomingIssue = task
+                })
+            }
             if task.agentSession.holds {
                 commands.append(PaletteCommand(id: "task-release", title: "Release \(id) from \(task.agent)",
                                                symbol: "sparkles", shortcut: "⌥⌘L", keywords: "agent claim unclaim") {
