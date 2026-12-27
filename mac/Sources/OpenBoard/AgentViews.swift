@@ -6,6 +6,7 @@ struct AgentsSettings: View {
     let model: AppModel?
     @ViewState private var isAdding = false
     @ViewState private var removing: AgentTool?
+    @ViewState private var terminal = ""
 
     var body: some View {
         Form {
@@ -32,6 +33,19 @@ struct AgentsSettings: View {
                 } footer: {
                     note("A project can use another one: choose it in its Project Settings. These settings stay on this Mac.")
                 }
+                Section {
+                    TextField(SettingEntry.agentTerminal.title, text: $terminal, prompt: Text("Terminal"))
+                        .onChange(of: terminal) { if terminal != agents.terminal { agents.setTerminal(terminal) } }
+                        .settingAnchor(.agentTerminal)
+                    Toggle(SettingEntry.agentOffer.title, isOn: Binding(
+                        get: { agents.offersStart }, set: { agents.setOffersStart($0) }))
+                        .settingAnchor(.agentOffer)
+                } header: {
+                    Text("Starting")
+                } footer: {
+                    note("Give an app’s name, such as iTerm, or leave it empty for the app that opens scripts. Nothing starts before you’ve seen the brief and chosen Start.")
+                }
+                .onAppear { terminal = agents.terminal }
             } else {
                 Text("Your data could not be opened.")
                     .foregroundStyle(.secondary)
@@ -139,14 +153,18 @@ struct ProjectAgentSection: View {
     let model: AppModel
     let projectID: String
     @ViewState private var agent: String?
+    @ViewState private var lines = ""
 
     var body: some View {
         Section {
             AgentPicker(title: "Agent", none: "Default (\(model.agents.name(of: model.agents.defaultID) ?? "none"))",
                         profiles: model.agents.profiles,
                         selection: Binding(get: { agent }, set: { choose($0) }))
+            TextField("Lines for the brief", text: $lines, prompt: Text("What every agent here should know"), axis: .vertical)
+                .lineLimit(1...6)
+                .onChange(of: lines) { model.agents.setBriefLines(lines, of: projectID) }
         } footer: {
-            Text(model.agents.problem ?? "The AI tool this project uses on this Mac. Settings › Agents shows what is installed.")
+            Text(model.agents.problem ?? "The AI tool this project uses, and what you add to every brief. Both stay on this Mac. Settings › Agents shows what is installed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
@@ -156,6 +174,7 @@ struct ProjectAgentSection: View {
             model.agents.problem = nil
             model.agents.reload()
             agent = model.agents.agent(of: projectID)
+            lines = model.agents.briefLines(of: projectID)
         }
     }
 
@@ -223,6 +242,136 @@ private struct AddAgentSheet: View {
             Task { await agents.look(again: false) }
         } catch {
             problem = error.userMessage
+        }
+    }
+}
+
+/// Shows the brief, the agent, and the branch, and starts the agent in the person's terminal. The
+/// brief is sent as it is shown here.
+struct StartAgentSheet: View {
+    let model: AppModel
+    let task: TaskItem
+    @ViewState private var choice = Choice()
+    @ViewState private var isOffline = false
+    @ViewState private var isWorking = false
+    /// The choice the brief below was written for, and the brief.
+    @ViewState private var written: (choice: Choice, brief: String)?
+    @ViewState private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Choice: Equatable {
+        var agent = ""
+        var branch = ""
+
+        var trimmed: Choice {
+            Choice(agent: agent, branch: branch.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Start with Agent on \(model.identifier(of: task))").font(.headline)
+            Group {
+                Picker("Agent", selection: $choice.agent) {
+                    ForEach(model.agents.profiles, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                LabeledContent("Branch") {
+                    TextField("Branch", text: $choice.branch)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                }
+                Toggle("Start from what is already here, without fetching", isOn: $isOffline)
+                    .help("For when you’re offline. The branch may miss the newest commits.")
+            }
+            .disabled(isWorking)
+            Text("What the agent will read").font(.subheadline.weight(.semibold))
+            ScrollView {
+                Text(verbatim: written?.brief ?? "")
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(height: 280)
+            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+            Text("Read it before you start: other people may have written parts of the task. Your terminal opens in the branch’s folder, and the agent asks before it acts the way it always does.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let problem {
+                Label {
+                    Text(problem).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+            HStack {
+                if isWorking {
+                    ProgressView().controlSize(.small)
+                    Text(isOffline ? "Making the branch…" : "Getting the newest commits…").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Start", action: start)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isWorking || written?.choice != choice.trimmed)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+        .onAppear(perform: suggest)
+        .task(id: choice) { await write() }
+    }
+
+    private func suggest() {
+        model.agents.reload()
+        do {
+            let suggested = try model.agents.hub.suggestedAgent(projectId: task.projectId)
+            choice = Choice(agent: suggested ?? model.agents.profiles.first?.id ?? "",
+                            branch: try model.gitHub.hub.suggestedBranch(taskId: task.id))
+        } catch {
+            problem = error.userMessage
+        }
+    }
+
+    /// Writes the brief once typing pauses. It asks Git about the branch, so not on the main thread.
+    private func write() async {
+        let wanted = choice.trimmed
+        guard !wanted.agent.isEmpty else { return }
+        if written != nil { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !Task.isCancelled else { return }
+        let hub = model.agents.hub, id = task.id
+        do {
+            let brief = try await offMain { try hub.brief(taskId: id, agent: wanted.agent, branch: wanted.branch) }
+            guard !Task.isCancelled else { return }
+            written = (wanted, brief)
+            problem = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            written = nil
+            problem = error.userMessage
+        }
+    }
+
+    private func start() {
+        guard let written, written.choice == choice.trimmed else { return }
+        let start = AgentStart(taskId: task.id, agent: written.choice.agent, branch: written.choice.branch,
+                               offline: isOffline, brief: written.brief)
+        isWorking = true
+        problem = nil
+        Task {
+            do {
+                try await model.agents.start(start)
+                model.reload()
+                dismiss()
+            } catch {
+                model.reload()
+                problem = error.userMessage
+            }
+            isWorking = false
         }
     }
 }

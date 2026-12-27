@@ -241,6 +241,10 @@ final class AppModel {
     var taskStartingWork: TaskItem? {
         didSet { if taskStartingWork != nil { opened(.startWork) } }
     }
+    /// The task an agent is about to start on, once the person has read the brief.
+    var taskStartingAgent: TaskItem? {
+        didSet { if taskStartingAgent != nil { opened(.startAgent) } }
+    }
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
@@ -257,7 +261,7 @@ final class AppModel {
         self.defaults = defaults
         connectorHub = ConnectorHub(store: store, storePath: storePath)
         gitHub = GitHubModel(store: store, storePath: storePath)
-        agents = AgentModel(store: store)
+        agents = AgentModel(store: store, storePath: storePath)
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         lastSpaceID = defaults.string(forKey: SettingKey.lastProjectID)
         if defaults.choice(SettingKey.launchPage, default: LaunchPage.lastProject) == .lastProject,
@@ -613,7 +617,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, gitHubIssue, gitHubNotice
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -644,6 +648,7 @@ final class AppModel {
         if kept != .connectorQuestion { connectorAsking = nil }
         if kept != .gitHub { gitHubProject = nil }
         if kept != .startWork { taskStartingWork = nil }
+        if kept != .startAgent { taskStartingAgent = nil }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
     }
@@ -655,8 +660,8 @@ final class AppModel {
             || iconEditorProjectID != nil || isManagingProjects || archiveProjectID != nil || projectBeingEdited != nil
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
-            || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskBecomingIssue != nil
-            || gitHubNotice != nil || errorMessage != nil
+            || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
+            || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

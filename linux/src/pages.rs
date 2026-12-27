@@ -216,12 +216,16 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
         let (a, id, lane_id) = (app.clone(), task.id.clone(), lane.id.clone());
         let end = s.tasks.iter().filter(|t| t.lane_id == lane.id).count() as u32;
         items.push(ui::item(&format!("Move to {}", lane.name), move || {
-            a.act(a.store.move_task(id.clone(), lane_id.clone(), end));
+            a.act_move(a.store.move_task(id.clone(), lane_id.clone(), end));
         }));
     }
     if let Some(project) = s.projects.iter().find(|p| p.id == task.project_id) {
         let id = task_id(&project.key, task);
         let clipboard = app.win.clipboard();
+        if crate::dialogs::agents::can_start(app, task) {
+            let (a, t) = (app.clone(), task.clone());
+            items.push(ui::item("Start with Agent…", move || crate::dialogs::agents::start_with_agent(&a, &t)));
+        }
         items.push(ui::item("Copy task ID", move || clipboard.set_text(&id)));
     }
     let pinned = s.pins.iter().any(|p| p.kind == PinKind::Task && p.item_id == task.id);
@@ -476,7 +480,7 @@ fn lane_cards(
             }
         };
         let change = row_change(source, row.clone());
-        a.act(a.store.move_task_to_swimlane(id, lane_id.clone(), index as u32, change)).is_some()
+        a.act_move(a.store.move_task_to_swimlane(id, lane_id.clone(), index as u32, change)).is_some()
     });
     drop.connect_enter(|drop, _, _| {
         if let Some(cell) = drop.widget() {

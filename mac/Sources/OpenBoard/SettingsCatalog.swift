@@ -203,6 +203,13 @@ extension SettingEntry {
         id: "defaultAgent", pane: .agents, title: "Default agent",
         keywords: "ai claude code codex opencode gemini cli project")
 
+    static let agentTerminal = SettingEntry(
+        id: "agentTerminal", pane: .agents, title: "Terminal app",
+        keywords: "iterm ghostty kitty warp open agent window")
+    static let agentOffer = SettingEntry(
+        id: "agentOffer", pane: .agents, title: "Offer to start an agent when I move an item to In Progress",
+        keywords: "ask doing automatic ai")
+
     // Icon
     static let appIconLook = SettingEntry(
         id: SettingKey.appIconLook, pane: .icon, title: "Look", section: appIconSection,
@@ -230,7 +237,7 @@ extension SettingEntry {
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
         gitHubAccount, gitHubProjects,
-        agentTools, defaultAgent,
+        agentTools, defaultAgent, agentTerminal, agentOffer,
         appIconLook, appIcon,
     ]
 }

@@ -18,7 +18,7 @@ final class AgentTests: XCTestCase {
     @MainActor func testAProjectUsesItsOwnAgentUntilItIsRemoved() throws {
         let store = try ProjectStore.open(path: ":memory:")
         let project = try store.createProject(name: "Website")
-        let agents = AgentModel(store: store)
+        let agents = AgentModel(store: store, storePath: ":memory:")
         var draft = AgentDraft()
         draft.name = "My Agent"
         draft.program = "my-agent"
@@ -33,6 +33,13 @@ final class AgentTests: XCTestCase {
             isCustom: true))
         XCTAssertNil(agents.problem)
         XCTAssertNil(agents.agent(of: project.id))
+        XCTAssertFalse(agents.offersStart, "it's off until someone turns it on")
+        agents.setOffersStart(true)
+        agents.setTerminal(" iTerm ")
+        agents.setBriefLines("Use tabs.", of: project.id)
+        XCTAssertTrue(agents.offersStart)
+        XCTAssertEqual(agents.terminal, "iTerm")
+        XCTAssertEqual(agents.briefLines(of: project.id), "Use tabs.")
         agents.setDefault("nobody")
         XCTAssertNotNil(agents.problem)
         XCTAssertEqual(agents.defaultID, "claude", "a refused choice changes nothing")

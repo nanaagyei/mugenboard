@@ -319,6 +319,7 @@ final class BoardDrag: NSObject {
                     #endif
                     model.settle(task.id)
                     withAnimation(Board.motion) { model.acceptBoardMove(saved, ifUnchangedSince: revision) }
+                    model.offerAgent(on: saved.task, was: task.status)
                 }
                 completion.result = result
                 completion.finishIfReady()

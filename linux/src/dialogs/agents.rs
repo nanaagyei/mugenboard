@@ -2,13 +2,15 @@
 //! person's own. Looking starts each program to ask its version, so it runs on another thread with a
 //! store of its own.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use gtk4 as gtk;
-use openboard_core::agents::{AgentHub, AgentProfile, AgentTool, AgentToolState, BRIEF, SESSION};
-use openboard_core::{CoreError, Project, ProjectStore};
+use openboard_core::agents::{AgentHub, AgentProfile, AgentStart, AgentTool, AgentToolState, BRIEF, SESSION};
+use openboard_core::{CoreError, Project, ProjectStore, TaskItem, TaskStatus};
 
 use super::{ask, buttons, field, modal};
 use crate::{A, ui};
@@ -42,6 +44,23 @@ pub(super) fn agents(app: &A, parent: &gtk::Window) {
         "dim small",
         WIDE,
     ));
+    let terminal = gtk::Entry::new();
+    terminal.set_placeholder_text(Some("The one your desktop uses"));
+    terminal.set_text(&hub(app).terminal().unwrap_or_default());
+    terminal
+        .set_tooltip_text(Some("The command that opens your terminal, up to where the program to run goes: kitty -1"));
+    let a = app.clone();
+    terminal.connect_changed(move |entry| {
+        let _ = hub(&a).set_terminal(entry.text().to_string());
+    });
+    body.append(&field("Terminal", &terminal));
+    let offer = gtk::CheckButton::with_label("Offer to start an agent when I move an item to In Progress");
+    offer.set_active(hub(app).offers_start().unwrap_or_default());
+    let a = app.clone();
+    offer.connect_toggled(move |offer| {
+        a.act(hub(&a).set_offers_start(offer.is_active()));
+    });
+    body.append(&offer);
     let actions = ui::hbox(8);
     let (a, weak, list, pick) = (app.clone(), window.downgrade(), rows.clone(), choice.clone());
     let look: Rc<dyn Fn(bool)> = Rc::new(move |again| {
@@ -177,11 +196,202 @@ pub(super) fn project_choice(app: &A, project: &Project) -> gtk::DropDown {
     chooser(app, &none, current, move |app, agent| self::hub(app).set_project_agent(id.clone(), agent))
 }
 
+/// The person's own lines for every brief of a project, in a window of their own.
+pub(super) fn project_lines(app: &A, parent: &gtk::Window, project: &Project) {
+    let (window, body) = modal(app, "Lines for the brief", 460);
+    window.set_transient_for(Some(parent));
+    let about = "Every agent started in this project reads these at the end of its brief. They stay on this computer.";
+    body.append(&ui::wrapped(about, "dim", WIDE));
+    let (view, scroll) = text_box(140);
+    view.buffer().set_text(&hub(app).project_brief(project.id.clone()).unwrap_or_default());
+    body.append(&scroll);
+    let (a, weak, id) = (app.clone(), window.downgrade(), project.id.clone());
+    body.append(&buttons(&window, "Save", move || {
+        if a.act(hub(&a).set_project_brief(id.clone(), text_of(&view))).is_some()
+            && let Some(window) = weak.upgrade()
+        {
+            window.close();
+        }
+    }));
+    window.present();
+}
+
+fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
+    let view = gtk::TextView::new();
+    view.set_accepts_tab(false);
+    view.set_wrap_mode(gtk::WrapMode::WordChar);
+    for (set, space) in [
+        (gtk::TextView::set_left_margin as fn(&gtk::TextView, i32), 8),
+        (gtk::TextView::set_right_margin, 8),
+        (gtk::TextView::set_top_margin, 6),
+        (gtk::TextView::set_bottom_margin, 6),
+    ] {
+        set(&view, space);
+    }
+    let scroll = gtk::ScrolledWindow::builder().child(&view).min_content_height(height).has_frame(true).build();
+    (view, scroll)
+}
+
+fn text_of(view: &gtk::TextView) -> String {
+    let buffer = view.buffer();
+    buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
+}
+
+/// Whether an agent can start on the item: open, held by none, in a project with a local folder.
+pub(crate) fn can_start(app: &A, task: &TaskItem) -> bool {
+    task.status != TaskStatus::Done
+        && task.archived_at.is_none()
+        && !task.agent_session.holds()
+        && app.store.project_repository(task.project_id.clone()).is_ok_and(|folder| folder.is_some())
+}
+
+/// After the person moved an item to In Progress: opens the window when they turned that on. It only
+/// asks; nothing starts by itself.
+pub(crate) fn offer(app: &A, task: &TaskItem) {
+    if hub(app).offers_start().unwrap_or_default() && can_start(app, task) {
+        start_with_agent(app, task);
+    }
+}
+
+/// Shows the brief, the agent, and the branch, and starts the agent in a terminal.
+pub(crate) fn start_with_agent(app: &A, task: &TaskItem) {
+    let hub = hub(app);
+    let profiles = hub.profiles().unwrap_or_default();
+    let project = match app.store.projects(true).map(|all| all.into_iter().find(|one| one.id == task.project_id)) {
+        Ok(Some(project)) => project,
+        _ => return,
+    };
+    let name = match openboard_core::worktree::branch_for(&app.store, &project, task) {
+        Ok(name) => name,
+        Err(error) => return app.error(&error.to_string()),
+    };
+    let suggested = hub.suggested_agent(project.id.clone()).ok().flatten();
+    let (window, body) = modal(app, &format!("Start with agent on {}-{}", project.key, task.number), 560);
+    let names: Vec<&str> = profiles.iter().map(|profile| profile.name.as_str()).collect();
+    let agent = gtk::DropDown::from_strings(&names);
+    let at = suggested.and_then(|id| profiles.iter().position(|profile| profile.id == id)).unwrap_or(0);
+    agent.set_selected(at as u32);
+    body.append(&field("Agent", &agent));
+    let branch = gtk::Entry::new();
+    branch.set_text(&name);
+    body.append(&field("Branch", &branch));
+    let offline = gtk::CheckButton::with_label("Start from what is already here, without fetching");
+    offline.set_tooltip_text(Some("For when you’re offline. The branch may miss the newest commits."));
+    body.append(&offline);
+    body.append(&ui::lbl("What the agent will read", "strong"));
+    let (view, scroll) = text_box(260);
+    view.set_editable(false);
+    view.set_cursor_visible(false);
+    body.append(&scroll);
+    body.append(&ui::wrapped(
+        "Read it before you start: other people may have written parts of the task. Your terminal opens in the \
+         branch’s folder, and the agent asks before it acts the way it always does.",
+        "dim small",
+        WIDE + 16,
+    ));
+    let status = ui::wrapped("", "problem small", WIDE + 16);
+    status.set_visible(false);
+    body.append(&status);
+    let say = move |text: &str, is_problem: bool| {
+        status.set_text(text);
+        status.set_visible(!text.is_empty());
+        for (class, on) in [("ob-problem", is_problem), ("ob-dim", !is_problem)] {
+            if on { status.add_css_class(class) } else { status.remove_css_class(class) }
+        }
+    };
+    let say = Rc::new(say);
+
+    let row = Rc::new(RefCell::new(None::<gtk::Box>));
+    let working = Rc::new(Cell::new(false));
+    let ids: Rc<Vec<String>> = Rc::new(profiles.into_iter().map(|profile| profile.id).collect());
+    // The brief as shown, which is what gets sent. None while it can't be written.
+    let brief = Rc::new(RefCell::new(None::<AgentStart>));
+    let write: Rc<dyn Fn()> = {
+        let (hub, id, ids, say, brief) = (hub.clone(), task.id.clone(), ids.clone(), say.clone(), brief.clone());
+        let (agent, branch, row) = (agent.clone(), branch.clone(), row.clone());
+        Rc::new(move || {
+            let Some(agent) = ids.get(agent.selected() as usize).cloned() else { return };
+            let branch = branch.text().trim().to_string();
+            let written = hub.brief(id.clone(), agent.clone(), branch.clone());
+            view.buffer().set_text(written.as_deref().unwrap_or_default());
+            say(&written.as_ref().err().map(ToString::to_string).unwrap_or_default(), true);
+            if let Some(row) = row.borrow().as_ref().and_then(gtk::Box::last_child) {
+                row.set_sensitive(written.is_ok());
+            }
+            let task_id = id.clone();
+            brief.replace(written.ok().map(|brief| AgentStart { task_id, agent, branch, offline: false, brief }));
+        })
+    };
+    // Typing a branch's name writes the brief once the typing pauses; until then nothing can start.
+    let waiting = Rc::new(RefCell::new(None::<glib::SourceId>));
+    {
+        let (write, waiting, brief) = (write.clone(), waiting.clone(), brief.clone());
+        branch.connect_changed(move |_| {
+            brief.take();
+            if let Some(old) = waiting.take() {
+                old.remove();
+            }
+            let (write, done) = (write.clone(), waiting.clone());
+            let next = glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                done.take();
+                write();
+            });
+            waiting.replace(Some(next));
+        });
+    }
+    let on_agent = write.clone();
+    agent.connect_selected_notify(move |_| on_agent());
+
+    let (a, weak, controls) =
+        (app.clone(), window.downgrade(), [agent.clone().upcast::<gtk::Widget>(), branch.upcast()]);
+    let shown = row.clone();
+    let buttons = buttons(&window, "Start", move || {
+        let Some(mut start) = brief.borrow().clone().filter(|_| !working.get()) else { return };
+        start.offline = offline.is_active();
+        working.set(true);
+        let busy = {
+            let (controls, row, offline) = (controls.clone(), shown.clone(), offline.clone());
+            move |busy: bool| {
+                controls.iter().for_each(|control| control.set_sensitive(!busy));
+                offline.set_sensitive(!busy);
+                if let Some(row) = row.borrow().as_ref() {
+                    row.set_sensitive(!busy);
+                }
+            }
+        };
+        busy(true);
+        say(if start.offline { "Making the branch…" } else { "Getting the newest commits…" }, false);
+        let path = a.store_path.clone();
+        let (a, weak, say, working) = (a.clone(), weak.clone(), say.clone(), working.clone());
+        glib::spawn_future_local(async move {
+            let started = gio::spawn_blocking(move || AgentHub::new(ProjectStore::open(path)?).start(start)).await;
+            a.refresh();
+            working.set(false);
+            let Some(window) = weak.upgrade() else { return };
+            busy(false);
+            match started {
+                Ok(Ok(())) => window.close(),
+                Ok(Err(error)) => say(&error.to_string(), true),
+                Err(_) => say("Something went wrong. Try again.", true),
+            }
+        });
+    });
+    body.append(&buttons);
+    row.replace(Some(buttons));
+    write();
+    window.connect_close_request(move |_| {
+        row.take();
+        if let Some(old) = waiting.take() {
+            old.remove();
+        }
+        glib::Propagation::Proceed
+    });
+    window.present();
+}
+
 /// One argument per line, so nothing has to be quoted.
 fn words(view: &gtk::TextView) -> Vec<String> {
-    let buffer = view.buffer();
-    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect()
+    text_of(view).lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect()
 }
 
 fn add(app: &A, parent: &gtk::Window, done: Rc<dyn Fn(bool)>) {

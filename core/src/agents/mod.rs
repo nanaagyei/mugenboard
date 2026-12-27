@@ -2,8 +2,10 @@
 //! installed, and which one a project uses. Settings stay on this computer: they never sync and
 //! aren't exported, because a command that arrives from someone else is a way in.
 
+mod brief;
 pub mod command;
 mod find;
+mod launch;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,9 +15,12 @@ use serde::Serialize;
 
 use crate::db;
 use crate::error::CoreError;
-use crate::model::normalize_agent;
+use crate::model::{Project, TaskItem, normalize_agent};
 use crate::store::ProjectStore;
+use crate::worktree;
+use brief::Place;
 use find::Finder;
+use launch::{Launch, Terminal};
 
 /// Where the brief and the session id go in a profile's arguments.
 pub const BRIEF: &str = "{brief}";
@@ -91,9 +96,23 @@ fn is_built_in(id: &str) -> bool {
     built_in().iter().any(|profile| profile.id == id)
 }
 
+/// What the person chose in the Start with Agent window. The brief is sent as it was shown there.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AgentStart {
+    pub task_id: String,
+    pub agent: String,
+    pub branch: String,
+    /// Branch from what is already here, without fetching.
+    pub offline: bool,
+    pub brief: String,
+}
+
 /// `agent_setting` keys: the agent of projects without one of their own, and the login shell's PATH.
 const DEFAULT: &str = "default";
 const SHELL_PATH: &str = "shell_path";
+/// The terminal the person chose, and whether moving a task to In Progress offers to start an agent.
+const TERMINAL: &str = "terminal";
+const OFFER: &str = "offer";
 
 /// What the apps and the command ask about agents.
 #[derive(uniffi::Object)]
@@ -164,6 +183,66 @@ impl AgentHub {
             Ok(())
         })?;
         Ok(tools)
+    }
+
+    fn task(&self, id: String) -> Result<(TaskItem, Project), CoreError> {
+        let connection = self.store.connection();
+        let task = db::task(&connection, &id)?;
+        let project = db::project(&connection, &task.project_id)?;
+        Ok((task, project))
+    }
+
+    /// The agent's profile and its full path, or why it can't start.
+    fn ready(&self, agent: &str, finder: &Finder, shell: Option<&str>) -> Result<(AgentProfile, String), CoreError> {
+        let id = self.known_agent(agent)?;
+        let Some(profile) = self.profiles()?.into_iter().find(|profile| profile.id == id) else {
+            return Err(CoreError::NotFound { id });
+        };
+        let known = self.found()?.remove(&id).map(std::path::PathBuf::from).filter(|path| find::is_program(path));
+        let place = known.or_else(|| finder.locate(&profile.program, shell)).ok_or_else(|| {
+            let name = &profile.name;
+            CoreError::invalid(format!(
+                "{name} wasn't found on this computer. Install it, or choose Look Again in Settings › Agents."
+            ))
+        })?;
+        Ok((profile, place.to_string_lossy().into_owned()))
+    }
+
+    /// Makes the branch and its folder, moves the task to In Progress, and says what to start there.
+    fn prepare(&self, start: &AgentStart, finder: &Finder, shell: Option<&str>) -> Result<Launch, CoreError> {
+        let (task, project) = self.task(start.task_id.clone())?;
+        if task.agent_session.holds() {
+            return Err(CoreError::invalid(format!(
+                "{} holds this item already. Release it first to start another agent.",
+                task.agent
+            )));
+        }
+        let (profile, program) = self.ready(&start.agent, finder, shell)?;
+        if start.brief.trim().is_empty() {
+            return Err(CoreError::invalid("The brief is empty."));
+        }
+        let work = worktree::start(&self.store, &project, &task, Some(&start.branch), start.offline)?;
+        let mut path: Vec<_> = std::env::split_paths(&finder.search_path(shell)).collect();
+        // The agent reports with `mugen`, which an app that was only downloaded has inside itself.
+        path.extend(crate::connector::runner::helper_path().parent().map(Into::into));
+        let path = std::env::join_paths(path).map_err(|error| CoreError::invalid(error.to_string()))?;
+        let mut env = vec![
+            ("PATH".to_string(), path.to_string_lossy().into_owned()),
+            ("OPENBOARD_ACTOR".to_string(), profile.id.clone()),
+        ];
+        env.extend(self.store.connection().path().map(|path| ("OPENBOARD_STORE".to_string(), path.to_string())));
+        Ok(Launch {
+            name: profile.name,
+            program,
+            args: profile.open.iter().map(|word| word.replace(BRIEF, &start.brief)).collect(),
+            folder: work.folder,
+            env,
+        })
+    }
+
+    /// `start` in the terminal the person is in.
+    fn start_here(&self, start: &AgentStart) -> Result<(), CoreError> {
+        self.prepare(start, &Finder::here(), self.setting(SHELL_PATH)?.as_deref())?.run_here()
     }
 
     fn known_agent(&self, id: &str) -> Result<String, CoreError> {
@@ -310,6 +389,78 @@ impl AgentHub {
         db::project(&connection, &project_id)?;
         let mut statement = connection.prepare("SELECT agent FROM project_agent WHERE project_id = ?1")?;
         Ok(statement.query_row([project_id], |row| row.get(0)).optional()?)
+    }
+
+    /// The agent a new start of this project suggests: its own, the default, or the first one that was
+    /// found here.
+    pub fn suggested_agent(&self, project_id: String) -> Result<Option<String>, CoreError> {
+        if let Some(chosen) = self.project_agent(project_id)?.or(self.default_agent()?) {
+            return Ok(Some(chosen));
+        }
+        let found = self.found()?;
+        Ok(self.profiles()?.into_iter().map(|profile| profile.id).find(|id| found.contains_key(id)))
+    }
+
+    /// What the agent will be told, for the person to read before they start it.
+    pub fn brief(&self, task_id: String, agent: String, branch: String) -> Result<String, CoreError> {
+        let (task, project) = self.task(task_id)?;
+        let agent = self.known_agent(&agent)?;
+        let branch = branch.trim();
+        let folder = worktree::folder_for(&self.store, &project, branch)?;
+        let own = self.project_brief(project.id.clone())?;
+        brief::brief(&self.store, &project, &task, &agent, &Place { branch, folder: &folder }, &own)
+    }
+
+    /// Starts the agent on the task in a new terminal window. Only for something the person just did
+    /// in the app: never call it for a change that came from elsewhere. It fetches, so call it off an
+    /// app's main thread.
+    pub fn start(&self, start: AgentStart) -> Result<(), CoreError> {
+        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
+        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
+        self.prepare(&start, &finder, shell.as_deref())?.open(&terminal)
+    }
+
+    /// The person's lines at the end of every brief of a project.
+    pub fn project_brief(&self, project_id: String) -> Result<String, CoreError> {
+        let connection = self.store.connection();
+        let mut statement = connection.prepare("SELECT lines FROM project_brief WHERE project_id = ?1")?;
+        Ok(statement.query_row([project_id], |row| row.get(0)).optional()?.unwrap_or_default())
+    }
+
+    pub fn set_project_brief(&self, project_id: String, lines: String) -> Result<(), CoreError> {
+        let lines = lines.trim();
+        if lines.chars().count() > 4_000 {
+            return Err(CoreError::invalid("Keep the lines for the brief under 4,000 characters."));
+        }
+        let connection = self.store.connection();
+        db::in_write(&connection, || {
+            db::project(&connection, &project_id)?;
+            connection.execute(
+                "INSERT OR REPLACE INTO project_brief (project_id, lines) VALUES (?1, ?2)",
+                [&project_id, lines],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The terminal to open: an app's name on a Mac, a command elsewhere. Empty for the usual one.
+    pub fn terminal(&self) -> Result<String, CoreError> {
+        Ok(self.setting(TERMINAL)?.unwrap_or_default())
+    }
+
+    pub fn set_terminal(&self, terminal: String) -> Result<(), CoreError> {
+        let terminal = terminal.trim();
+        Self::set_setting(&self.store.connection(), TERMINAL, (!terminal.is_empty()).then_some(terminal))
+    }
+
+    /// Whether moving a task to In Progress in the app asks about starting an agent. Off until the
+    /// person turns it on.
+    pub fn offers_start(&self) -> Result<bool, CoreError> {
+        Ok(self.setting(OFFER)?.is_some())
+    }
+
+    pub fn set_offers_start(&self, offers: bool) -> Result<(), CoreError> {
+        Self::set_setting(&self.store.connection(), OFFER, offers.then_some("yes"))
     }
 
     pub fn set_project_agent(&self, project_id: String, id: Option<String>) -> Result<(), CoreError> {
@@ -515,6 +666,50 @@ mod tests {
             let mine = tool(&tools, "mine");
             assert_eq!((mine.state, mine.is_custom, mine.version.as_str()), (AgentToolState::Installed, true, ""));
             assert!(!started.exists());
+        }
+
+        #[test]
+        fn a_start_is_the_program_with_the_brief_as_one_argument() {
+            let folder = Folder::new();
+            folder.program("bin/claude", "exit 1");
+            let finder = folder.finder("bin");
+            let site = folder.0.join("site");
+            std::fs::rename(crate::git::test_repository().0, &site).unwrap();
+            let hub = hub();
+            let project = hub.store.create_project("Website".into()).unwrap().id;
+            hub.store.set_project_repository(project.clone(), Some(site.to_string_lossy().into())).unwrap();
+            let lane = hub.store.lanes(project.clone()).unwrap()[1].id.clone();
+            let task = hub.store.create_task(lane, "Say `id` \"now\" $(id)".into(), false).unwrap();
+            hub.set_project_brief(project.clone(), " Use tabs. ".into()).unwrap();
+            assert_eq!(hub.suggested_agent(project.clone()).unwrap(), None);
+            hub.find_with(&finder, false).unwrap();
+            assert_eq!(hub.suggested_agent(project).unwrap().as_deref(), Some("claude"));
+
+            let brief = hub.brief(task.id.clone(), "claude".into(), "feat/1-say".into()).unwrap();
+            assert!(brief.contains("Say `id` \"now\" $(id)") && brief.contains("Use tabs."));
+            let start = AgentStart {
+                task_id: task.id.clone(),
+                agent: "gemini".into(),
+                branch: "feat/1-say".into(),
+                offline: true,
+                brief: brief.clone(),
+            };
+            let error = hub.prepare(&start, &finder, None).unwrap_err().to_string();
+            assert!(error.contains("Gemini CLI wasn't found"), "{error}");
+            let now = || hub.store.task(task.id.clone()).unwrap().unwrap();
+            assert_eq!(now().status, crate::TaskStatus::Todo, "a missing agent changes nothing");
+
+            let start = AgentStart { agent: "claude".into(), ..start };
+            let launch = hub.prepare(&start, &finder, None).unwrap();
+            assert_eq!(launch.args, std::slice::from_ref(&brief));
+            assert_eq!(launch.program, folder.0.join("bin/claude").to_string_lossy());
+            assert!(Path::new(&launch.folder).is_dir() && brief.contains(&launch.folder));
+            assert_eq!(now().status, crate::TaskStatus::Doing);
+            assert!(now().agent.is_empty(), "the agent claims it, not Mugen");
+
+            hub.store.claim_task(task.id.clone(), "codex".into(), None, false).unwrap();
+            let error = hub.prepare(&start, &finder, None).unwrap_err().to_string();
+            assert!(error.contains("codex holds this item"), "{error}");
         }
 
         #[test]

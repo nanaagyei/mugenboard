@@ -11,6 +11,7 @@ use openboard_core::worktree::{self, Work};
 use openboard_core::{CoreError, OutsideLink, TaskItem, TaskStatus};
 
 use super::{prop, web_url};
+use crate::dialogs::agents::{can_start, start_with_agent};
 use crate::dialogs::github::{open_page, plain, start_work, work};
 use crate::{A, dialogs, ui};
 
@@ -24,12 +25,16 @@ pub(super) struct Shown {
     work: Option<Work>,
     /// The project has a local folder to branch from.
     folder: bool,
+    /// An agent can start on it.
+    agent: bool,
     /// An issue is on its way.
     creating: bool,
 }
 
 impl Shown {
-    pub(super) fn read(app: &A, task: &TaskItem) -> Shown {
+    /// `held`: an agent has the item now. The panel tells it apart from the item, whose own field it
+    /// leaves empty.
+    pub(super) fn read(app: &A, task: &TaskItem, held: bool) -> Shown {
         let s = app.st.borrow();
         Shown {
             repository: s.github.clone(),
@@ -37,6 +42,7 @@ impl Shown {
             pull: s.pulls.get(&task.id).cloned(),
             work: worktree::work(&app.store, &task.id).ok().flatten(),
             folder: s.folder.is_some(),
+            agent: !held && can_start(app, task),
             creating: app.creating.borrow().contains(&task.id),
         }
     }
@@ -70,6 +76,16 @@ pub(super) fn fill(app: &A, slot: &gtk::Box, task: &TaskItem, shown: &Shown) {
             why.set_margin_top(4);
             slot.append(&why);
         }
+    }
+    if shown.agent {
+        let (a, id) = (app.clone(), task.id.clone());
+        let tip = "Shows what an agent would read, then starts it in your terminal";
+        let start = ui::button(&gtk::Label::new(Some("Start with Agent…")), "pill", tip, move || {
+            if let Some(task) = a.task(&id) {
+                start_with_agent(&a, &task);
+            }
+        });
+        slot.append(&prop("spark", "Agent", &start));
     }
     slot.set_visible(slot.first_child().is_some());
 }

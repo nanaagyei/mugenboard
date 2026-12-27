@@ -266,6 +266,17 @@ impl App {
         gtk::AlertDialog::builder().message(message).modal(true).build().show(Some(&self.win));
     }
 
+    /// `act` for an item the person moved: reaching In Progress may offer to start an agent on it.
+    pub fn act_move(self: &Rc<Self>, moved: Result<TaskItem, CoreError>) -> Option<TaskItem> {
+        let moved = self.act(moved)?;
+        // The window's copy is from before the move until the next idle.
+        let was = self.task(&moved.id).map(|task| task.status);
+        if moved.status == TaskStatus::Doing && was != Some(TaskStatus::Doing) {
+            dialogs::agents::offer(self, &moved);
+        }
+        Some(moved)
+    }
+
     /// Shows a failed store call, or redraws after one that worked.
     pub fn act<T>(self: &Rc<Self>, result: Result<T, CoreError>) -> Option<T> {
         match result {
@@ -483,7 +494,7 @@ impl App {
     /// Ctrl+[ and Ctrl+] move the selected work item to the top of the previous or next lane.
     pub fn move_selected(self: &Rc<Self>, step: isize) {
         let Some((task_id, lane_id, index)) = self.st.borrow().keyboard_move_target(step) else { return };
-        self.act(self.store.move_task(task_id, lane_id, index));
+        self.act_move(self.store.move_task(task_id, lane_id, index));
     }
 
     pub fn done_selected(self: &Rc<Self>) {

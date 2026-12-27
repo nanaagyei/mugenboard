@@ -302,10 +302,7 @@ impl GitHubHub {
 
     pub fn suggested_branch(&self, task_id: String) -> Result<String, CoreError> {
         let (task, project) = task_of(&self.store, task_id)?;
-        match worktree::work(&self.store, &task.id)? {
-            Some(work) if !work.branch.is_empty() => Ok(work.branch),
-            _ => worktree::suggested_branch(&self.store, &project, &task),
-        }
+        worktree::branch_for(&self.store, &project, &task)
     }
 
     pub fn unlink(&self, project_id: String) -> Result<(), CoreError> {

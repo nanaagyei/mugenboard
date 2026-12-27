@@ -309,6 +309,26 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
     Ok(Started { branch, folder, created: true })
 }
 
+/// The branch work on this task was started on, or the one `start` would suggest.
+pub fn branch_for(store: &ProjectStore, project: &Project, task: &TaskItem) -> Result<String, CoreError> {
+    match work(store, &task.id)? {
+        Some(work) if !work.branch.is_empty() => Ok(work.branch),
+        _ => suggested_branch(store, project, task),
+    }
+}
+
+/// The folder `start` uses for this branch: where it is checked out, or where it will be made.
+pub fn folder_for(store: &ProjectStore, project: &Project, branch: &str) -> Result<String, CoreError> {
+    let repository = store.project_repository(project.id.clone())?.ok_or_else(|| {
+        CoreError::invalid(format!("{} has no folder on this computer. Choose one in Project Settings.", project.key))
+    })?;
+    check_name(&repository, branch)?;
+    match folder_of(&repository, branch)? {
+        Some(folder) => Ok(folder),
+        None => Ok(new_folder(&repository, branch)?.to_string_lossy().into_owned()),
+    }
+}
+
 /// `<repository>.worktrees/<branch with dashes>`, beside the repository.
 fn new_folder(repository: &str, branch: &str) -> Result<PathBuf, CoreError> {
     let repository = Path::new(repository);

@@ -45,7 +45,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
 pub(crate) const FORK_MIGRATIONS: &[Migration] =
-    &[add_project_github, add_github_sync, add_task_work, add_pull_requests, add_agents];
+    &[add_project_github, add_github_sync, add_task_work, add_pull_requests, add_agents, add_project_brief];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -386,6 +386,18 @@ fn add_agents(conn: &Connection) -> Result<(), CoreError> {
          CREATE TABLE project_agent (
             project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
             agent TEXT NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
+/// What the person adds to every agent's brief in a project. This device only, like the rest of what
+/// agents are told by the person.
+fn add_project_brief(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE project_brief (
+            project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+            lines TEXT NOT NULL
          );",
     )?;
     Ok(())

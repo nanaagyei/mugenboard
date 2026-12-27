@@ -162,6 +162,12 @@ struct PaletteCommand: Identifiable {
                 commands.append(PaletteCommand(id: "task-start-work", title: "Start Work on \(id)…", symbol: "arrow.triangle.branch",
                                                shortcut: "⌃⌘B", keywords: "branch git worktree folder") { $0.taskStartingWork = task })
             }
+            if model.canStartAgent(task) {
+                commands.append(PaletteCommand(id: "task-start-agent", title: "Start with Agent on \(id)…", symbol: "sparkles",
+                                               shortcut: "⇧⌘B", keywords: "ai claude codex opencode gemini terminal") {
+                    $0.taskStartingAgent = task
+                })
+            }
             if model.canCreateGitHubIssue(task) {
                 commands.append(PaletteCommand(id: "task-github-issue", title: "Create GitHub Issue from \(id)…",
                                                symbol: "smallcircle.filled.circle", shortcut: "⌃⌘G", keywords: "send publish") {

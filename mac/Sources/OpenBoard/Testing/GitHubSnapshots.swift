@@ -102,6 +102,10 @@ extension SnapshotRunner {
             await captureGitHubSheet(model: model, window: window, output: output, name: "start-work") {
                 model.taskStartingWork = tasks[3]
             }
+            // The branch it suggests needs a real folder, so this shows what a missing one looks like.
+            await captureGitHubSheet(model: model, window: window, output: output, name: "start-with-agent") {
+                model.taskStartingAgent = tasks[3]
+            }
             model.selectedTaskID = nil
         }
         await captureGitHubSheet(model: model, window: window, output: output, name: "project-settings") {
@@ -136,6 +140,7 @@ extension SnapshotRunner {
         } dismiss: {
             model.gitHubProject = nil
             model.taskStartingWork = nil
+            model.taskStartingAgent = nil
             model.projectBeingEdited = nil
         } name: { "github-\(name)-\($0)" }
     }

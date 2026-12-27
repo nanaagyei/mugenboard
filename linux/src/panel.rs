@@ -513,7 +513,7 @@ pub fn build(app: &A) {
     };
 
     let attachments = if what.history { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
-    let github = github::Shown::read(app, &what.task);
+    let github = github::Shown::read(app, &what.task, agent.1.holds());
     let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
     links.retain(|link| link.connector != CONNECTOR);
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
@@ -688,7 +688,7 @@ pub fn build(app: &A) {
             &dropdown(&lane_names, lane_at, move |index| {
                 let Some(lane) = lanes.get(index) else { return };
                 let end = a.st.borrow().tasks.iter().filter(|t| t.lane_id == lane.id).count() as u32;
-                a.act(a.store.move_task(tid.clone(), lane.id.clone(), end));
+                a.act_move(a.store.move_task(tid.clone(), lane.id.clone(), end));
             }),
         ));
 

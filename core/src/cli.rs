@@ -82,6 +82,11 @@ pub fn run(mut args: Vec<String>) -> i32 {
             batch_stdin(&store, connector.as_ref())
         }
         Command::Agents(words) => match crate::agents::command::run(&store, &words) {
+            Ok(Value::Null) => 0,
+            Ok(Value::String(text)) => {
+                println!("{text}");
+                0
+            }
             Ok(value) => {
                 println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
                 0

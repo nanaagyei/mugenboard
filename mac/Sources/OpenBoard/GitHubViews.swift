@@ -709,7 +709,7 @@ struct StartWorkSheet: View {
 
 // MARK: On a work item
 
-/// The issue, pull request, and branch of a task, in the task panel. Projects that use neither GitHub
+/// The issue, pull request, and branch of a task, and starting an agent on it, in the task panel. Projects that use neither GitHub
 /// nor Git don't see it.
 struct TaskGitHubSection: View {
     let model: AppModel
@@ -725,18 +725,27 @@ struct TaskGitHubSection: View {
     private var showsBranch: Bool { !branch.isEmpty || (task.status != .done && (isLinked || hasProjectFolder)) }
 
     var body: some View {
-        if showsIssue || found?.pull != nil || showsBranch {
+        let showsAgent = model.canStartAgent(task)
+        if showsIssue || found?.pull != nil || showsBranch || showsAgent {
             GlassGroup {
                 VStack(spacing: 0) {
                     if showsIssue {
                         PropertyRow("Issue", symbol: "smallcircle.filled.circle",
-                                    isLast: found?.pull == nil && !showsBranch) { issueControl }
+                                    isLast: found?.pull == nil && !showsBranch && !showsAgent) { issueControl }
                     }
                     if let pull = found?.pull {
-                        PropertyRow("Pull request", symbol: "arrow.triangle.pull", isLast: !showsBranch) { pullControl(pull) }
+                        PropertyRow("Pull request", symbol: "arrow.triangle.pull", isLast: !showsBranch && !showsAgent) { pullControl(pull) }
                     }
                     if showsBranch {
-                        PropertyRow("Branch", symbol: "arrow.triangle.branch", isLast: true) { branchControl }
+                        PropertyRow("Branch", symbol: "arrow.triangle.branch", isLast: !showsAgent) { branchControl }
+                    }
+                    if showsAgent {
+                        PropertyRow("Agent", symbol: "sparkles", isLast: true) {
+                            Button("Start with Agent…") { model.taskStartingAgent = task }
+                                .glassButton()
+                                .controlSize(.small)
+                                .help("Read what an agent would be told, then start it in your terminal")
+                        }
                     }
                 }
             }
@@ -893,6 +902,12 @@ struct GitHubPrompts: ViewModifier {
                 set: { model.taskStartingWork = $0?.task }
             )) { shown in
                 StartWorkSheet(model: model, task: shown.task)
+            }
+            .sheet(item: Binding(
+                get: { model.taskStartingAgent.map(StartingTask.init) },
+                set: { model.taskStartingAgent = $0?.task }
+            )) { shown in
+                StartAgentSheet(model: model, task: shown.task)
             }
             .confirmationDialog(
                 "Create an issue on GitHub?",

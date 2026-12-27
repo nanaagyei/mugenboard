@@ -1,7 +1,7 @@
 //! Everything that opens over the window: prompts, the work item and project forms, Settings,
 //! the Ctrl K bar, export, and import.
 
-mod agents;
+pub(crate) mod agents;
 mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
@@ -536,7 +536,22 @@ fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Projec
         }));
         body.append(&field(title, &row));
     }
-    body.append(&field("Agent", &agents::project_choice(app, project)));
+    let agent = ui::hbox(8);
+    let choice = agents::project_choice(app, project);
+    choice.set_hexpand(true);
+    agent.append(&choice);
+    let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+    agent.append(&ui::button(
+        &ui::lbl("Brief…", ""),
+        "pill",
+        "Lines of your own for every agent’s brief",
+        move || {
+            if let Some(parent) = weak.upgrade() {
+                agents::project_lines(&a, &parent, &p);
+            }
+        },
+    ));
+    body.append(&field("Agent", &agent));
     let (a, pid) = (app.clone(), project.id.clone());
     let read = move || {
         let path = a.store.project_repository(pid.clone()).ok().flatten();

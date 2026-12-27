@@ -173,15 +173,7 @@ struct Answer {
 fn run(mut command: Command, limit: Duration) -> std::io::Result<Answer> {
     detach(&mut command);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut tries = 0;
-    let mut child = loop {
-        match command.spawn() {
-            // A tool that is just being updated can't start for a moment.
-            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy && tries < 20 => tries += 1,
-            spawned => break spawned?,
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let mut child = spawn(&mut command)?;
     let (out, err) = (reading(child.stdout.take()), reading(child.stderr.take()));
     let deadline = Instant::now() + limit;
     let code = loop {
@@ -223,9 +215,21 @@ fn reading(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> 
     receiver
 }
 
+/// Starts a program, waiting a moment for one that is just being updated and can't start.
+pub(super) fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    for _ in 0..20 {
+        match command.spawn() {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {}
+            spawned => return spawned,
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    command.spawn()
+}
+
 /// Gives the program a session of its own: it can be stopped with all it started, and a shell that
 /// expects a terminal doesn't take over the one `mugen` runs in.
-fn detach(command: &mut Command) {
+pub(super) fn detach(command: &mut Command) {
     #[cfg(unix)]
     // SAFETY: between fork and exec only setsid runs, which is allowed there.
     unsafe {

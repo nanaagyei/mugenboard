@@ -4,14 +4,18 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{AgentHub, AgentProfile};
-use crate::agent::project_by_key;
+use super::launch::require_terminal;
+use super::{AgentHub, AgentProfile, AgentStart};
+use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
+use crate::worktree;
 
 const USAGE: &str = "mugen agents [--again] | default NAME|none [--project WEB] | \
                      add NAME PROGRAM [--title TEXT] [--open WORD]… [--headless WORD]… [--resume WORD]… \
-                     [--version-flag WORD]… | remove NAME";
+                     [--version-flag WORD]… | remove NAME | \
+                     start ID [--agent NAME] [--branch NAME] [--offline] | \
+                     brief ID [--agent NAME] [--branch NAME] | brief-lines KEY [TEXT] | terminal [COMMAND]";
 
 /// Runs `mugen agents …` and returns what to print.
 pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreError> {
@@ -39,8 +43,58 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             hub.remove_profile(name.into())?;
             Ok(json!({ "removed": name }))
         }
+        ["brief", id, ref options @ ..] => Ok(Value::String(planned(store, &hub, id, options)?.brief)),
+        ["start", id, ref options @ ..] => {
+            require_terminal()?;
+            hub.start_here(&planned(store, &hub, id, options)?)?;
+            Ok(Value::Null)
+        }
+        // What a terminal the app opened runs.
+        ["open", file] => super::launch::open_file(file).map(|()| Value::Null),
+        ["brief-lines", key] => Ok(json!(hub.project_brief(project_by_key(store, key)?.id)?)),
+        ["brief-lines", key, text] => {
+            let project = project_by_key(store, key)?;
+            hub.set_project_brief(project.id.clone(), text.into())?;
+            Ok(json!({ "project": project.key, "lines": hub.project_brief(project.id)? }))
+        }
+        ["terminal"] => Ok(json!({ "terminal": hub.terminal()? })),
+        ["terminal", command] => {
+            hub.set_terminal(command.into())?;
+            Ok(json!({ "terminal": hub.terminal()? }))
+        }
         _ => Err(CoreError::invalid(format!("Use: {USAGE}"))),
     }
+}
+
+/// A start as the command's words describe it; what they leave out is what the app would suggest.
+fn planned(store: &Arc<ProjectStore>, hub: &AgentHub, id: &str, options: &[&str]) -> Result<AgentStart, CoreError> {
+    let (project, task) = task_by_key(store, id)?;
+    let (mut agent, mut branch, mut offline) = (None, None, false);
+    let mut words = options.iter();
+    while let Some(option) = words.next() {
+        let mut value = || {
+            let word = words.next().map(|word| word.to_string());
+            word.ok_or_else(|| CoreError::invalid(format!("{option} needs a word after it.")))
+        };
+        match *option {
+            "--agent" => agent = Some(value()?),
+            "--branch" => branch = Some(value()?),
+            "--offline" => offline = true,
+            other => return Err(CoreError::invalid(format!("There is no option {other}. Use: {USAGE}"))),
+        }
+    }
+    let agent = match agent {
+        Some(agent) => agent,
+        None => hub
+            .suggested_agent(project.id.clone())?
+            .ok_or_else(|| CoreError::invalid("Choose an agent: --agent claude, or `mugen agents default claude`."))?,
+    };
+    let branch = match branch {
+        Some(branch) => branch,
+        None => worktree::branch_for(store, &project, &task)?,
+    };
+    let brief = hub.brief(task.id.clone(), agent.clone(), branch.clone())?;
+    Ok(AgentStart { task_id: task.id, agent, branch, offline, brief })
 }
 
 fn chosen(name: &str) -> Option<String> {

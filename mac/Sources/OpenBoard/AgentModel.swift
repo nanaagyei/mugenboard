@@ -8,18 +8,25 @@ import OpenBoardCore
 @Observable
 final class AgentModel {
     let hub: AgentHub
+    private let storePath: String
     private(set) var tools: [AgentTool] = []
     private(set) var profiles: [AgentProfile] = []
     private(set) var defaultID: String?
     private(set) var isLooking = false
+    /// The app that opens to run an agent; empty for the usual one.
+    private(set) var terminal = ""
+    /// Whether moving an item to In Progress asks about starting an agent.
+    private(set) var offersStart = false
     var problem: String?
 
     /// Counts the searches, so an answer that comes after a newer question is dropped.
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var isPretending = false
 
-    init(store: ProjectStore) {
+    init(store: ProjectStore, storePath: String) {
         hub = AgentHub(store: store)
+        self.storePath = storePath
+        reload()
     }
 
     /// Reads the names and the default, which takes no looking around.
@@ -27,6 +34,8 @@ final class AgentModel {
         if isPretending { return }
         profiles = (try? hub.profiles()) ?? []
         defaultID = (try? hub.defaultAgent()) ?? nil
+        terminal = (try? hub.terminal()) ?? ""
+        offersStart = (try? hub.offersStart()) ?? false
     }
 
     /// Looks for every agent. `again` also asks the login shell where programs are.
@@ -63,6 +72,29 @@ final class AgentModel {
 
     func setAgent(_ id: String?, of projectID: String) {
         change { try hub.setProjectAgent(projectId: projectID, id: id) }
+    }
+
+    func setTerminal(_ name: String) {
+        change { try hub.setTerminal(terminal: name) }
+    }
+
+    func setOffersStart(_ offers: Bool) {
+        change { try hub.setOffersStart(offers: offers) }
+    }
+
+    func briefLines(of projectID: String) -> String {
+        (try? hub.projectBrief(projectId: projectID)) ?? ""
+    }
+
+    func setBriefLines(_ lines: String, of projectID: String) {
+        change { try hub.setProjectBrief(projectId: projectID, lines: lines) }
+    }
+
+    /// Makes the branch's folder and opens the terminal there with the agent. Only for something the
+    /// person just did here. It fetches, so it runs off the main thread with a store of its own.
+    func start(_ start: AgentStart) async throws {
+        let path = storePath
+        try await offMain { try AgentHub(store: ProjectStore.open(path: path)).start(start: start) }
     }
 
     /// "Claude Code", or nothing for an agent that is gone.
@@ -134,5 +166,24 @@ struct AgentDraft {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+    }
+}
+
+extension AppModel {
+    /// An agent can start on an open item no other agent holds, in a project with a local folder.
+    func canStartAgent(_ task: TaskItem?) -> Bool {
+        guard let task, task.status != .done, !task.agentSession.holds else { return false }
+        return gitHub.projectsWithFolder.contains(task.projectId)
+    }
+
+    /// After the person moved an item to In Progress: opens Start with Agent when they turned that on
+    /// in Settings. It only asks; nothing starts by itself.
+    func offerAgent(on task: TaskItem, was: TaskStatus?) {
+        guard task.status == .doing, was != .doing, agents.offersStart, canStartAgent(task) else { return }
+        Task {
+            // The card is still on its way to its lane.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !isPresentingSomething { taskStartingAgent = task }
+        }
     }
 }
