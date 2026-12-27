@@ -83,6 +83,8 @@ final class AppModel {
     let connectorHub: ConnectorHub
     /// Who is signed in to GitHub, the linked projects, and what each task has there.
     let gitHub: GitHubModel
+    /// The AI tools on this Mac, and which one each project uses.
+    let agents: AgentModel
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -255,6 +257,7 @@ final class AppModel {
         self.defaults = defaults
         connectorHub = ConnectorHub(store: store, storePath: storePath)
         gitHub = GitHubModel(store: store, storePath: storePath)
+        agents = AgentModel(store: store)
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         lastSpaceID = defaults.string(forKey: SettingKey.lastProjectID)
         if defaults.choice(SettingKey.launchPage, default: LaunchPage.lastProject) == .lastProject,

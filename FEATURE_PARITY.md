@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (133 feature rows; a cell's first
+Counts generated mechanically from the tables below (135 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 108 | 12 | 13 | 133 |
-| Windows | 96 | 21 | 16 | 133 |
-| Linux | 46 | 54 | 33 | 133 |
+| macOS | 110 | 12 | 13 | 135 |
+| Windows | 96 | 21 | 18 | 135 |
+| Linux | 48 | 54 | 33 | 135 |
 
 Headline gaps:
 
@@ -187,6 +187,8 @@ Headline gaps:
 | Restore a single history change in GUI | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ❌ CLI (`restore-change`) |
 | Archive/restore task + archived-items view | ✅ sheet per project | ✅ dialog per project | ✅ page per project (rows cannot be opened) |
 | Delete archived task for good | ✅ always confirms (ignores the delete setting) | ✅ inline confirm | ✅ confirms |
+| See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ❌ CLI (`mugen agents`, `agents add`, `remove`) | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
+| Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ❌ CLI (`mugen agents default`) | ✅ Settings › Agents, Project settings |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |

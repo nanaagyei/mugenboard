@@ -9,6 +9,7 @@ extension SettingsTab {
         case .board: "Board"
         case .data: "Data"
         case .gitHub: "GitHub"
+        case .agents: "Agents"
         case .connectors: "Connectors"
         case .icon: "Icon"
         }
@@ -22,6 +23,7 @@ extension SettingsTab {
         case .board: "rectangle.split.3x1"
         case .data: "externaldrive"
         case .gitHub: "arrow.triangle.pull"
+        case .agents: "terminal"
         case .connectors: "puzzlepiece.extension"
         case .icon: "app.dashed"
         }
@@ -193,6 +195,14 @@ extension SettingEntry {
         id: "gitHubProjects", pane: .gitHub, title: "Linked projects",
         keywords: "github repository repositories issues sync pull requests")
 
+    // Agents
+    static let agentTools = SettingEntry(
+        id: "agentTools", pane: .agents, title: "Agents on this Mac",
+        keywords: "ai claude code codex opencode gemini cli installed version command add")
+    static let defaultAgent = SettingEntry(
+        id: "defaultAgent", pane: .agents, title: "Default agent",
+        keywords: "ai claude code codex opencode gemini cli project")
+
     // Icon
     static let appIconLook = SettingEntry(
         id: SettingKey.appIconLook, pane: .icon, title: "Look", section: appIconSection,
@@ -220,6 +230,7 @@ extension SettingEntry {
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
         gitHubAccount, gitHubProjects,
+        agentTools, defaultAgent,
         appIconLook, appIcon,
     ]
 }

@@ -1874,6 +1874,8 @@ pub enum Command {
     Batch,
     /// `openboard connector …`, its words as given.
     Connector(Vec<String>),
+    /// `mugen agents …`, its words as given.
+    Agents(Vec<String>),
     /// `mugen github …`, its words as given.
     GitHub(Vec<String>),
     /// Delete needs `--yes`; without it the command explains instead.
@@ -1893,6 +1895,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     let Some((command, rest)) = args.split_first() else { return Ok(Command::Help) };
     if command == "connector" {
         return Ok(Command::Connector(rest.to_vec()));
+    }
+    if command == "agents" {
+        return Ok(Command::Agents(rest.to_vec()));
     }
     if command == "github" {
         return Ok(Command::GitHub(rest.to_vec()));

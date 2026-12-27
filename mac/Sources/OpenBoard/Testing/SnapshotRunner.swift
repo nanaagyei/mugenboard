@@ -165,6 +165,7 @@ enum SnapshotRunner {
                     capture(settings, to: output.appending(path: "settings-\(tab.rawValue)-\(mode).png"))
                 }
                 await captureGitHubSettings(model: model, settings: settings, mode: mode, output: output)
+                await captureAgentSettings(model: model, settings: settings, mode: mode, output: output)
                 // The Inbox row folded open: its own file (typed or chosen), project, and lane.
                 if model.connector(withID: "inbox") != nil {
                     model.revealedSetting = SettingEntry.connectorID("inbox", "file")

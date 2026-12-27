@@ -61,6 +61,8 @@ struct ProjectSettingsView: View {
                     if commit() { model.showGitHub(for: draft, connectingAgain: connectingAgain) }
                 }
 
+                ProjectAgentSection(model: model, projectID: draft.id)
+
                 Section("Icon") {
                     IconPicker(icon: $draft.icon)
                         .padding(-12)

@@ -1,6 +1,7 @@
 //! Everything that opens over the window: prompts, the work item and project forms, Settings,
 //! the Ctrl K bar, export, and import.
 
+mod agents;
 mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
@@ -516,8 +517,8 @@ pub fn edit_project(app: &A, project: Option<Project>) {
     window.present();
 }
 
-/// The project's folder on this computer and its repository on GitHub. Both save at once, in
-/// windows of their own; the rows read them again when the settings come back to the front.
+/// The project's folder on this computer, its repository on GitHub, and its agent. All save at once,
+/// the first two in windows of their own; those rows read them again when the settings come back to the front.
 fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Project) {
     let (folder, github) = (ui::lbl("", ""), ui::lbl("", ""));
     for (title, value, action) in [("Folder", &folder, "Choose…"), ("GitHub", &github, "Set Up…")] {
@@ -535,6 +536,7 @@ fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Projec
         }));
         body.append(&field(title, &row));
     }
+    body.append(&field("Agent", &agents::project_choice(app, project)));
     let (a, pid) = (app.clone(), project.id.clone());
     let read = move || {
         let path = a.store.project_repository(pid.clone()).ok().flatten();
@@ -748,6 +750,15 @@ pub fn settings(app: &A) {
     data.append(&ui::text_button("Import…", "pill", move || import(&a)));
     body.append(&field("Data", &data));
     body.append(&field("GitHub", &github::account(app, &window)));
+    let (a, parent) = (app.clone(), window.downgrade());
+    body.append(&field(
+        "Agents",
+        &ui::text_button("Manage…", "pill", move || {
+            if let Some(parent) = parent.upgrade() {
+                agents::agents(&a, &parent);
+            }
+        }),
+    ));
     let (a, parent) = (app.clone(), window.downgrade());
     body.append(&field(
         "Connectors",

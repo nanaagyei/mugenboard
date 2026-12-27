@@ -1,6 +1,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod agent;
+pub mod agents;
 mod apply;
 mod attachments;
 pub mod cli;
