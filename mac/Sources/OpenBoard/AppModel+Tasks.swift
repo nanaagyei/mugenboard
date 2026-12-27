@@ -34,6 +34,7 @@ extension AppModel {
                 draft.moduleID = moduleFilter
             }
             draft.labelIDs = labelFilter.intersection(labels(forProject: projectID).map(\.id))
+            draft.assigneeID = filteredAssignee
         }
         taskDraft = draft
     }
@@ -55,6 +56,9 @@ extension AppModel {
         attempt { try store.updateTask(task: task) }
         if !draft.labelIDs.isEmpty {
             attempt { try store.setTaskLabels(taskId: task.id, labelIds: Array(draft.labelIDs)) }
+        }
+        if let person = draft.assigneeID {
+            attempt { try store.setAssignee(taskId: task.id, memberId: person) }
         }
         reloadTasks()
         return true
@@ -103,6 +107,9 @@ extension AppModel {
         if Set(base.labelIds) != draft.labelIDs {
             attempt { try store.setTaskLabels(taskId: id, labelIds: Array(draft.labelIDs)) }
         }
+        if draft.assigneeID != base.assigneeId {
+            attempt { try store.setAssignee(taskId: id, memberId: draft.assigneeID) }
+        }
         if draft.laneID != base.laneId, let lane = lanes(forProject: task.projectId).first(where: { $0.id == draft.laneID }) {
             moveTask(id, to: lane, at: 0)
         }
@@ -122,6 +129,9 @@ extension AppModel {
             let filteredLabels = labelFilter.intersection(labels.map(\.id))
             if !filteredLabels.isEmpty {
                 attempt { try store.setTaskLabels(taskId: task.id, labelIds: Array(filteredLabels)) }
+            }
+            if let filteredAssignee {
+                attempt { try store.setAssignee(taskId: task.id, memberId: filteredAssignee) }
             }
         }
         reloadTasks()

@@ -51,8 +51,8 @@ struct HomeAgenda {
     }
 
     init(_ model: AppModel) {
-        let all = model.tasks, filter = model.homeFilter, blocked = model.blockedTaskIDs
-        self.init(tasks: filter.isActive ? all.filter { filter.matches($0, blocked: blocked) } : all, projectIDs: model.projects.map(\.id))
+        let all = model.tasks, filter = model.homeFilter, blocked = model.blockedTaskIDs, mine = model.myMemberIDs
+        self.init(tasks: filter.isActive ? all.filter { filter.matches($0, blocked: blocked, mine: mine) } : all, projectIDs: model.projects.map(\.id))
         if filter.isActive {
             openCounts = Dictionary(grouping: all.filter { $0.status != .done }, by: \.projectId).mapValues(\.count)
         }

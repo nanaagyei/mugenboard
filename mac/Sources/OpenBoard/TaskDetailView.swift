@@ -178,6 +178,9 @@ struct TaskDetailView: View {
                                 Text(draft.priority.title)
                             }
                         }
+                        if task.assigneeId != nil || model.showsPeople(inProject: task.projectId) {
+                            PropertyRow("Assignee", symbol: "person") { assigneeControl }
+                        }
                         PropertyRow("Labels", symbol: "tag", wraps: true) { labelEditor }
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
@@ -286,6 +289,22 @@ struct TaskDetailView: View {
             if draft.commitId != old.commitId,
                !(new.commitId?.hasPrefix(draft.commitId ?? "") ?? false) { next.commitId = draft.commitId }
             if next != draft { draft = next }
+        }
+    }
+
+    /// Saves at once, apart from the draft: it isn't a field of the task's own row.
+    private var assigneeControl: some View {
+        HStack(spacing: 8) {
+            // Beside the menu, since a menu's label drops shapes.
+            if let person = model.assignee(of: task) { PersonPicture(person, size: 20) }
+            GlassPicker("Assignee", selection: Binding(
+                get: { task.assigneeId }, set: { model.assign(task, to: $0) }
+            )) {
+                Text("No one").tag(String?.none)
+                ForEach(model.people(inProject: task.projectId), id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            } current: {
+                Text(model.assignee(of: task)?.name ?? "No one").lineLimit(1)
+            }
         }
     }
 
@@ -522,7 +541,7 @@ private struct ChangeRow: View {
 
     /// Who made the change, and what became of one that came from elsewhere.
     private var source: String? {
-        let who = change.actor.isEmpty ? nil : change.actor
+        let who = change.who.isEmpty ? nil : change.who
         let outcome: String? = switch change.outcome {
         case "applied": "synced"
         case "older": "not applied: a newer edit won"

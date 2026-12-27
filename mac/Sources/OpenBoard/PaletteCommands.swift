@@ -160,6 +160,18 @@ struct PaletteCommand: Identifiable {
                     $0.requestDelete(task)
                 },
             ]
+            if !model.isMine(task) {
+                commands.append(PaletteCommand(id: "task-assign-me", title: "Assign \(id) to Me", symbol: "person",
+                                               shortcut: "⇧⌘M", keywords: "assignee person take") { $0.assignToMe(task) })
+            }
+            for member in model.people(inProject: task.projectId) where !member.isMe && member.id != task.assigneeId {
+                commands.append(PaletteCommand(id: "task-assign-\(member.id)", title: "Assign \(id) to \(member.name)", symbol: "person",
+                                               keywords: "assignee person give") { $0.assign(task, to: member.id) })
+            }
+            if task.assigneeId != nil {
+                commands.append(PaletteCommand(id: "task-unassign", title: "Unassign \(id)", symbol: "person.slash",
+                                               keywords: "assignee person no one") { $0.assign(task, to: nil) })
+            }
             if model.canStartWork(task) {
                 commands.append(PaletteCommand(id: "task-start-work", title: "Start Work on \(id)…", symbol: "arrow.triangle.branch",
                                                shortcut: "⌃⌘B", keywords: "branch git worktree folder") { $0.taskStartingWork = task })

@@ -115,7 +115,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var pane: some View {
         switch tab {
-        case .general: GeneralSettings()
+        case .general: GeneralSettings(model: model)
         case .appearance: AppearanceSettings()
         case .sidebar: SidebarSettings()
         case .board: BoardSettings()
@@ -150,6 +150,7 @@ struct SettingsView: View {
 }
 
 private struct GeneralSettings: View {
+    let model: AppModel?
     @AppStorage(SettingKey.commitDestination) private var commitDestination: CommitDestination = .openboard
     @AppStorage(SettingKey.launchPage) private var launchPage: LaunchPage = .lastProject
     @AppStorage(SettingKey.newTaskPosition) private var newTaskPosition: NewTaskPosition = .bottom
@@ -157,6 +158,7 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            if let model { YouSection(model: model) }
             Picker(SettingEntry.launchPage.title, selection: $launchPage) {
                 ForEach(LaunchPage.allCases) { Text($0.title).tag($0) }
             }
@@ -400,6 +402,7 @@ struct CardPropertyToggles: View {
     @AppStorage(SettingKey.showLabels) private var showsLabels = true
     @AppStorage(SettingKey.showDueDate) private var showsDueDate = true
     @AppStorage(SettingKey.showModule) private var showsModule = true
+    @AppStorage(SettingKey.showAssignee) private var showsAssignee = true
 
     var body: some View {
         Toggle(SettingEntry.showTaskID.title, isOn: $showsID)
@@ -412,6 +415,8 @@ struct CardPropertyToggles: View {
             .settingAnchor(.showDueDate)
         Toggle(SettingEntry.showModule.title, isOn: $showsModule)
             .settingAnchor(.showModule)
+        Toggle(SettingEntry.showAssignee.title, isOn: $showsAssignee)
+            .settingAnchor(.showAssignee)
     }
 }
 

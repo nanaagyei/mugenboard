@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (142 feature rows; a cell's first
+Counts generated mechanically from the tables below (147 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 118 | 11 | 13 | 142 |
-| Windows | 96 | 22 | 24 | 142 |
-| Linux | 55 | 55 | 32 | 142 |
+| macOS | 123 | 11 | 13 | 147 |
+| Windows | 95 | 23 | 29 | 147 |
+| Linux | 60 | 55 | 32 | 147 |
 
 Headline gaps:
 
@@ -147,6 +147,8 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ❌ CLI (`mugen tasks --assignee`) | ✅ same as macOS |
+| My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ❌ CLI (`mugen tasks --assignee me`) | ✅ a My tasks block |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
@@ -187,10 +189,13 @@ Headline gaps:
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
 | Commit ID set/view/unlink in GUI | ✅ field with resolve, unlink, copy full hash; Show/Hide Commit Date ⌥⌘D | ✅ link, change, unlink, and copy full hash in the task panel | ❌ GUI; values preserved untouched through edits / CLI |
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |
-| History tab per task | ✅ actor + sync outcome (applied/older/refused) | ✅ actor, relative time, and sync outcome (applied/older/refused/renumbered) | ✅ actor and sync outcome when recorded |
+| History tab per task | ✅ who (“Ama”, “Claude for Ama”) + sync outcome (applied/older/refused) | ◐ the tool only, not the person; relative time, and sync outcome (applied/older/refused/renumbered) | ✅ who and sync outcome when recorded |
 | Restore a single history change in GUI | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ❌ CLI (`restore-change`) |
 | Archive/restore task + archived-items view | ✅ sheet per project | ✅ dialog per project | ✅ page per project (rows cannot be opened) |
 | Delete archived task for good | ✅ always confirms (ignores the delete setting) | ✅ inline confirm | ✅ confirms |
+| Your name, emoji picture, and color | ✅ Settings › General | ❌ CLI (`mugen me`) | ✅ Settings › You |
+| People of a project: add, rename, This Is Me, remove, bring back | ✅ Project Settings | ❌ CLI (`mugen people`, `person-add`, `person-edit`, `person-remove`) | ✅ Project settings › Manage…, Ctrl+K |
+| Assign a work item to a person, shown on its card | ✅ task panel, sheet, context and Task menus, ⇧⌘M for yourself, ⌘K | ❌ CLI (`--assignee`) | ✅ task panel, form, card menu, Ctrl+Shift+A, Ctrl+Shift+M for yourself |
 | See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ❌ CLI (`mugen agents`, `agents add`, `remove`) | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
 | Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ❌ CLI (`mugen agents default`) | ✅ Settings › Agents, Project settings |
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ❌ CLI (`mugen agents start`, `brief`) | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |

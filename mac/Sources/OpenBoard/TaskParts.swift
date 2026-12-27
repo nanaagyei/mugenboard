@@ -64,6 +64,7 @@ struct TaskCard: View {
     var isBlocked = false
     var gitHub: GitHubTask?
     var agentRun: AgentRun?
+    var assignee: Member?
     /// In-place rename: the card shows a text field while `isRenaming`; a click on the title calls
     /// `onTitleClick`, and the field reports the new title (or `nil` for Escape) to `onRename`.
     var isRenaming = false
@@ -75,6 +76,7 @@ struct TaskCard: View {
     @AppStorage(SettingKey.showDueDate) private var showsDueDate = true
     @AppStorage(SettingKey.showLabels) private var showsLabels = true
     @AppStorage(SettingKey.showModule) private var showsModule = true
+    @AppStorage(SettingKey.showAssignee) private var showsAssignee = true
     @AppStorage(SettingKey.cardStyle) private var style: SurfaceStyle = .glass
     @ViewState private var isHovered = false
 
@@ -110,12 +112,19 @@ struct TaskCard: View {
         let _ = { if DragProfile.active { DragProfile.taskBodies += 1 } }()
         #endif
         VStack(alignment: .leading, spacing: density.spacing) {
-            if showsID {
+            let person = showsAssignee ? assignee : nil
+            if showsID || person != nil {
                 HStack(spacing: 6) {
-                    KindIcon(kind: task.kind)
-                    Text(identifier)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    if showsID {
+                        KindIcon(kind: task.kind)
+                        Text(identifier)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let person {
+                        Spacer(minLength: 0)
+                        AssigneePicture(member: person)
+                    }
                 }
             }
             if isRenaming, let onRename {
@@ -237,6 +246,7 @@ struct TaskMenu: View {
         })) {
             ForEach(TaskKind.all, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
         }
+        AssignMenu(model: model, task: task)
         if !labels.isEmpty {
             Menu("Labels") {
                 ForEach(labels, id: \.id) { label in

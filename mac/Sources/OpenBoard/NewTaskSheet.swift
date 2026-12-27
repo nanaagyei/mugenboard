@@ -105,6 +105,16 @@ struct NewTaskSheet: View {
                         Button("No due date") { draft.dueDate = nil }
                     }
                 }
+                if draft.assigneeID != nil || model.people(inProject: draft.projectID).count > 1 {
+                    let people = model.people(inProject: draft.projectID)
+                    PropertyMenu(symbol: "person", title: people.first { $0.id == draft.assigneeID }?.name ?? "Assignee") {
+                        Picker("Assignee", selection: $draft.assigneeID) {
+                            Text("No one").tag(String?.none)
+                            ForEach(people, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                }
                 if !modules.isEmpty {
                     PropertyMenu(symbol: "shippingbox", title: modules.first { $0.id == draft.moduleID }?.name ?? "Module") {
                         Picker("Module", selection: $draft.moduleID) {

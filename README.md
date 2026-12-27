@@ -35,6 +35,9 @@ for the Windows and Linux shortcuts and differences between apps.
 lane makes room; ⌘] and ⌘[ move it a lane, ⌘↩ marks it done.
 - **Work items** with ids like `WEB-12`, four types, five priorities, colored labels, due dates,
 modules, and notes. Click a title to rename it in place (⇧⌘R).
+- **People**: say who works on a project, assign work items to them, and see their picture on the
+  card. Filter the board by person, find your own on Home, and History says who did what ("Claude
+  for Ama"). A board you use alone shows none of it.
 - **Task panel** beside the board with Details and **History**: every change to a work item, one
 entry per change, what it was and what it became, with the time.
 - **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,

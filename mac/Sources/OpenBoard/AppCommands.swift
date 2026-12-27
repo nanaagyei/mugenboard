@@ -243,6 +243,10 @@ struct AppCommands: Commands {
             Button("Attach File…") { if let model, let selectedTask { model.chooseAttachments(for: selectedTask) } }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(selectedTask == nil)
+            Button("Assign to Me") { if let model, let selectedTask { model.assignToMe(selectedTask) } }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(selectedTask == nil || selectedTask.map { model?.isMine($0) == true } == true)
+            if let model, let selectedTask { AssignMenu(model: model, task: selectedTask) }
             Divider()
             Button("Move to Next Lane") { moveSelectedTask(by: 1) }
                 .keyboardShortcut("]")

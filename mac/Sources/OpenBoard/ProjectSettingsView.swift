@@ -45,6 +45,8 @@ struct ProjectSettingsView: View {
                         .lineLimit(2...4)
                 }
 
+                ProjectPeopleSection(model: model, project: draft)
+
                 Section("Git repository") {
                     TextField("Local path", text: $repositoryPath, prompt: Text("/path/to/repository"))
                     HStack {

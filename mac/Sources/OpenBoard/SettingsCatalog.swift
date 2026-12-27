@@ -82,6 +82,9 @@ extension SettingEntry {
     }
 
     // General
+    static let you = SettingEntry(
+        id: "you", pane: .general, title: "Your name",
+        keywords: "person people profile me picture avatar emoji color assignee")
     static let launchPage = SettingEntry(
         id: SettingKey.launchPage, pane: .general, title: "Open at launch",
         keywords: "start startup open " + options(LaunchPage.self, \.title))
@@ -160,6 +163,9 @@ extension SettingEntry {
         keywords: "card deadline")
     static let showModule = SettingEntry(
         id: SettingKey.showModule, pane: .board, title: "Module", section: showOnCardsSection, keywords: "card")
+    static let showAssignee = SettingEntry(
+        id: SettingKey.showAssignee, pane: .board, title: "Assignee", section: showOnCardsSection,
+        keywords: "card person people picture")
     static let showBacklogColumn = SettingEntry(
         id: SettingKey.showBacklogColumn, pane: .board, title: "Show the Backlog as the first Kanban column",
         keywords: "lane hide")
@@ -231,10 +237,10 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        launchPage, newTaskPosition, commitDestination, confirmDeletes,
+        you, launchPage, newTaskPosition, commitDestination, confirmDeletes,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
-        cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,
+        cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
         gitHubAccount, gitHubProjects,
         agentTools, defaultAgent, agentTerminal, agentOffer,
