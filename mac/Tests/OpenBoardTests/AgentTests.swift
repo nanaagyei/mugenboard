@@ -55,16 +55,15 @@ final class AgentTests: XCTestCase {
         let project = try store.createProject(name: "Website")
         let lane = try store.lanes(projectId: project.id)[1]
         var task = try store.createTask(laneId: lane.id, title: "Header", atTop: false)
-        let agents = AgentModel(store: store, storePath: ":memory:")
-        XCTAssertNil(agents.current(on: task))
+        XCTAssertNil(AgentModel.current(in: [], on: task))
         func run(_ id: String, _ state: AgentRunState, at: Int64) -> AgentRun {
             AgentRun(id: id, taskId: task.id, agent: "claude", state: state, branch: "", folder: "", startedAt: at,
                      endedAt: nil, summary: "", note: "", isRunning: false, needsYou: false, canResume: false)
         }
-        agents.pretend(runs: [run("old", .stopped, at: 1), run("new", .review, at: 2)], files: [])
-        XCTAssertEqual(agents.current(on: task)?.id, "new")
-        XCTAssertEqual(agents.runs(on: task.id).map(\.id), ["new", "old"])
+        let runs = [run("old", .stopped, at: 1), run("new", .review, at: 2)]
+        XCTAssertEqual(AgentModel.current(in: runs, on: task)?.id, "new")
+        XCTAssertEqual(AgentModel.newestFirst(runs, on: task.id).map(\.id), ["new", "old"])
         task = try store.claimTask(id: task.id, agent: "codex", claim: nil, force: false)
-        XCTAssertNil(agents.current(on: task))
+        XCTAssertNil(AgentModel.current(in: runs, on: task))
     }
 }

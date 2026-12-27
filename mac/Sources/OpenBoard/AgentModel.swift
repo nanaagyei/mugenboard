@@ -117,13 +117,17 @@ final class AgentModel {
         if runs.contains(where: { $0.isRunning || $0.state == .starting }) { reloadRuns() }
     }
 
-    func runs(on taskID: String) -> [AgentRun] {
+    func runs(on taskID: String) -> [AgentRun] { Self.newestFirst(runs, on: taskID) }
+
+    static func newestFirst(_ runs: [AgentRun], on taskID: String) -> [AgentRun] {
         runs.filter { $0.taskId == taskID }.sorted { $0.startedAt > $1.startedAt }
     }
 
     /// The item's newest run, while there is something to say about it.
-    func current(on task: TaskItem) -> AgentRun? {
-        guard let run = runs(on: task.id).first, run.state != .done, run.state != .stopped else { return nil }
+    func current(on task: TaskItem) -> AgentRun? { Self.current(in: runs, on: task) }
+
+    static func current(in runs: [AgentRun], on task: TaskItem) -> AgentRun? {
+        guard let run = newestFirst(runs, on: task.id).first, run.state != .done, run.state != .stopped else { return nil }
         // Another agent may have the item by now, one that wasn't started from here.
         return task.agentSession.holds && task.agent != run.agent ? nil : run
     }
