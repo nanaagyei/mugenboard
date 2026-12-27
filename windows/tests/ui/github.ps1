@@ -167,10 +167,11 @@ foreach ($theme in 'light', 'dark') {
             Mode 'lost'
             Keys 'ctrl+alt+y'
             Wait 'github-not-syncing' 30000
-            Keys 'esc'
+            # The message over the page goes first; the button stays while the sync fails.
+            try { Invoke-Ui 'CloseButton' } catch { }
             Shot 'github-not-syncing'
             Invoke-Ui 'github-not-syncing'
-            Wait 'project-github'
+            Wait 'project-github-sync'
             Ui scroll-into-view 'project-github-sync' | Out-Null
             Shot 'github-project-problem'
             Mode 'ok'

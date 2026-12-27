@@ -32,7 +32,7 @@ internal sealed class GitHubDialog
         this.model = model;
         this.project = project;
         hub = model.GitHub;
-        dialog = new ContentDialog { CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary }.Id("github-dialog");
+        dialog = new ContentDialog { CloseButtonText = "Cancel" }.Id("github-dialog");
         dialog.Resources["ContentDialogMaxWidth"] = 640.0;
         dialog.Resources["ContentDialogMaxHeight"] = 760.0;
         // A click on the window behind it, on the way back from the browser, would stop the waiting.
@@ -112,10 +112,12 @@ internal sealed class GitHubDialog
         var count = stage == Stage.Issues && hub.Preview.Value is { } preview ? choice.Chosen(preview.Issues).Count : 0;
         dialog.PrimaryButtonText = stage switch
         {
-            Stage.Repository => "Link Repository",
+            Stage.Repository when hub.Repositories.Value is { Count: > 0 } => "Link Repository",
             Stage.Issues when hub.Preview.Value is { Issues.Count: > 0 } => $"Import {IssueChoice.Count(count)}",
             _ => "",
         };
+        // The dialog highlights its main button only when this changes while there is one.
+        dialog.DefaultButton = dialog.PrimaryButtonText.Length > 0 ? ContentDialogButton.Primary : ContentDialogButton.None;
         dialog.IsPrimaryButtonEnabled = working is null && (stage == Stage.Repository ? picked is not null : count > 0);
         body.IsEnabled = working is null;
         workingHost.Content = working is null ? null : GitHubParts.Waiting(working);

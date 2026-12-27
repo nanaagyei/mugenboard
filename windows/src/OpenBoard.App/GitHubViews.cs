@@ -159,7 +159,7 @@ internal sealed partial class GitHubAccountView : UserControl
         else if (hub.Account.Value is { } account)
             Content = Ui.Columns("*,auto,auto",
                 Ui.Column(2, Ui.Text($"Signed in as {account.Login}").Id("github-account"),
-                    account.UsesGh ? Ui.Caption("With the GitHub command’s sign-in") : null),
+                    account.UsesGh ? Ui.Caption("With the GitHub command’s sign-in") : null).Align(vertical: VerticalAlignment.Center),
                 account.UsesGh ? null : GitHubParts.AccessButton(hub),
                 Ui.Button("Disconnect…", () => _ = Disconnect()).Margin(8, 0, 0, 0).Id("github-disconnect"));
         else Content = new GitHubSignInView(hub);
@@ -201,7 +201,7 @@ internal sealed partial class GitHubProjectsView : UserControl
                 Parts.ProjectIcon(project, 18).Margin(0, 0, 10, 0),
                 Ui.Column(2, Ui.Text(project.Name),
                     link.Problem is { } problem ? Ui.Text(problem.Message, 12, null, Ui.Caution, wrap: true) : null),
-                Ui.Caption(link.Repository).Margin(12, 0, 0, 0)).Id($"github-project-{project.Key}"));
+                Ui.Caption(link.Repository).Margin(12, 0, 0, 0).Id($"github-project-{project.Key}")));
         }
         if (column.Children.Count == 0) column.Children.Add(Ui.Caption("No project is linked to a repository yet."));
         Content = column;
@@ -342,7 +342,7 @@ internal static class TaskGitHub
     }
 
     private static Grid Property(string name, string glyph, FrameworkElement control) =>
-        Ui.Columns("108,*", Ui.Row(6, Ui.Icon(glyph, 13, Ui.TextSecondary), Ui.Text(name, 13, null, Ui.TextSecondary)), control);
+        Ui.Columns("100,*", Ui.Row(6, Ui.Icon(glyph, 13, Ui.TextSecondary), Ui.Text(name, 13, null, Ui.TextSecondary)), control);
 
     private static Button Start(AppModel model, TaskItem task) =>
         Ui.Button("Start Work…", () => model.TaskStartingWork = task).Tip("Make a branch in a folder of its own (Ctrl+Alt+B)").Id("panel-start-work");

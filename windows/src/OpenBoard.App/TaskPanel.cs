@@ -290,7 +290,7 @@ public sealed class TaskPanel
         var label = Ui.Text(name, 13, null, Ui.TextSecondary);
         propertyIcons.Add(icon);
         propertyLabels.Add(label);
-        return Ui.Columns("84,*", Ui.Row(6, icon, label), control);
+        return Ui.Columns("100,*", Ui.Row(6, icon, label), control);
     }
 
     private void ApplyTheme()
