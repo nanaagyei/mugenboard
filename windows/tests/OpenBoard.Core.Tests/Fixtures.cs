@@ -20,6 +20,9 @@ public sealed class TempStore : IDisposable
     public void Dispose()
     {
         Store.Dispose();
+        // Git keeps its objects read-only, and Windows doesn't delete such files.
+        foreach (var file in new DirectoryInfo(Folder).EnumerateFiles("*", SearchOption.AllDirectories))
+            if (file.IsReadOnly) file.IsReadOnly = false;
         try { Directory.Delete(Folder, recursive: true); }
         catch (IOException) { }
     }
