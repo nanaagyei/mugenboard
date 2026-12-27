@@ -90,9 +90,9 @@ internal sealed partial class ConnectorsPage : UserControl
         foreach (var permission in proposal.Permissions)
         {
             permissions.Children.Add(Ui.Columns("auto,*,auto",
-                Ui.Icon(permission.IsNew ? "\uE710" : "\uE73E", 12, permission.IsNew ? Ui.Accent : Ui.TextSecondary).Margin(0, 0, 10, 0),
+                Ui.Icon(permission.IsNew ? "\uE710" : "\uE73E", 12, permission.IsNew ? Ui.AccentText : Ui.TextSecondary).Margin(0, 0, 10, 0),
                 Ui.Text(permission.Means, 14, wrap: true),
-                permission.IsNew && isUpdate ? Ui.Text("New", 12, FontWeights.SemiBold, Ui.Accent).Margin(8, 0, 0, 0) : null));
+                permission.IsNew && isUpdate ? Ui.Text("New", 12, FontWeights.SemiBold, Ui.AccentText).Margin(8, 0, 0, 0) : null));
         }
         var dialog = new ContentDialog
         {
@@ -180,7 +180,7 @@ internal sealed partial class ConnectorRow : UserControl
         };
         summary.Id($"connector-summary-{id}");
         var header = Ui.Columns("auto,*,auto",
-            Ui.Icon("\uE71B", 18, Ui.Accent).Margin(0, 0, 14, 0),
+            Ui.Icon("\uE71B", 18, Ui.AccentText).Margin(0, 0, 14, 0),
             Ui.Column(2, Ui.Row(8, name, version, dot.Tip("Needs a look")), Ui.Row(8, progress, summary)),
             power.Margin(12, 0, 0, 0)).Margin(0, 10, 0, 10);
         var body = Ui.Column(14, switchRefused);
