@@ -284,12 +284,14 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
                     };
                     slot.append(&ui::wrapped(text, "", WIDE));
                     slot.append(&to_copy(&shown, &link, "Copy Link"));
-                    slot.append(&ui::wrapped(
+                    let next = if for_me {
+                        "When you open it there, you get a code. Compare it with the one here, then let that computer \
+                         in under People. The link isn’t shown again."
+                    } else {
                         "When they open it, they get a code. Ask them for it by phone or in person, then let them in \
-                         under People. The link isn’t shown again.",
-                        "dim small",
-                        WIDE,
-                    ));
+                         under People. The link isn’t shown again."
+                    };
+                    slot.append(&ui::wrapped(next, "dim small", WIDE));
                 }
                 Err(error) => slot.append(&ui::wrapped(&error, "problem", WIDE)),
             }
