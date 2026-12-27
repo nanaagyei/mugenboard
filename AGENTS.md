@@ -118,6 +118,10 @@ mugen connector reset ID --yes                  back to just added: settings, se
                                                     and what it keeps (`connector-state`) go; it's off
 mugen connector serve                           run turned-on connectors by their mode until stopped
                                                     (when the app isn't open; one of the two at a time)
+mugen github login [--gh]                       connect GitHub: prints a code to enter on github.com and
+                                                    waits (--gh uses the `gh` command's sign-in instead);
+                                                    for the user to run, not an agent
+mugen github status | logout                    who is connected; forget the sign-in on this computer
 mugen mcp                                       run as an MCP server on stdin and stdout
 ```
 

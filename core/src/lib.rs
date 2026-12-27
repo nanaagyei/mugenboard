@@ -13,6 +13,7 @@ mod external_import;
 mod feed;
 pub mod ffi;
 mod git;
+pub mod github;
 mod model;
 mod restore;
 mod search;

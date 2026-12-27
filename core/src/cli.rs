@@ -81,6 +81,13 @@ pub fn run(mut args: Vec<String>) -> i32 {
             store.set_actor(cli_actor());
             batch_stdin(&store, connector.as_ref())
         }
+        Command::GitHub(words) => match crate::github::command::run(&store_path, &words) {
+            Ok(value) => {
+                println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+                0
+            }
+            Err(error) => fail(&error.to_string()),
+        },
         Command::Connector(words) => match crate::connector::command::run(&store, &store_path, &words) {
             Ok(Value::String(text)) => {
                 print!("{text}");
@@ -139,6 +146,7 @@ fn check_command(manifest: &crate::connector::Manifest, command: &Command) -> Re
         Command::Apply => guard::check_apply(manifest),
         Command::Mcp => Err(guard::refuse(manifest, "serve MCP")),
         Command::Connector(_) => Err(guard::refuse(manifest, "add, change, or run connectors")),
+        Command::GitHub(_) => Err(guard::refuse(manifest, "use the GitHub sign-in")),
         Command::Batch | Command::Help | Command::Refused(_) => Ok(()),
     }
 }

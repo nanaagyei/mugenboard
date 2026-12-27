@@ -9,4 +9,6 @@ mappin = "mappin"
 PN = "PN"
 
 [default.extend-identifiers]
+# The public client id of Mugen's GitHub App.
+Iv23liN6uiJMcd2onlu6 = "Iv23liN6uiJMcd2onlu6"
 WriteableBitmap = "WriteableBitmap"
