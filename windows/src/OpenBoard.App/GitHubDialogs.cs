@@ -50,6 +50,7 @@ internal sealed class GitHubDialog
         dialog.Opened += (_, _) =>
         {
             hub.Changed += Update;
+            Update();
             _ = hub.LoadAccount();
         };
         dialog.Closed += (_, _) =>
@@ -282,7 +283,7 @@ internal sealed class GitHubDialog
         // Closed meanwhile: a failure still has to be seen.
         else if (isClosed) model.ErrorMessage = problem.Message;
         else ShowProblem(problem);
-        if (!isClosed) Buttons();
+        Update();
     }
 }
 

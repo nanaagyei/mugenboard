@@ -67,7 +67,12 @@ internal sealed partial class GitHubSignInView : UserControl
         this.hub = hub;
         IsTabStop = false;
         Draw();
-        Loaded += (_, _) => hub.Changed += Update;
+        Loaded += (_, _) =>
+        {
+            hub.Changed += Update;
+            // What came between drawing and showing.
+            Update();
+        };
         Unloaded += (_, _) => hub.Changed -= Update;
     }
 
@@ -178,7 +183,11 @@ internal sealed partial class GitHubProjectsView : UserControl
         this.model = model;
         IsTabStop = false;
         Draw();
-        Loaded += (_, _) => model.GitHub.Changed += Draw;
+        Loaded += (_, _) =>
+        {
+            model.GitHub.Changed += Draw;
+            Draw();
+        };
         Unloaded += (_, _) => model.GitHub.Changed -= Draw;
     }
 
@@ -223,6 +232,7 @@ internal sealed partial class ProjectGitHubView : UserControl
         Loaded += (_, _) =>
         {
             model.GitHub.Changed += Update;
+            Update();
             clock.Start();
         };
         Unloaded += (_, _) =>
