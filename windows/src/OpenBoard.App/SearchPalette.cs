@@ -224,7 +224,7 @@ public sealed class SearchPalette
         items.AddRange(matching.Select(command => new Item("a-" + command.Id, Section.Actions, Command: command)));
         if (query.Length > 0)
         {
-            items.AddRange(SettingEntry.Matching(query).Take(6).Select(entry => new Item("s-" + entry.Id, Section.Settings, Setting: entry)));
+            items.AddRange(SettingEntry.Matching(query, Model.Connectors.All).Take(6).Select(entry => new Item("s-" + entry.Id, Section.Settings, Setting: entry)));
         }
         actionsFirst = words.Length > 0 && matching.Any(command =>
             command.Title.ToLowerInvariant().Split(' ').FirstOrDefault()?.StartsWith(words[0], StringComparison.Ordinal) == true);

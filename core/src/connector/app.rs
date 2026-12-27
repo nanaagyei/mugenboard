@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use crate::store::ProjectStore;
 /// How long Validate and a menu's options may take.
 const QUESTION_LIMIT: Duration = Duration::from_secs(60);
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorField {
     pub key: String,
     pub label: String,
@@ -40,7 +41,7 @@ pub struct ConnectorField {
     pub options_from: String,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorValue {
     pub key: String,
     /// The saved value as JSON, or none; never a secret's value.
@@ -48,7 +49,7 @@ pub struct ConnectorValue {
     pub secret_saved: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorActionInfo {
     pub id: String,
     pub label: String,
@@ -57,21 +58,21 @@ pub struct ConnectorActionInfo {
 }
 
 /// What a run asked the person; each choice runs one of its actions (`run_action`).
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorQuestion {
     pub title: String,
     pub message: String,
     pub choices: Vec<ConnectorChoice>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorChoice {
     pub action: String,
     pub label: String,
     pub destructive: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorPermission {
     pub name: String,
     pub means: String,
@@ -79,7 +80,7 @@ pub struct ConnectorPermission {
     pub is_new: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorRun {
     pub call: String,
     pub started_at: i64,
@@ -90,7 +91,7 @@ pub struct ConnectorRun {
     pub setting: String,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorInfo {
     pub id: String,
     pub name: String,
@@ -131,13 +132,13 @@ pub struct ConnectorInfo {
     pub folder: String,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorProjectInfo {
     pub enabled: bool,
     pub values: Vec<ConnectorValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorProposal {
     pub id: String,
     pub name: String,
@@ -149,7 +150,7 @@ pub struct ConnectorProposal {
 }
 
 /// What Validate or an action answered.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorAnswer {
     pub ok: bool,
     pub message: String,
@@ -157,7 +158,7 @@ pub struct ConnectorAnswer {
     pub setting: String,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record, serde::Serialize)]
 pub struct ConnectorOption {
     pub value: String,
     pub label: String,
@@ -168,6 +169,22 @@ struct Live {
     generation: u64,
     /// Running connectors: their newest status line and progress.
     running: HashMap<String, (String, Option<f64>)>,
+    /// The switch that stops each action going on; the scheduler has those of the runs.
+    actions: HashMap<String, Arc<AtomicBool>>,
+}
+
+impl Live {
+    /// Takes the status and progress a connector's line gives.
+    fn saw(&mut self, id: &str, line: &Value) {
+        let entry = self.running.entry(id.to_string()).or_default();
+        if let Some(status) = line.get("status").and_then(Value::as_str) {
+            entry.0 = status.to_string();
+        }
+        if let Some(progress) = line.get("progress").and_then(Value::as_f64) {
+            entry.1 = Some(progress.clamp(0.0, 1.0));
+        }
+        self.generation += 1;
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -284,10 +301,86 @@ impl ConnectorHub {
         super::command::setting(&self.store, &self.store_path)
     }
 
-    /// A question to the program (check, options), answered within a minute.
-    fn ask(&self, id: &str, call: &Call) -> Result<super::runner::Outcome, CoreError> {
-        let outcome = self.connectors.call(id, call, &self.setting()?, Some(QUESTION_LIMIT), None, |_| {})?;
-        Ok(outcome)
+    /// A question to the program (check, options), answered within a minute, or until `stop`.
+    fn ask(&self, id: &str, call: &Call, stop: &AtomicBool) -> Result<super::runner::Outcome, CoreError> {
+        self.connectors.call(id, call, &self.setting()?, Some(QUESTION_LIMIT), Some(stop), |_| {})
+    }
+
+    /// `check`, until `stop` turns true.
+    pub(crate) fn check_until(&self, id: &str, stop: &AtomicBool) -> Result<ConnectorAnswer, CoreError> {
+        let outcome = self.ask(id, &Call::Check, stop)?;
+        let answer = outcome.answer.unwrap_or(Value::Null);
+        let ok = answer.get("ok").and_then(Value::as_bool).unwrap_or(false) && outcome.error.is_empty();
+        let message = answer
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| if ok { "Connected.".into() } else { outcome.error.clone() });
+        Ok(ConnectorAnswer {
+            ok,
+            message: if message.is_empty() { "It didn't answer.".into() } else { message },
+            setting: outcome.setting,
+        })
+    }
+
+    /// `options`, until `stop` turns true.
+    pub(crate) fn options_until(
+        &self,
+        id: &str,
+        name: String,
+        stop: &AtomicBool,
+    ) -> Result<Vec<ConnectorOption>, CoreError> {
+        let outcome = self.ask(id, &Call::Options(name), stop)?;
+        if !outcome.error.is_empty() {
+            return Err(CoreError::invalid(outcome.error));
+        }
+        let listed = outcome.answer.as_ref().and_then(|answer| answer.get("options")).and_then(Value::as_array);
+        Ok(listed
+            .into_iter()
+            .flatten()
+            .filter_map(|option| match option {
+                Value::String(value) => Some(ConnectorOption { value: value.clone(), label: value.clone() }),
+                Value::Object(fields) => {
+                    let value = fields.get("value").and_then(Value::as_str)?.to_string();
+                    let label = fields.get("label").and_then(Value::as_str).unwrap_or(&value).to_string();
+                    Some(ConnectorOption { value, label })
+                }
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// `run_action`, until `stop` turns true; `seen` gets each line the connector says.
+    pub(crate) fn run_action_until(
+        &self,
+        id: &str,
+        action: String,
+        input: Option<String>,
+        stop: &Arc<AtomicBool>,
+        seen: impl Fn(&Value),
+    ) -> Result<ConnectorAnswer, CoreError> {
+        let call = Call::Action { id: action, input: input.map(Into::into) };
+        let setting = self.setting()?;
+        {
+            let mut live = lock(&self.live);
+            live.running.insert(id.to_string(), (String::new(), None));
+            live.actions.insert(id.to_string(), Arc::clone(stop));
+            live.generation += 1;
+        }
+        let outcome = self.connectors.call(id, &call, &setting, None, Some(stop), |line| {
+            lock(&self.live).saw(id, line);
+            seen(line);
+        });
+        {
+            let mut live = lock(&self.live);
+            live.running.remove(id);
+            live.actions.remove(id);
+            live.generation += 1;
+        }
+        let outcome = outcome?;
+        let ok = outcome.exit_code == Some(0) && outcome.error.is_empty();
+        Ok(ConnectorAnswer { ok, message: if ok { outcome.status } else { outcome.error }, setting: outcome.setting })
     }
 }
 
@@ -328,15 +421,7 @@ impl ConnectorHub {
                     Event::Started { id } => {
                         live.running.insert(id, (String::new(), None));
                     }
-                    Event::Line { id, line } => {
-                        let entry = live.running.entry(id).or_default();
-                        if let Some(status) = line.get("status").and_then(Value::as_str) {
-                            entry.0 = status.to_string();
-                        }
-                        if let Some(progress) = line.get("progress").and_then(Value::as_f64) {
-                            entry.1 = Some(progress.clamp(0.0, 1.0));
-                        }
-                    }
+                    Event::Line { id, line } => live.saw(&id, &line),
                     Event::Ended { id, .. } => {
                         live.running.remove(&id);
                     }
@@ -368,7 +453,9 @@ impl ConnectorHub {
             scheduler.shutdown();
         }
         lock(&self.github).take();
-        lock(&self.live).running.clear();
+        let mut live = lock(&self.live);
+        live.running.clear();
+        live.actions.values().for_each(|stop| stop.store(true, Ordering::Relaxed));
     }
 
     /// Goes up whenever something about the connectors changed; the app reloads when it moves.
@@ -538,8 +625,11 @@ impl ConnectorHub {
         }
     }
 
-    /// Stops its run (an `always` connector starts again after a pause while it's on).
+    /// Stops its run (an `always` connector starts again after a pause while it's on) or its action.
     pub fn stop_run(&self, id: String) {
+        if let Some(stop) = lock(&self.live).actions.get(&id) {
+            stop.store(true, Ordering::Relaxed);
+        }
         if let Some(scheduler) = lock(&self.scheduler).as_ref() {
             scheduler.stop_run(&id);
         }
@@ -547,69 +637,18 @@ impl ConnectorHub {
 
     /// Validate. Blocks for up to a minute: call it off the main thread.
     pub fn check(&self, id: String) -> Result<ConnectorAnswer, CoreError> {
-        let outcome = self.ask(&id, &Call::Check)?;
-        let answer = outcome.answer.unwrap_or(Value::Null);
-        let ok = answer.get("ok").and_then(Value::as_bool).unwrap_or(false) && outcome.error.is_empty();
-        let message = answer
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .filter(|message| !message.is_empty())
-            .unwrap_or_else(|| if ok { "Connected.".into() } else { outcome.error.clone() });
-        Ok(ConnectorAnswer {
-            ok,
-            message: if message.is_empty() { "It didn't answer.".into() } else { message },
-            setting: outcome.setting,
-        })
+        self.check_until(&id, &AtomicBool::new(false))
     }
 
     /// The choices of an `options_from` menu. Blocks for up to a minute.
     pub fn options(&self, id: String, name: String) -> Result<Vec<ConnectorOption>, CoreError> {
-        let outcome = self.ask(&id, &Call::Options(name))?;
-        if !outcome.error.is_empty() {
-            return Err(CoreError::invalid(outcome.error));
-        }
-        let listed = outcome.answer.as_ref().and_then(|answer| answer.get("options")).and_then(Value::as_array);
-        Ok(listed
-            .into_iter()
-            .flatten()
-            .filter_map(|option| match option {
-                Value::String(value) => Some(ConnectorOption { value: value.clone(), label: value.clone() }),
-                Value::Object(fields) => {
-                    let value = fields.get("value").and_then(Value::as_str)?.to_string();
-                    let label = fields.get("label").and_then(Value::as_str).unwrap_or(&value).to_string();
-                    Some(ConnectorOption { value, label })
-                }
-                _ => None,
-            })
-            .collect())
+        self.options_until(&id, name, &AtomicBool::new(false))
     }
 
-    /// Runs one of its actions, with the chosen file or folder. Blocks until it ends.
+    /// Runs one of its actions, with the chosen file or folder. Blocks until it ends, or until
+    /// `stop_run`.
     pub fn run_action(&self, id: String, action: String, input: Option<String>) -> Result<ConnectorAnswer, CoreError> {
-        let call = Call::Action { id: action, input: input.map(Into::into) };
-        let live = Arc::clone(&self.live);
-        let started = id.clone();
-        {
-            let mut live = lock(&live);
-            live.running.insert(started.clone(), (String::new(), None));
-            live.generation += 1;
-        }
-        let outcome = self.connectors.call(&id, &call, &self.setting()?, None, None, |line| {
-            if let Some(status) = line.get("status").and_then(Value::as_str) {
-                let mut live = lock(&live);
-                live.running.entry(started.clone()).or_default().0 = status.to_string();
-                live.generation += 1;
-            }
-        });
-        {
-            let mut live = lock(&live);
-            live.running.remove(&id);
-            live.generation += 1;
-        }
-        let outcome = outcome?;
-        let ok = outcome.exit_code == Some(0) && outcome.error.is_empty();
-        Ok(ConnectorAnswer { ok, message: if ok { outcome.status } else { outcome.error }, setting: outcome.setting })
+        self.run_action_until(&id, action, input, &Arc::default(), |_| {})
     }
 
     /// The end of its log.

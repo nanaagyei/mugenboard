@@ -515,8 +515,17 @@ public sealed class SidebarView
         button.PointerCaptureLost += (_, _) => dots.DispatcherQueue.TryEnqueue(Reset);
     }
 
+    private bool showsAttention;
+
+    /// Shows or hides the button for a connector that needs a look.
+    public void ConnectorsChanged()
+    {
+        if (showsAttention != Model.Connectors.NeedsAttention) RenderSpaceBar();
+    }
+
     private void RenderSpaceBar()
     {
+        showsAttention = Model.Connectors.NeedsAttention;
         spaceBar.Children.Clear();
         spaceBar.ColumnDefinitions.Clear();
         spaceBar.Padding = new Thickness(4, 2, 4, 6);
@@ -584,7 +593,15 @@ public sealed class SidebarView
         add.Foreground = secondaryInk;
         add.Margin = new Thickness(0, 0, 6, 0);
         add.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(add, 2);
+        if (showsAttention)
+        {
+            spaceBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var alert = Ui.IconButton("\uE71B", "A connector needs a look",
+                () => shell.OpenSettings(SettingsTab.Connectors), 16).Id("connector-attention");
+            Grid.SetColumn(alert, 2);
+            spaceBar.Children.Add(alert);
+        }
+        Grid.SetColumn(add, showsAttention ? 3 : 2);
         spaceBar.Children.Add(add);
         var index = Model.Projects.ToList().FindIndex(project => project.Id == current);
         if (index > 3) scroller.Loaded += (_, _) => scroller.ChangeView((index - 3) * 38, null, null, true);

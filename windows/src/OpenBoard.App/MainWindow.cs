@@ -174,13 +174,21 @@ public sealed class MainWindow : Window
             UpdateChromeTheme();
             RenderNow();
         };
-        poll.Tick += (_, _) => model.PollOutsideChanges();
+        poll.Tick += (_, _) =>
+        {
+            model.PollOutsideChanges();
+            model.Connectors.Poll();
+            // In Settings the question is on the connector's row already.
+            if (settingsWindow is null) model.OfferConnectorQuestion();
+        };
         poll.Start();
         void RunBackup() => _ = Backups.RunIfDueAsync(model.StorePath, Settings,
             message => DispatcherQueue.TryEnqueue(() => model.ErrorMessage = message));
         backups.Tick += (_, _) => RunBackup();
         backups.Start();
         if (!launch.IsTest) RunBackup();
+        model.Connectors.Changed += Sidebar.ConnectorsChanged;
+        model.Connectors.Start();
         AppWindow.Closing += (_, _) => IsClosing = true;
         Closed += (_, _) =>
         {
@@ -192,6 +200,9 @@ public sealed class MainWindow : Window
             sidebarMotion.Stop();
             inspectorMotion.Stop();
             settingsWindow?.Close();
+            // Last, after what was still being typed in Settings is saved.
+            try { model.Connectors.Stop(); }
+            catch (CoreException error) { Program.Log(error.Message); }
         };
         Activated += (_, e) =>
         {

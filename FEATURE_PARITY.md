@@ -28,18 +28,18 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 127 | 11 | 13 | 151 |
-| Windows | 95 | 23 | 33 | 151 |
+| Windows | 101 | 23 | 27 | 151 |
 | Linux | 64 | 55 | 32 | 151 |
 
 Headline gaps:
 
-- **macOS** is the most complete GUI (only one with full connector management, commit details,
-  read-only outside-link chips, notes with drawn diagrams and tables like Linux). Board
+- **macOS** is the most complete GUI (connectors, GitHub, agents, and sharing all have screens;
+  notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
-- **Windows** matches macOS on everyday features but is capped by its bridge:
-  `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI. Its notes
-  don't draw diagrams and tables yet, and shared projects are only in the command.
+- **Windows** matches macOS on everyday features and on connectors. GitHub, people, agents, and
+  shared projects are only in the command: `core/src/ffi.rs` doesn't have those hubs yet. Its notes
+  don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -168,7 +168,7 @@ Headline gaps:
 |---|---|---|---|
 | Cross-project search: projects, tasks, modules | ✅ core-ranked; 40 tasks, ≤8 projects, ≤8 modules | ✅ core-ranked; 40 tasks, ≤8 projects, ≤8 modules | ◐ core `search`; 12 tasks, ≤8 projects, ≤8 modules; list doesn't scroll |
 | Settings reachable from palette | ✅ opens pane, scrolls, highlights row | ✅ opens pane and highlights the card | ❌ settings are not searchable |
-| Palette command breadth | ✅ ~28 command builders (navigation, project, tab, layout, swimlanes, task actions, connectors), expanded per project/lane; no import/export | ✅ same set minus connector and Swimlanes commands (25 builders); no import/export | ◐ 11 hardcoded commands (work item links, new item/project, home, Kanban, List, sidebar, settings, configure connectors, export, import), matched by title substring, no keywords |
+| Palette command breadth | ✅ ~28 command builders (navigation, project, tab, layout, swimlanes, task actions, connectors), expanded per project/lane; no import/export | ✅ same set minus Swimlanes, with Run All Connectors (26 builders); no import/export | ◐ 11 hardcoded commands (work item links, new item/project, home, Kanban, List, sidebar, settings, configure connectors, export, import), matched by title substring, no keywords |
 | Labels as search results | ❌ (label names are match fields, not results) | ✅ opens the label's board; the project's name or key narrows it | ❌ |
 | Empty-query project switcher | ✅ all projects + 2 new commands | ✅ all projects + 2 new commands | ❌ only the 11 commands; results appear on typing, above the commands |
 
@@ -183,7 +183,7 @@ Headline gaps:
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ❌ CLI (`mugen github login`, `status`, `logout`) | ✅ Settings › GitHub, with the code to copy |
 | Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ❌ CLI (`mugen github link`, `import`) | ✅ Project Settings › GitHub: search, tick issues, filter by label |
-| Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ❌ CLI (`mugen github sync --follow`, `create`) | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
+| Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ❌ CLI (`mugen github sync`, `create`); projects linked there sync once a minute while the app is open | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
 | Start Work (a branch in its own folder) | ◐ ⌃⌘B or the task panel; removing the folder is CLI only (`mugen remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
 | Pull request state on a task, Done when it merges | ✅ on cards and in the task panel | ❌ CLI (`mugen github sync --follow`, `show`) | ✅ on cards and in the task panel |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
@@ -239,12 +239,12 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Connector management GUI (install, fields, secrets, permissions, schedule, test, actions, log, run/stop, reset) | ✅ Settings › Connectors, full manifest-field rendering | ❌ CLI (`bin\mugen.exe connector …`) | ◐ Settings lists installed connectors, missing settings and Run now for enabled one-shot jobs; Ctrl+K → Configure connectors edits global scalar fields and secrets. Other operations use the CLI |
-| Per-project connector enable + settings | ✅ in Project Settings | ❌ CLI (`connector enable/set … --project`) | ❌ CLI (`connector enable/set … --project`) |
-| Scheduler runs while the app is open | ✅ in-process hub, 1s generation poll | ❌ run `connector serve` separately | ❌ run `connector serve` separately |
-| Attention indicator outside Settings | ✅ puzzle button appears in the bottom bar while a connector needs attention | ❌ | ❌ |
-| Run All Connectors from menu/palette | ✅ ⌥⌘R | ❌ CLI (`connector run ID` each, or `connector serve`) | ❌ CLI (`connector run ID` each, or `connector serve`) |
-| Connector questions (e.g. S3 Sync's Send or Discard after rejoining) | ✅ dialog over the window with Decide Later, and on the connector's row | ❌ CLI (`connector run ID` prints it; `--action` answers) | ❌ CLI (`connector run ID` prints it; `--action` answers) |
+| Connector management GUI (install, fields, secrets, permissions, schedule, test, actions, log, run/stop, reset) | ✅ Settings › Connectors, full manifest-field rendering | ✅ Settings › Connectors (Ctrl+Alt+K), full manifest-field rendering | ◐ Settings lists installed connectors, missing settings and Run now for enabled one-shot jobs; Ctrl+K → Configure connectors edits global scalar fields and secrets. Other operations use the CLI |
+| Per-project connector enable + settings | ✅ in Project Settings | ✅ in Project Settings | ❌ CLI (`connector enable/set … --project`) |
+| Scheduler runs while the app is open | ✅ in-process hub, 1s generation poll | ✅ in-process hub, 1s generation poll | ❌ run `connector serve` separately |
+| Attention indicator outside Settings | ✅ puzzle button appears in the bottom bar while a connector needs attention | ✅ the same button in the bottom bar | ❌ |
+| Run All Connectors from menu/palette | ✅ ⌥⌘R | ✅ Ctrl+F5, File menu, palette | ❌ CLI (`connector run ID` each, or `connector serve`) |
+| Connector questions (e.g. S3 Sync's Send or Discard after rejoining) | ✅ dialog over the window with Decide Later, and on the connector's row | ✅ dialog over the window with Decide Later, and on the connector's row | ❌ CLI (`connector run ID` prints it; `--action` answers) |
 
 ## 12. Keyboard, menus, platform & agent entry points
 
@@ -296,7 +296,8 @@ binary on all three platforms, and the GUIs above simply don't expose them.
     `create_project`, `update_task_from`, `restore_change`,
     `save_project_settings`, `suggest_project_key`, `rename_project`, repository and commit.
 - **FFI gaps:** the dispatch lacks `resolve_commit` (`set_task_commit` resolves on save), and the
-  connector hub (`connector/app.rs`) is UniFFI-only.
+  GitHub, agent, and sharing hubs (`github/app.rs`, `agents/`, `share/app.rs`) are UniFFI-only; `hub_*`
+  is the connector hub, and `job_*` runs any call that takes a while.
 
 ## Appendix B — Windows implementation and checks
 

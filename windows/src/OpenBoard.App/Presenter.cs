@@ -53,6 +53,7 @@ public sealed class Presenter
         Presentation.AddLink => $"add-link:{Model.TaskAddingLink?.Id}",
         Presentation.ModuleEditor => $"module:{Model.ModuleBeingEdited?.Id}",
         Presentation.NewModule => "new-module",
+        Presentation.ConnectorQuestion => $"connector:{Model.ConnectorAsking?.Id}",
         _ => null,
     };
 
@@ -89,6 +90,8 @@ public sealed class Presenter
         Presentation.ModuleEditor when Model.ModuleBeingEdited is { } module => Dialogs.ModuleEditor(shell, module, isNew: false),
         Presentation.NewModule when Model.SelectedProject is { } project =>
             Dialogs.ModuleEditor(shell, new Module { ProjectId = project.Id }, isNew: true),
+        Presentation.ConnectorQuestion when Model.ConnectorAsking is { Question: { } question } connector =>
+            Dialogs.ConnectorQuestion(shell, connector, question),
         _ => null,
     };
 
@@ -148,6 +151,7 @@ public sealed class Presenter
             case "add-link": Model.TaskAddingLink = null; break;
             case "module": Model.ModuleBeingEdited = null; break;
             case "new-module": Model.IsCreatingModule = false; break;
+            case "connector": Model.ConnectorAsking = null; break;
         }
     }
 

@@ -222,7 +222,7 @@ impl Connectors {
                     stopped = Some("Took too long and was stopped.");
                 }
                 if stopped.is_some() {
-                    let _ = child.kill();
+                    crate::process::kill(&mut child);
                 }
             }
             if exited_at.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
@@ -359,17 +359,45 @@ pub fn format_time(millis: i64) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-/// The command a connector calls back: this executable when it is the command (installed as `mugen`,
-/// also reachable as `openboard`), or the command beside the app (`Contents/Helpers/mugen`) when the
-/// app itself is running.
+/// The command a connector calls back: the one beside the app when the app itself is running, or this
+/// executable when it is the command (installed as `mugen`, also reachable as `openboard`).
 pub fn helper_path() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("mugen"));
-    let name = if cfg!(windows) { "mugen.exe" } else { "mugen" };
-    if exe.file_stem().is_some_and(|file| file == "mugen" || file == "openboard") {
-        return exe;
+    helper_for(&std::env::current_exe().unwrap_or_else(|_| PathBuf::from("mugen")), cfg!(windows))
+}
+
+/// On Windows the command is in `bin` beside the app; on a Mac it's in the bundle's `Helpers`. That
+/// place comes first: Windows ignores case, so the app can be started as `mugen.exe` too.
+fn helper_for(exe: &Path, windows: bool) -> PathBuf {
+    let beside_app = if windows {
+        exe.parent().map(|folder| folder.join("bin").join("mugen.exe"))
+    } else {
+        exe.parent().and_then(Path::parent).map(|contents| contents.join("Helpers").join("mugen"))
+    };
+    beside_app.filter(|path| path.is_file()).unwrap_or_else(|| exe.to_path_buf())
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    #[test]
+    fn a_connector_calls_the_command_beside_the_app() {
+        let root = std::env::temp_dir().join(format!("openboard-helper-{}", uuid::Uuid::new_v4()));
+        for (windows, app, command) in [
+            (true, "Mugen.exe", "bin/mugen.exe"),
+            (true, "mugen.exe", "bin/mugen.exe"),
+            (false, "Contents/MacOS/Mugen", "Contents/Helpers/mugen"),
+        ] {
+            let folder = root.join(uuid::Uuid::new_v4().to_string());
+            let (app, command) = (folder.join(app), folder.join(command));
+            assert_eq!(helper_for(&app, windows), app, "without the command, the app itself");
+            std::fs::create_dir_all(command.parent().unwrap()).unwrap();
+            std::fs::write(&command, "").unwrap();
+            assert_eq!(helper_for(&app, windows), command);
+            assert_eq!(helper_for(&command, windows), command, "the command runs itself");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
-    let beside_app = exe.parent().and_then(Path::parent).map(|contents| contents.join("Helpers").join(name));
-    beside_app.filter(|path| path.exists()).unwrap_or(exe)
 }
 
 #[cfg(all(test, unix))]

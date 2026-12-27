@@ -25,6 +25,48 @@ public static class Dialogs
         return dialog;
     }
 
+    /// What a connector's run asked, such as S3 Sync's Send or Discard after rejoining. Closing it is
+    /// Decide Later: it stays on the connector's row in Settings.
+    public static ContentDialog ConnectorQuestion(MainWindow shell, ConnectorInfo connector, ConnectorQuestion question)
+    {
+        var connectors = shell.Model.Connectors;
+        var choices = Ui.Column(8);
+        var dialog = new ContentDialog
+        {
+            Title = question.Title,
+            Content = Ui.Column(16,
+                question.Message.Length == 0 ? null : Ui.Text(question.Message, 14, wrap: true),
+                choices,
+                Ui.Caption($"Asked by {connector.Name}")),
+            CloseButtonText = "Decide Later",
+            DefaultButton = ContentDialogButton.Close,
+        }.Id("connector-question");
+        var isDecided = false;
+        foreach (var choice in question.Choices)
+        {
+            var button = Ui.Button(choice.Label, () =>
+            {
+                isDecided = true;
+                dialog.Hide();
+                _ = Answer(choice);
+            }).Id($"connector-question-{choice.Action}");
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (choice.Destructive) button.Foreground = Ui.Critical;
+            choices.Children.Add(button);
+        }
+        dialog.Closed += (_, _) =>
+        {
+            if (!isDecided) connectors.PutOff(connector);
+        };
+        return dialog;
+
+        async Task Answer(ConnectorChoice choice)
+        {
+            await connectors.Choose(connector.Id, choice);
+            if (connectors.Answer(connector.Id) is { Ok: false } failed) shell.Model.ErrorMessage = failed.Message;
+        }
+    }
+
     public static Style DangerButtonStyle()
     {
         var style = new Style(typeof(Button)) { BasedOn = (Style)Application.Current.Resources["AccentButtonStyle"] };

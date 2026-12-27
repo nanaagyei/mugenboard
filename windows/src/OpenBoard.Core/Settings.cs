@@ -349,7 +349,7 @@ public enum NewTaskPosition { Top, Bottom }
 
 public enum ThemeTint { Window, Sidebar, Off }
 
-public enum SettingsTab { General, Appearance, Sidebar, Board, Data, Icon }
+public enum SettingsTab { General, Appearance, Sidebar, Board, Data, Connectors, Icon }
 
 public enum AppIconStyle { Mugen, Columns, Roadmap, Checkmark, Stack, Cycle, Forward, Modules, Progress, Checklist, Focus }
 

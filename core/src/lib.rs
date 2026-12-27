@@ -18,6 +18,7 @@ pub mod github;
 mod model;
 mod people;
 pub mod picture;
+mod process;
 mod restore;
 mod search;
 pub mod share;

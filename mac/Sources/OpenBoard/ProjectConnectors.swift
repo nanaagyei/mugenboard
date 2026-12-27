@@ -38,12 +38,11 @@ private struct ProjectConnectorGroup: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if isOn {
-                ForEach(connector.projectSettings, id: \.key) { field in
-                    ConnectorFieldRow(model: model, connector: connector, field: field, projectID: projectID,
-                                      value: chosen?.values.first { $0.key == field.key },
-                                      error: connector.lastRun.flatMap { $0.setting == field.key && !$0.error.isEmpty ? $0.error : nil })
-                }
+            // Shown while it's off too: one that needs a setting can't be turned on before it's filled in.
+            ForEach(connector.projectSettings, id: \.key) { field in
+                ConnectorFieldRow(model: model, connector: connector, field: field, projectID: projectID,
+                                  value: chosen?.values.first { $0.key == field.key },
+                                  error: connector.lastRun.flatMap { $0.setting == field.key && !$0.error.isEmpty ? $0.error : nil })
             }
         } header: {
             Text("Connector: \(connector.name)")

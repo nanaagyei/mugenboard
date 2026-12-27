@@ -18,6 +18,14 @@ foreach ($file in $exe, $command) {
 $script:failures = @()
 $script:shot = 0
 
+# S3 Sync is set up and run in the app against the small S3 server of its own test.
+$samples = Resolve-Path (Join-Path $PSScriptRoot '../../../samples/connector/s3')
+$s3Port = 18473
+$s3Server = Start-Process -FilePath 'python' -ArgumentList (Join-Path $samples 'test.py'), '--serve', $s3Port -PassThru -WindowStyle Hidden
+# Secrets stay beside the test's store, not in this computer's Credential Manager.
+$env:OPENBOARD_SECRETS = 'file'
+$env:APP_PICK_FOLDER = "$samples"
+
 Add-Type -Namespace OpenBoardTests -Name Window -MemberDefinition @'
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool ShowWindowAsync(System.IntPtr window, int command);
@@ -39,6 +47,14 @@ function Click([string] $selector) { Ui click $selector | Out-Null }
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
 function Keys([string] $keys) { Ui focus | Out-Null; Ui send-keys $keys --via send-input | Out-Null; Start-Sleep -Milliseconds 400 }
 function Set-UiValue([string] $selector, [string] $text) { Ui set-value $selector $text | Out-Null }
+# Types into a field that saves when it loses focus.
+function Set-Field([string] $selector, [string] $text) {
+    Ui scroll-into-view $selector | Out-Null
+    Ui focus $selector | Out-Null
+    Set-UiValue $selector $text
+    Ui focus 'settings-search' | Out-Null
+    Start-Sleep -Milliseconds 300
+}
 function ShiftClick([string] $selector, [switch] $RightShift, [switch] $HoverFirst) {
     $vk = if ($RightShift) { [byte]0xA1 } else { [byte]0xA0 }
     $scan = if ($RightShift) { [byte]0x36 } else { [byte]0x2A }
@@ -544,7 +560,7 @@ foreach ($theme in @('light', 'dark')) {
         $script:appId = 'Mugen Settings'
         try {
             Wait 'settings-window' 15000
-            foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'icon') {
+            foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'icon', 'connectors') {
                 Invoke-Ui "settings-tab-$tab"
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"
@@ -561,9 +577,109 @@ foreach ($theme in @('light', 'dark')) {
         }
     }
 
+    Step 'connectors: set up and run S3 Sync' {
+        Invoke-Ui 'menu-file'
+        Invoke-Ui 'command-connectors'
+        $script:main = $script:appId
+        $script:appId = 'Mugen Settings'
+        try {
+            Wait 'connector-add'
+            Shot 'connectors-none'
+            Invoke-Ui 'connector-add'
+            Wait 'connector-add-dialog'
+            Shot 'connector-add'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'connector-add-dialog'
+            Wait 'connector-field-s3-endpoint'
+            Shot 'connector-added'
+
+            # It can't be turned on before it has what it needs, and says so.
+            Invoke-Ui 'connector-switch-s3'
+            Start-Sleep -Milliseconds 500
+            if ((Agent connector show s3).enabled) { throw 'S3 Sync turned on without its settings' }
+
+            Set-Field 'connector-field-s3-endpoint' "http://127.0.0.1:$s3Port"
+            Set-Field 'connector-field-s3-region' 'us-east-1'
+            Set-Field 'connector-field-s3-bucket' 'boards'
+            Set-Field 'connector-field-s3-prefix' "$theme/"
+            $secrets = [ordered]@{ access_key = 'test-access'; secret_key = 'wrong'; passphrase = 'correct horse battery staple' }
+            foreach ($key in $secrets.Keys) {
+                Set-UiValue "connector-field-s3-$key" $secrets[$key]
+                Invoke-Ui "connector-field-s3-$key-save"
+                Wait "connector-field-s3-$key-replace"
+            }
+
+            # Validate says what's wrong, then that it works.
+            Invoke-Ui 'connector-validate-s3'
+            Wait 'connector-answer-s3' 30000
+            if ((Ui get-property 'connector-answer-s3' --property Name) -notmatch 'Failed:') { throw 'A wrong secret key passed Validate' }
+            Ui scroll-into-view 'connector-validate-s3' | Out-Null
+            Shot 'connector-refused'
+            Invoke-Ui 'connector-field-s3-secret_key-replace'
+            Set-UiValue 'connector-field-s3-secret_key' 'test-secret/key+1'
+            Invoke-Ui 'connector-field-s3-secret_key-save'
+            Wait 'connector-field-s3-secret_key-replace'
+            Invoke-Ui 'connector-validate-s3'
+            $said = ''
+            foreach ($try in 1..30) {
+                Start-Sleep -Seconds 1
+                try { $said = Ui get-property 'connector-answer-s3' --property Name } catch { $said = '' }
+                if ($said -match 'Done:') { break }
+            }
+            if ($said -notmatch 'Done:') { throw "Validate did not succeed: $said" }
+            Shot 'connector-validated'
+
+            Invoke-Ui 'connector-switch-s3'
+            Start-Sleep -Seconds 1
+            if (-not (Agent connector show s3).enabled) { throw 'S3 Sync is not on' }
+            # Turning it on runs it at once; the button says Stop until that ends.
+            $run = $null
+            foreach ($first in $true, $false) {
+                $before = $run.started
+                if (-not $first) {
+                    Wait 'connector-run-s3' 30000
+                    Invoke-Ui 'connector-run-s3'
+                }
+                foreach ($try in 1..30) {
+                    Start-Sleep -Seconds 1
+                    $run = (Agent connector show s3).last_run
+                    if ($run -and $run.call -eq 'run' -and $run.started -ne $before) { break }
+                }
+                if ($run.started -eq $before) { throw 'S3 Sync did not run' }
+            }
+            if (-not $run -or $run.exit_code -ne 0 -or $run.error) { throw "S3 Sync did not run: $($run | ConvertTo-Json)" }
+            Write-Host "S3 Sync: $($run.status)"
+            Start-Sleep -Seconds 2
+            Shot 'connector-ran'
+
+            Invoke-Ui 'connector-more-s3'
+            Invoke-Ui 'connector-log-s3'
+            Wait 'connector-log-dialog'
+            Shot 'connector-log'
+            Invoke-Ui 'CloseButton'
+            Gone 'connector-log-dialog'
+
+            Set-UiValue 'settings-search' 'passphrase'
+            Wait 'settings-result-connector.s3.passphrase'
+            Invoke-Ui 'settings-result-connector.s3.passphrase'
+            Wait 'connector-field-s3-passphrase-replace'
+
+            Invoke-Ui 'connector-more-s3'
+            Invoke-Ui 'connector-remove-s3'
+            Wait 'confirmation'
+            Shot 'connector-remove'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'connector-field-s3-endpoint' 40000
+            Wait 'connector-add'
+        } finally {
+            $script:appId = $script:main
+        }
+    }
+
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
 }
+Stop-Process -Id $s3Server.Id -Force -ErrorAction SilentlyContinue
 
 if ($script:failures.Count -gt 0) {
     Write-Host "`n$($script:failures.Count) step(s) failed:`n  $($script:failures -join "`n  ")"
