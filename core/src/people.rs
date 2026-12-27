@@ -437,6 +437,15 @@ pub(crate) fn assign(
     db::task(conn, task_id)
 }
 
+/// What stands for someone without a picture: "AM" for Ama Mensah, "A" for Ama.
+#[uniffi::export]
+pub fn initials(name: &str) -> String {
+    let mut words = name.split_whitespace();
+    let first = words.next().and_then(|word| word.chars().next());
+    let last = words.next_back().and_then(|word| word.chars().next());
+    [first, last].into_iter().flatten().flat_map(char::to_uppercase).collect()
+}
+
 #[uniffi::export]
 impl ProjectStore {
     /// This device's person. An empty name when they haven't set one.
@@ -710,6 +719,7 @@ mod tests {
         store.update_task(TaskItem { title: "Header".into(), ..now(&store, &item) }).unwrap();
         assert_eq!(entry(&store, &item, "title").who, "github");
         assert_eq!(who("Ama", "cli"), "Ama (mugen command)");
+        assert_eq!(["Ama", " kofi  van der berg ", "", "élan"].map(initials), ["A", "KB", "", "É"]);
 
         // A rename shows on what they did before.
         store.set_actor("");

@@ -10,7 +10,7 @@ use gtk::{gdk, gio};
 use gtk4 as gtk;
 use openboard_core::agents::AgentRun;
 use openboard_core::github::import::CONNECTOR;
-use openboard_core::{AgentSession, Attachment, Lane, Module, OutsideLink, TaskItem, TaskLabel};
+use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel};
 
 use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Rgb};
@@ -25,6 +25,7 @@ struct What {
     lanes: Vec<Lane>,
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
+    people: Vec<Member>,
     key: String,
     tab: Tab,
     /// There is a Runs tab.
@@ -426,7 +427,7 @@ fn dropdown(options: &[&str], selected: usize, f: impl Fn(usize) + 'static) -> g
     menu
 }
 
-fn history_source(actor: &str, outcome: &str) -> String {
+fn history_source(who: &str, outcome: &str) -> String {
     let result = match outcome {
         "applied" => "synced",
         "older" => "not applied (a newer edit won)",
@@ -434,7 +435,7 @@ fn history_source(actor: &str, outcome: &str) -> String {
         "renumbered" => "renumbered",
         _ => "",
     };
-    [actor.trim(), result].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ")
+    [who.trim(), result].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
 #[test]
@@ -521,6 +522,7 @@ pub fn build(app: &A) {
             lanes: s.lanes.clone(),
             labels: s.labels.clone(),
             modules: s.modules.clone(),
+            people: s.people.iter().filter(|m| m.project_id == task.project_id).cloned().collect(),
             key: s.projects.iter().find(|p| p.id == s.pid).map(|p| p.key.clone()).unwrap_or_default(),
             tab,
             has_runs,
@@ -699,7 +701,7 @@ pub fn build(app: &A) {
             if !text.is_empty() {
                 entry.append(&ui::wrapped(&text, "", 44));
             }
-            let source = history_source(&change.actor, &change.outcome);
+            let source = history_source(&change.who, &change.outcome);
             if !source.is_empty() {
                 entry.append(&ui::wrapped(&source, "dim small", 44));
             }
@@ -740,6 +742,10 @@ pub fn build(app: &A) {
             "Priority",
             &dropdown(&prios, prio_at, move |i| a.edit_task(&tid, |t| t.priority = ui::PRIOS[i.min(4)])),
         ));
+
+        if crate::people::show_assignee(&what.people, &task) {
+            body.append(&prop("person", "Assignee", &crate::people::picker(app, &what.people, &task)));
+        }
 
         // Labels: the ones set as chips, and a "+" that lists them all with checkboxes.
         let labels = ui::hbox(5);

@@ -900,6 +900,11 @@ fn draw_icon(name: &str, cr: &cairo::Context) {
             poly(cr, &[(2.5, 4.8), (8.0, 8.0), (13.5, 4.8)]);
             poly(cr, &[(8.0, 8.0), (8.0, 14.2)]);
         }
+        "person" => {
+            circle(cr, 8.0, 5.2, 2.7);
+            cr.new_sub_path();
+            cr.arc(8.0, 14.2, 5.2, std::f64::consts::PI * 1.08, std::f64::consts::PI * 1.92);
+        }
         "tag" => {
             poly(cr, &[(2.5, 2.5), (8.0, 2.5), (13.5, 8.0), (8.0, 13.5), (2.5, 8.0)]);
             cr.close_path();

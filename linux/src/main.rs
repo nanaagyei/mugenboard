@@ -11,6 +11,7 @@ mod icons;
 mod markdown;
 mod pages;
 mod panel;
+mod people;
 mod pickers;
 mod runs;
 mod sidebar;
@@ -31,8 +32,8 @@ use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::{
-    CoreError, Lane, Module, OutsideLink, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem,
-    TaskKind, TaskLabel, TaskStatus,
+    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
+    SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
 };
 
 /// What the task panel shows of the selected item.
@@ -64,6 +65,8 @@ pub struct Filter {
     pub priorities: Vec<Priority>,
     pub labels: Vec<String>,
     pub module: Option<String>,
+    /// Member ids; an empty one stands for unassigned items.
+    pub people: Vec<String>,
     /// Only items that wait for another one.
     pub blocked: bool,
 }
@@ -86,7 +89,14 @@ impl Filter {
             && (self.priorities.is_empty() || self.priorities.contains(&task.priority))
             && (self.labels.is_empty() || self.labels.iter().any(|id| task.label_ids.contains(id)))
             && self.module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
+            && (self.people.is_empty() || self.people.contains(&task.assignee_id.clone().unwrap_or_default()))
             && (!self.blocked || blocked.contains(&task.id))
+    }
+
+    /// Who a new work item goes to while the board shows one person's items.
+    pub fn assignee(&self, people: &[Member]) -> Option<String> {
+        let [id] = self.people.as_slice() else { return None };
+        people.iter().any(|m| &m.id == id && m.state == MemberState::Active).then(|| id.clone())
     }
 
     /// Module and label IDs to auto-assign to a new work item, intersected with the project's
@@ -113,6 +123,10 @@ pub struct State {
     pub ready: Vec<TaskItem>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
+    /// Everyone who is or was in any project, since Home shows items of all of them.
+    pub people: Vec<Member>,
+    /// This computer's person, their name empty until it's set.
+    pub profile: Profile,
     /// The project's repository on GitHub, and why its last sync failed.
     pub github: Option<String>,
     pub github_problem: String,
@@ -130,8 +144,8 @@ pub struct State {
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
     pub accent: String,
-    /// What cards show: id, priority, due date, labels, module.
-    pub show: [bool; 5],
+    /// What cards show: id, priority, due date, labels, module, assignee.
+    pub show: [bool; 6],
     pub backlog_column: bool,
     pub swimlanes: usize,
     pub collapsed_rows: Vec<(String, SwimlaneMove)>,
@@ -222,6 +236,12 @@ fn apply_filter_to_task(store: &ProjectStore, state: &State, mut current: TaskIt
     if !label_ids.is_empty() {
         match store.set_task_labels(current.id.clone(), label_ids) {
             Ok(labeled) => current = labeled,
+            Err(error) => errors.push(error),
+        }
+    }
+    if let Some(member) = state.filter.assignee(&state.people) {
+        match store.set_assignee(current.id.clone(), Some(member)) {
+            Ok(assigned) => current = assigned,
             Err(error) => errors.push(error),
         }
     }
@@ -341,6 +361,8 @@ impl App {
         s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
+        s.people = self.store.members(None).unwrap_or_default();
+        s.profile = self.store.profile().unwrap_or_default();
         s.github = self.store.github_repository(&pid).ok().flatten();
         s.github_problem = sync::problem(&self.store, &pid).unwrap_or_default();
         s.folder = self.store.project_repository(pid.clone()).ok().flatten();
@@ -635,7 +657,7 @@ fn window_size_rejects_broken_settings() {
 fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
     state.sidebar = true;
     state.accent = "blue".into();
-    state.show = [true; 5];
+    state.show = [true; 6];
     state.backlog_column = true;
     state.done_days = 30;
     state.back_up_files = true;
@@ -871,6 +893,8 @@ fn build(application: &gtk::Application) {
             ("n", true, true, false) => dialogs::edit_project(&a, None),
             ("n", true, false, false) => dialogs::new_task(&a, None),
             ("o", true, false, false) => dialogs::edit_selected(&a),
+            ("m", true, true, false) => dialogs::people::assign_selected_to_me(&a),
+            ("a", true, true, false) => dialogs::people::assign_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
             ("j", true, true, false) => a.go(View::Agents),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
@@ -1030,6 +1054,18 @@ mod tests {
         let only_blocked = Filter { blocked: true, ..Filter::default() };
         assert!(only_blocked.active() && !only_blocked.matches(&updated, &HashSet::new()));
         assert!(only_blocked.matches(&updated, &HashSet::from([updated.id.clone()])));
+
+        // One person's items, or no one's; a new item goes to the one person shown.
+        let ben = store.add_member(project.id.clone(), "Ben".into()).unwrap();
+        let bens = Filter { people: vec![ben.id.clone()], ..Filter::default() };
+        assert!(!bens.matches(&updated, &HashSet::new()));
+        assert!(Filter { people: vec![String::new()], ..Filter::default() }.matches(&updated, &HashSet::new()));
+        let everyone = store.members(Some(project.id.clone())).unwrap();
+        let state = State { pid: project.id.clone(), filter: bens.clone(), people: everyone, ..Default::default() };
+        let (assigned, errors) = apply_filter_to_task(&store, &state, updated.clone());
+        assert!(errors.is_empty() && bens.matches(&assigned, &HashSet::new()));
+        let both = Filter { people: vec![ben.id, String::new()], ..Filter::default() };
+        assert_eq!(both.assignee(&state.people), None);
         let stored = store.tasks(project.id).unwrap().into_iter().find(|t| t.id == updated.id).unwrap();
         assert_eq!(stored.module_id.as_deref(), Some(launch.id.as_str()));
         assert_eq!(stored.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);
