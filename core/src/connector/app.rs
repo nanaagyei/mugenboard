@@ -15,6 +15,7 @@ use super::runner::{Call, helper_path};
 use super::scheduler::{Event, Scheduler, Timing};
 use super::{Connectors, Installed, Mode, missing};
 use crate::error::CoreError;
+use crate::github::sync::Watcher;
 use crate::store::ProjectStore;
 
 /// How long Validate and a menu's options may take.
@@ -175,6 +176,7 @@ pub struct ConnectorHub {
     store: Arc<ProjectStore>,
     store_path: String,
     scheduler: Mutex<Option<Scheduler>>,
+    github: Mutex<Option<Watcher>>,
     live: Arc<Mutex<Live>>,
 }
 
@@ -298,6 +300,7 @@ impl ConnectorHub {
             store,
             store_path,
             scheduler: Mutex::new(None),
+            github: Mutex::new(None),
             live: Arc::default(),
         })
     }
@@ -344,6 +347,9 @@ impl ConnectorHub {
         match started {
             Ok(started) => {
                 *scheduler = Some(started);
+                // GitHub's writes come through the store like any other process's, and the app
+                // reloads on those by itself.
+                *lock(&self.github) = Some(Watcher::start(Arc::clone(&self.store), self.store_path.clone(), |_| {}));
                 true
             }
             Err(_) => false,
@@ -355,6 +361,7 @@ impl ConnectorHub {
         if let Some(scheduler) = lock(&self.scheduler).take() {
             scheduler.shutdown();
         }
+        lock(&self.github).take();
         lock(&self.live).running.clear();
     }
 
@@ -675,7 +682,14 @@ mod tests {
         let store_path = dir.join("store.sqlite").to_string_lossy().into_owned();
         let store = ProjectStore::open(store_path.clone()).unwrap();
         let project = store.create_project("Web".into()).unwrap();
-        let hub = ConnectorHub { connectors, store, store_path, scheduler: Mutex::new(None), live: Arc::default() };
+        let hub = ConnectorHub {
+            connectors,
+            store,
+            store_path,
+            scheduler: Mutex::new(None),
+            github: Mutex::new(None),
+            live: Arc::default(),
+        };
 
         let proposal = hub.inspect(source.to_string_lossy().into()).unwrap();
         assert_eq!((proposal.installed_version.clone(), proposal.permissions[0].is_new), (None, true));

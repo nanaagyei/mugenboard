@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,15 @@ pub struct GitHub {
     secrets: Secrets,
     lock: PathBuf,
     gh: PathBuf,
+    rest: Mutex<Rest>,
+}
+
+/// What this process remembers between requests.
+#[derive(Default)]
+struct Rest {
+    token: Option<(String, i64)>,
+    /// Unix seconds; GitHub asked for no requests before then.
+    quiet_until: i64,
 }
 
 impl GitHub {
@@ -84,7 +94,14 @@ impl GitHub {
     }
 
     fn new(http: Http, client_id: &str, root: &Path, secrets: Secrets, gh: PathBuf) -> GitHub {
-        GitHub { http, client_id: client_id.into(), secrets, lock: root.join(".github.lock"), gh }
+        GitHub {
+            http,
+            client_id: client_id.into(),
+            secrets,
+            lock: root.join(".github.lock"),
+            gh,
+            rest: Mutex::default(),
+        }
     }
 
     /// Who is signed in, without asking GitHub.
@@ -156,6 +173,7 @@ impl GitHub {
     /// Forgets the session on this computer. The app stays allowed on GitHub until it is removed
     /// there (Settings, Applications), which can't be done from here without a secret.
     pub fn sign_out(&self) -> Result<(), CoreError> {
+        lock(&self.rest).token = None;
         let _lock = self.lock()?;
         self.secrets.delete(OWNER, SESSION)
     }
@@ -197,15 +215,57 @@ impl GitHub {
     /// Asks the API for `path` as the person signed in. Refusals about the sign-in or a limit are
     /// errors here; the caller looks at any other status.
     pub(super) fn get(&self, path: &str) -> Result<Answer, CoreError> {
-        let answer = self.http.get(path, &self.token()?)?;
-        match answer.status {
-            401 => Err(CoreError::invalid("GitHub no longer accepts this sign-in. Sign in again.")),
-            429 => Err(refused(&answer)),
-            403 if answer.body["message"].as_str().is_some_and(|text| text.contains("rate limit")) => {
-                Err(refused(&answer))
-            }
-            _ => Ok(answer),
+        self.ask(|http, token| http.get(path, token))
+    }
+
+    /// Runs one API request with a token, and keeps quiet for as long as GitHub asks for.
+    pub(super) fn ask(
+        &self,
+        request: impl FnOnce(&Http, &str) -> Result<Answer, CoreError>,
+    ) -> Result<Answer, CoreError> {
+        if let Some(wait) = self.waiting() {
+            let minutes = (wait + 59) / 60;
+            return Err(CoreError::invalid(format!(
+                "GitHub asked Mugen to slow down. Try again in {minutes} minute{}.",
+                if minutes == 1 { "" } else { "s" }
+            )));
         }
+        let answer = request(&self.http, &self.recent_token()?)?;
+        let limited = answer.wait.is_some()
+            || answer.status == 429
+            || answer.status == 403
+                && answer.body["message"].as_str().is_some_and(|text| text.to_lowercase().contains("rate limit"));
+        if limited {
+            lock(&self.rest).quiet_until = now() + answer.wait.unwrap_or(60);
+            return Err(refused(&answer));
+        }
+        if answer.status == 401 {
+            lock(&self.rest).token = None;
+            return Err(CoreError::invalid("GitHub no longer accepts this sign-in. Sign in again."));
+        }
+        Ok(answer)
+    }
+
+    /// Seconds left of a rest GitHub asked for.
+    pub(super) fn waiting(&self) -> Option<i64> {
+        Some(lock(&self.rest).quiet_until - now()).filter(|left| *left > 0)
+    }
+
+    /// The token, kept for half a minute: reading it can start a program, and a sync asks often.
+    fn recent_token(&self) -> Result<String, CoreError> {
+        if let Some((token, until)) = &lock(&self.rest).token
+            && *until > now()
+        {
+            return Ok(token.clone());
+        }
+        let token = self.token()?;
+        lock(&self.rest).token = Some((token.clone(), now() + 30));
+        Ok(token)
+    }
+
+    /// Holds off every other sync of this store, in any process, until it's dropped.
+    pub(super) fn sync_lock(&self) -> Result<std::fs::File, CoreError> {
+        take_lock(&self.lock.with_file_name(".github-sync.lock"))
     }
 
     fn login(&self, token: &str) -> Result<String, CoreError> {
@@ -249,15 +309,23 @@ impl GitHub {
         self.secrets.set(OWNER, SESSION, &serde_json::to_string(session).unwrap_or_default())
     }
 
-    /// Let go when the file closes, so a crash can't leave it held.
     fn lock(&self) -> Result<std::fs::File, CoreError> {
-        if let Some(parent) = self.lock.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&self.lock)?;
-        file.lock()?;
-        Ok(file)
+        take_lock(&self.lock)
     }
+}
+
+/// Let go when the file closes, so a crash can't leave it held.
+fn take_lock(path: &Path) -> Result<std::fs::File, CoreError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn lock(rest: &Mutex<Rest>) -> std::sync::MutexGuard<'_, Rest> {
+    rest.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Session {
@@ -277,7 +345,7 @@ fn session_from(answer: &Answer, login: String) -> Option<Session> {
     })
 }
 
-fn signed_out() -> CoreError {
+pub(super) fn signed_out() -> CoreError {
     CoreError::invalid("GitHub isn't connected. Run `mugen github login` first.")
 }
 
@@ -300,7 +368,7 @@ fn refused(answer: &Answer) -> CoreError {
     })
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|time| time.as_secs() as i64).unwrap_or_default()
 }
 
@@ -316,7 +384,9 @@ fn gh_program() -> PathBuf {
 pub(super) fn signed_in(url: &str) -> GitHub {
     let root = std::env::temp_dir().join(format!("openboard-github-{}", uuid::Uuid::new_v4()));
     let secrets = Secrets::File(root.join("secrets.json"));
-    let github = GitHub::new(Http::new(url, url, false), "Iv1.test", &root, secrets, "no-such-gh".into());
+    let mut http = Http::new(url, url, false);
+    http.pause = std::time::Duration::ZERO;
+    let github = GitHub::new(http, "Iv1.test", &root, secrets, "no-such-gh".into());
     let session = Session {
         login: "ama".into(),
         sign_in: SignIn::App,

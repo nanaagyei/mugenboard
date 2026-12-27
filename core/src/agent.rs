@@ -734,6 +734,11 @@ fn find_task(store: &ProjectStore, id: &str) -> Result<(Context, TaskItem), Core
     Ok((context, task))
 }
 
+/// `WEB-12` → its project and the task.
+pub(crate) fn task_by_key(store: &ProjectStore, id: &str) -> Result<(Project, TaskItem), CoreError> {
+    find_task(store, id).map(|(context, task)| (context.project, task))
+}
+
 fn parse_priority(text: &str) -> Result<Priority, CoreError> {
     let text = text.trim().to_lowercase();
     let text = if text == "no priority" || text.is_empty() { "none".to_string() } else { text };

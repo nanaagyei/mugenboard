@@ -129,6 +129,12 @@ mugen github link WEB [owner/name]              link a project to its repository
 mugen github import WEB [--label bug]… [--yes]  bring its open issues in as To Do items, each tied to
                                                     its issue; shows them first, --yes imports; an
                                                     issue that has an item is skipped
+mugen github sync [WEB] [--follow]              make linked items and their issues the same: title,
+                                                    notes, labels, open or closed (Done). The newest
+                                                    edit wins and the other stays in History;
+                                                    --follow goes on, once a minute
+mugen github create WEB-12                      make a GitHub issue of an item (only this sends a
+                                                    new item to GitHub); ask the user first
 mugen mcp                                       run as an MCP server on stdin and stdout
 ```
 

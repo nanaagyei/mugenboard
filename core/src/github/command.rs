@@ -1,19 +1,21 @@
 //! `mugen github …`: connect GitHub, link a project to a repository, and import its issues.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Account, GitHub, Poll, import};
-use crate::agent::project_by_key;
+use super::{Account, GitHub, Poll, import, sync};
+use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
 
 const USAGE: &str = "mugen github login [--gh] | status | logout | repos | link KEY [owner/name] | unlink KEY | \
-                     import KEY [--label NAME]… [--yes]";
+                     import KEY [--label NAME]… [--yes] | \
+                     sync [KEY] [--follow] | create ID";
 
 /// Runs `mugen github …` and returns what to print.
-pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Value, CoreError> {
+pub fn run(store: &Arc<ProjectStore>, store_path: &str, args: &[String]) -> Result<Value, CoreError> {
     let github = GitHub::for_store(store_path);
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["login"] => Ok(connected(&login(&github)?)),
@@ -32,7 +34,11 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
         ["repos"] => Ok(json!(github.repositories()?)),
         ["link", key] => {
             let project = project_by_key(store, key)?;
-            Ok(json!({ "project": project.key, "repository": store.github_repository(&project.id)? }))
+            Ok(json!({
+                "project": project.key,
+                "repository": store.github_repository(&project.id)?,
+                "problem": sync::problem(store, &project.id)?,
+            }))
         }
         ["link", key, name] => {
             let project = project_by_key(store, key)?;
@@ -45,7 +51,31 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
             Ok(json!({ "project": project.key, "repository": null }))
         }
         ["import", key, ref options @ ..] => import_issues(store, &github, key, options),
+        ["sync", "--follow"] => follow(store, store_path),
+        ["sync"] => {
+            let projects = sync::linked_projects(store)?;
+            Ok(json!(projects.iter().map(|project| github.sync(store, project, true)).collect::<Result<Vec<_>, _>>()?))
+        }
+        ["sync", key] => Ok(json!(github.sync(store, &project_by_key(store, key)?, true)?)),
+        ["create", id] => {
+            let (project, task) = task_by_key(store, id)?;
+            let issue = github.create_issue(store, &project, &task)?;
+            let link = store.outside_link(import::CONNECTOR.into(), issue.clone())?;
+            Ok(json!({ "id": id.to_uppercase(), "issue": issue, "url": link.map(|link| link.url) }))
+        }
         _ => Err(usage()),
+    }
+}
+
+/// Syncs once a minute and prints each round that did something, until it's stopped.
+fn follow(store: &Arc<ProjectStore>, store_path: &str) -> Result<Value, CoreError> {
+    let _watcher = sync::Watcher::start(Arc::clone(store), store_path.to_string(), |news| match news {
+        Ok(report) => println!("{}", json!(report)),
+        Err(error) => eprintln!("mugen: {error}"),
+    });
+    eprintln!("Syncing with GitHub every minute. Stop with Ctrl-C.");
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
     }
 }
 

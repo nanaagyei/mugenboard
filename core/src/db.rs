@@ -44,7 +44,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
-pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github];
+pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github, add_github_sync];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -332,6 +332,24 @@ fn add_project_github(conn: &Connection) -> Result<(), CoreError> {
             project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
             repository TEXT NOT NULL UNIQUE COLLATE NOCASE
         );",
+    )?;
+    Ok(())
+}
+
+/// Where syncing with GitHub stands: how far it has read, why it last failed, and issues that were
+/// being created, so one that GitHub made just before a crash is found again. This device only.
+fn add_github_sync(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "ALTER TABLE project_github ADD COLUMN read_until TEXT NOT NULL DEFAULT '';
+         ALTER TABLE project_github ADD COLUMN etag TEXT NOT NULL DEFAULT '';
+         ALTER TABLE project_github ADD COLUMN problem TEXT NOT NULL DEFAULT '';
+         CREATE TABLE github_creating (
+            task_id TEXT PRIMARY KEY REFERENCES task(id) ON DELETE CASCADE,
+            repository TEXT NOT NULL,
+            after INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL
+         );",
     )?;
     Ok(())
 }

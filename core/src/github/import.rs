@@ -1,21 +1,22 @@
 //! Linking a project to a repository on GitHub, and bringing in its open issues. Nothing is written
 //! before the person has seen the preview; then all of it is, in one transaction.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::auth::{GitHub, SignIn};
+use super::sync::{Agreed, in_one_write, label_ids};
 use crate::error::CoreError;
 use crate::model::{Project, TaskItem, TaskKind, TaskStatus};
 use crate::store::ProjectStore;
 
 /// The name issue links are kept under (`OutsideLink::connector`).
 pub const CONNECTOR: &str = "github";
-const PAGE: usize = 100;
+pub(super) const PAGE: usize = 100;
 /// Where a person chooses which repositories Mugen may reach.
-const INSTALL: &str = "https://github.com/apps/mugenboard/installations/new";
+pub(super) const INSTALL: &str = "https://github.com/apps/mugenboard/installations/new";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Repository {
@@ -32,6 +33,7 @@ pub struct Issue {
     pub labels: Vec<Label>,
     pub url: String,
     pub updated_at: String,
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +67,7 @@ impl Issue {
     }
 
     /// `None` for a pull request, which GitHub lists among the issues.
-    fn read(value: &Value) -> Option<Issue> {
+    pub(super) fn read(value: &Value) -> Option<Issue> {
         if value.get("pull_request").is_some_and(|field| !field.is_null()) {
             return None;
         }
@@ -82,14 +84,13 @@ impl Issue {
                 .collect(),
             url: text(value, "html_url"),
             updated_at: text(value, "updated_at"),
+            closed: value["state"] == "closed",
         })
     }
 
     /// What both sides hold right after the import, for telling later who changed what.
     fn agreed(&self) -> String {
-        let labels: Vec<&str> = self.labels.iter().map(|label| label.name.as_str()).collect();
-        json!({ "title": self.title, "body": self.body, "labels": labels, "state": "open", "updated_at": self.updated_at })
-            .to_string()
+        Agreed::with(self).to_text()
     }
 }
 
@@ -167,10 +168,26 @@ impl GitHub {
 
     /// Every item of a list that comes in pages, at `path` (ending in `?` or `&`). The items are in
     /// the field `key`, or are the answer itself when it's empty.
-    fn pages(&self, path: &str, key: &str) -> Result<Vec<Value>, CoreError> {
+    pub(super) fn pages(&self, path: &str, key: &str) -> Result<Vec<Value>, CoreError> {
+        Ok(self.pages_if_changed(path, key, "")?.map(|(items, _)| items).unwrap_or_default())
+    }
+
+    /// `pages`, or `None` while `etag` still names the list as it is. A list on one page comes with
+    /// the etag to ask with next time; a longer one has none, since only its first page would count.
+    pub(super) fn pages_if_changed(
+        &self,
+        path: &str,
+        key: &str,
+        etag: &str,
+    ) -> Result<Option<(Vec<Value>, String)>, CoreError> {
         let mut all = Vec::new();
         for page in 1.. {
-            let mut answer = self.get(&format!("{path}per_page={PAGE}&page={page}"))?;
+            let address = format!("{path}per_page={PAGE}&page={page}");
+            let known = if page == 1 { etag } else { "" };
+            let mut answer = self.ask(|http, token| http.get_if_changed(&address, token, known))?;
+            if answer.status == 304 {
+                return Ok(None);
+            }
             if answer.status == 404 {
                 return Err(CoreError::invalid(format!(
                     "GitHub can't find that any more, or Mugen may no longer use it: {INSTALL}"
@@ -181,10 +198,10 @@ impl GitHub {
             let last = items.len() < PAGE;
             all.extend(items);
             if last {
-                break;
+                return Ok(Some((all, if page == 1 { answer.etag } else { String::new() })));
             }
         }
-        Ok(all)
+        Ok(None)
     }
 }
 
@@ -200,13 +217,7 @@ pub fn import(
     if project.archived {
         return Err(CoreError::invalid(format!("{} is archived. Restore it first.", project.key)));
     }
-    store.connection().execute_batch("BEGIN IMMEDIATE")?;
-    let done = create_all(store, project, repository, issues)
-        .and_then(|tasks| store.connection().execute_batch("COMMIT").map(|()| tasks).map_err(CoreError::from));
-    if done.is_err() {
-        let _ = store.connection().execute_batch("ROLLBACK");
-    }
-    done
+    in_one_write(store, || create_all(store, project, repository, issues))
 }
 
 fn create_all(
@@ -221,11 +232,6 @@ fn create_all(
         .find(|lane| lane.status == TaskStatus::Todo)
         .or_else(|| lanes.iter().find(|lane| lane.status == TaskStatus::Backlog))
         .ok_or_else(|| CoreError::invalid(format!("{} has no To Do lane.", project.key)))?;
-    let mut label_ids: HashMap<String, String> = store
-        .labels(project.id.clone())?
-        .into_iter()
-        .map(|label| (label.name.trim().to_lowercase(), label.id))
-        .collect();
     let linked = linked(store)?;
     let mut tasks = Vec::with_capacity(issues.len());
     for issue in issues {
@@ -237,28 +243,19 @@ fn create_all(
         task.notes = issue.body.clone();
         task.kind = issue.kind();
         let mut task = store.update_task(task)?;
-        let mut ids = Vec::new();
-        for label in &issue.labels {
-            let name = label.name.to_lowercase();
-            let label_id = match label_ids.get(&name) {
-                Some(id) => id.clone(),
-                None => {
-                    let color = nearest_color(&label.color).to_string();
-                    let made = store.create_label(project.id.clone(), label.name.clone(), color)?;
-                    label_ids.insert(name, made.id.clone());
-                    made.id
-                }
-            };
-            if !ids.contains(&label_id) {
-                ids.push(label_id);
-            }
-        }
+        let names: Vec<String> = issue.labels.iter().map(|label| label.name.clone()).collect();
+        let ids = label_ids(store, project, &names, &issue.labels)?;
         if !ids.is_empty() {
             task = store.set_task_labels(task.id, ids)?;
         }
         store.connect_task(task.id.clone(), CONNECTOR.into(), id, issue.url.clone())?;
         store.set_outside_state(task.id.clone(), CONNECTOR.into(), issue.agreed())?;
         tasks.push(task);
+    }
+    if !tasks.is_empty() {
+        // An issue may have changed between the preview and now: the next sync looks from the
+        // oldest of them on.
+        super::sync::start_over(&store.connection(), &project.id)?;
     }
     Ok(tasks)
 }
@@ -298,7 +295,7 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 /// Mugen's label color closest to GitHub's, by hue.
-fn nearest_color(hex: &str) -> &'static str {
+pub(super) fn nearest_color(hex: &str) -> &'static str {
     let Some(rgb) = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6) else { return "gray" };
     let [r, g, b] = [rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255].map(|part| f64::from(part) / 255.0);
     let (high, low) = (r.max(g).max(b), r.min(g).min(b));
@@ -330,6 +327,8 @@ fn nearest_color(hex: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    use serde_json::json;
 
     use super::super::testing::{signed_in, stand_in};
     use super::*;
@@ -505,13 +504,13 @@ mod tests {
         let (store, project) = linked_board();
         let full: Vec<Value> = (1..=100).map(|number| issue(number, &[])).collect();
         let (url, _) = stand_in(vec![
-            (403, json!({ "message": "API rate limit exceeded" })),
             (200, json!(full)),
             (502, Value::Null),
             (404, json!({ "message": "Not Found" })),
+            (403, json!({ "message": "API rate limit exceeded" })),
         ]);
         let github = signed_in(&url);
-        for says in ["rate limit", "502", "can't find"] {
+        for says in ["502", "can't find", "rate limit", "slow down"] {
             let error = github.preview(&store, &project, &[]).unwrap_err().to_string();
             assert!(error.contains(says), "{error}");
         }
