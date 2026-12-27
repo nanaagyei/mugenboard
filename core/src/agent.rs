@@ -706,7 +706,7 @@ impl Context {
     }
 }
 
-fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
+pub(crate) fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
     let projects = store.projects(true)?;
     projects
         .iter()

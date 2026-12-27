@@ -81,13 +81,16 @@ pub fn run(mut args: Vec<String>) -> i32 {
             store.set_actor(cli_actor());
             batch_stdin(&store, connector.as_ref())
         }
-        Command::GitHub(words) => match crate::github::command::run(&store_path, &words) {
-            Ok(value) => {
-                println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
-                0
+        Command::GitHub(words) => {
+            store.set_actor(cli_actor());
+            match crate::github::command::run(&store, &store_path, &words) {
+                Ok(value) => {
+                    println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+                    0
+                }
+                Err(error) => fail(&error.to_string()),
             }
-            Err(error) => fail(&error.to_string()),
-        },
+        }
         Command::Connector(words) => match crate::connector::command::run(&store, &store_path, &words) {
             Ok(Value::String(text)) => {
                 print!("{text}");

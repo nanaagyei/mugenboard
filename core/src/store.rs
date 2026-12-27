@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::json;
 
 use crate::attachments::{self, AttachmentCopies};
@@ -1357,6 +1357,48 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// The repository on GitHub (`owner/name`) the project is linked to, on this computer only.
+    pub fn github_repository(&self, project_id: &str) -> Result<Option<String>, CoreError> {
+        let connection = self.connection();
+        db::project(&connection, project_id)?;
+        let mut statement = connection.prepare("SELECT repository FROM project_github WHERE project_id = ?1")?;
+        let mut rows = statement.query([project_id])?;
+        Ok(rows.next()?.map(|row| row.get(0)).transpose()?)
+    }
+
+    /// Links the project to a repository on GitHub, or unlinks it. Tasks keep their issues. One
+    /// repository belongs to one project, since an issue can be tied to only one task.
+    pub fn set_github_repository(&self, project_id: &str, repository: Option<&str>) -> Result<(), CoreError> {
+        let connection = self.connection();
+        db::in_write(&connection, || {
+            db::project(&connection, project_id)?;
+            let Some(repository) = repository else {
+                connection.execute("DELETE FROM project_github WHERE project_id = ?1", [project_id])?;
+                return Ok(());
+            };
+            let taken: Option<String> = connection
+                .query_row(
+                    "SELECT project_id FROM project_github WHERE repository = ?1 AND project_id <> ?2",
+                    [repository, project_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(taken) = taken {
+                let other = db::project(&connection, &taken)?;
+                return Err(CoreError::invalid(format!(
+                    "{repository} is linked to {} ({}) already. Unlink it there first.",
+                    other.key, other.name
+                )));
+            }
+            connection.execute(
+                "INSERT INTO project_github (project_id, repository) VALUES (?1, ?2)
+                 ON CONFLICT (project_id) DO UPDATE SET repository = excluded.repository",
+                [project_id, repository],
+            )?;
+            Ok(())
+        })
+    }
+
     /// Apply only the label edits from the dialog. Leave the machine-local repository
     /// and labels added by other clients alone.
     pub(crate) fn save_project_labels(

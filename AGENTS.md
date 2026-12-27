@@ -122,6 +122,13 @@ mugen github login [--gh]                       connect GitHub: prints a code to
                                                     waits (--gh uses the `gh` command's sign-in instead);
                                                     for the user to run, not an agent
 mugen github status | logout                    who is connected; forget the sign-in on this computer
+mugen github repos                              the repositories the sign-in can reach
+mugen github link WEB [owner/name]              link a project to its repository on GitHub, on this
+                                                    computer (without a name, shows it); `unlink WEB`
+                                                    undoes it and keeps the tasks
+mugen github import WEB [--label bug]… [--yes]  bring its open issues in as To Do items, each tied to
+                                                    its issue; shows them first, --yes imports; an
+                                                    issue that has an item is skipped
 mugen mcp                                       run as an MCP server on stdin and stdout
 ```
 
