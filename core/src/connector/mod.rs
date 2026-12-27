@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::CoreError;
 pub use manifest::{FieldKind, Manifest, Mode, Permission};
-use secrets::Secrets;
+pub(crate) use secrets::Secrets;
 
 const OURS: &str = ".openboard";
 

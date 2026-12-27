@@ -17,6 +17,8 @@ mod chain;
 mod circle;
 pub mod command;
 mod crypto;
+mod git;
+pub mod hub;
 mod invite;
 mod keys;
 mod scope;
@@ -24,6 +26,7 @@ mod sync;
 
 pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
 pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables};
+pub(crate) use hub::create_table as create_route_table;
 pub use keys::StorageKey;
 pub(crate) use sync::create_table as create_sync_table;
 pub use sync::{Engine, Page, Put, Report, Route, Status};

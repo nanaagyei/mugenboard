@@ -131,6 +131,13 @@ pub(super) fn ask(members: &Members, link: &Link, keys: &DeviceKeys, name: &str)
     serde_json::to_string(&stored).map_err(|_| crypto::unreadable())
 }
 
+/// The computer a request says it's from. Nothing is checked here.
+pub(super) fn asks(request: &str) -> Option<String> {
+    let stored: Stored = serde_json::from_str(request).ok()?;
+    let body: Body = serde_json::from_slice(&crypto::bytes(&stored.request).ok()?).ok()?;
+    Some(body.computer.id())
+}
+
 /// The invitation a request was made with.
 pub(super) fn made_with(request: &str) -> Option<Public> {
     serde_json::from_str::<Stored>(request).ok().map(|stored| stored.invite)

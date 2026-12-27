@@ -13,7 +13,7 @@ use crate::error::CoreError;
 /// The largest answer read: GitHub's pages of 100 issues stay well under it.
 const MAX_ANSWER: u64 = 32 * 1024 * 1024;
 
-pub(super) struct Http {
+pub(crate) struct Http {
     agent: Agent,
     /// `https://github.com`, where people sign in.
     web: String,
@@ -23,7 +23,7 @@ pub(super) struct Http {
     pub pause: Duration,
 }
 
-pub(super) struct Answer {
+pub(crate) struct Answer {
     pub status: u16,
     pub body: Value,
     /// Names this version of the answer; asking again with it costs nothing while nothing changed.
@@ -76,6 +76,12 @@ impl Http {
 
     pub fn get(&self, path: &str, token: &str) -> Result<Answer, CoreError> {
         self.get_if_changed(path, token, "")
+    }
+
+    /// Whether everyone can see a repository, asked without a sign-in. No when it can't be told.
+    pub fn is_public(&self, name: &str) -> bool {
+        let sent = self.agent.get(format!("{}/repos/{name}", self.api)).header("Accept", "application/vnd.github+json");
+        answer(sent.call()).is_ok_and(|answer| answer.status == 200 && answer.body["private"] == false)
     }
 
     /// Answers with status 304 and nothing else while `etag` still names the current version.

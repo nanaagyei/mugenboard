@@ -168,24 +168,46 @@ impl ProjectStore {
     /// How a project that is shared is doing. `None` when it isn't shared.
     pub fn share_status(&self, project_id: &str) -> Result<Option<Status>, CoreError> {
         let conn = self.connection();
-        let Some(saved) = circle::load(&conn, "project_id", project_id)? else { return Ok(None) };
-        let (checked, mut trouble): (i64, String) = conn
-            .query_row("SELECT checked, trouble FROM share_sync WHERE number = ?1", [&saved.number], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .optional()?
-            .unwrap_or_default();
-        if !saved.problem.is_empty() {
-            trouble.clone_from(&saved.problem);
-        }
-        let waiting = match saved.circle() {
-            Some(circle) if saved.members.person_at(&saved.computer).is_some() => {
-                scope::going_out(&conn, &circle, u32::MAX)?.lines.len()
-            }
-            _ => 0,
-        };
-        Ok(Some(Status { waiting: u32::try_from(waiting).unwrap_or(u32::MAX), checked, trouble }))
+        circle::load(&conn, "project_id", project_id)?.map(|saved| status(&conn, &saved)).transpose()
     }
+
+    /// Every shared project here, with its id once it has arrived.
+    pub fn share_statuses(&self) -> Result<Vec<(Option<String>, Status)>, CoreError> {
+        let conn = self.connection();
+        let numbers: Vec<String> = conn
+            .prepare("SELECT number FROM share_circle ORDER BY number")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        let one = |number: &String| {
+            let saved = saved(&conn, number)?;
+            Ok((saved.project_id.clone(), status(&conn, &saved)?))
+        };
+        numbers.iter().map(one).collect()
+    }
+
+    /// The project with this number, once it's here.
+    pub fn shared_project(&self, number: &str) -> Result<Option<String>, CoreError> {
+        Ok(saved(&self.connection(), number)?.project_id)
+    }
+}
+
+fn status(conn: &Connection, saved: &Saved) -> Result<Status, CoreError> {
+    let (checked, mut trouble): (i64, String) = conn
+        .query_row("SELECT checked, trouble FROM share_sync WHERE number = ?1", [&saved.number], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?
+        .unwrap_or_default();
+    if !saved.problem.is_empty() {
+        trouble.clone_from(&saved.problem);
+    }
+    let waiting = match saved.circle() {
+        Some(circle) if saved.members.person_at(&saved.computer).is_some() => {
+            scope::going_out(conn, &circle, u32::MAX)?.lines.len()
+        }
+        _ => 0,
+    };
+    Ok(Status { waiting: u32::try_from(waiting).unwrap_or(u32::MAX), checked, trouble })
 }
 
 /// One shared project of a store, and the route it travels by.
@@ -218,9 +240,11 @@ impl<'a> Engine<'a> {
         route: &'a dyn Route,
         number: &str,
         link: &str,
+        remember: impl FnOnce(&str) -> Result<(), CoreError>,
     ) -> Result<(Self, String), CoreError> {
         let asked = store.share_ask(link, &route.entries(number, 0)?, storage)?;
         set(&store.connection(), &asked.number, "request", &asked.request)?;
+        remember(&asked.number)?;
         let engine = Self { store, storage, route, number: asked.number };
         engine.round()?;
         Ok((engine, asked.code))
@@ -351,24 +375,25 @@ impl<'a> Engine<'a> {
         let state = self.saved()?;
         let head = state.members.head();
         let entries = self.route.entries(&self.number, head)?;
-        if !entries.is_empty() {
-            return self.store.share_take(&self.number, &entries).map(|_| ());
-        }
-        // The first entry of a project that was just shared here.
-        let own = state.members.computers.get(&state.computer).is_some_and(|computer| computer.since == 0);
-        if head == 0 && own {
-            let entry: String = self.store.connection().query_row(
-                "SELECT entry FROM share_entry WHERE number = ?1 AND n = 0",
-                [&self.number],
-                |row| row.get(0),
-            )?;
-            if self.route.add_entry(&self.number, 0, &entry)? == Put::Stored {
+        let known = |n: u64| -> Result<String, CoreError> {
+            let sql = "SELECT entry FROM share_entry WHERE number = ?1 AND n = ?2";
+            Ok(self.store.connection().query_row(sql, params![self.number, n as i64], |row| row.get(0))?)
+        };
+        if let Some(there) = entries.first() {
+            self.store.share_take(&self.number, &entries)?;
+            // Another entry by someone who may sign has set the problem by now. This is any other.
+            if *there == known(head)? || !self.saved()?.problem.is_empty() {
                 return Ok(());
             }
         }
+        // The first entry of a project that was just shared here.
+        let own = state.members.computers.get(&state.computer).is_some_and(|computer| computer.since == 0);
+        if entries.is_empty() && head == 0 && own && self.route.add_entry(&self.number, 0, &known(0)?)? == Put::Stored {
+            return Ok(());
+        }
         Err(CoreError::invalid(
-            "Where this project is stored, the member list is older than the one this computer saw. Something was \
-             lost or put back there, so nothing is sent.",
+            "Where this project is stored, the member list isn't the one this computer saw. Something was lost or \
+             put back there, so nothing is sent.",
         ))
     }
 

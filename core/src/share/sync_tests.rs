@@ -217,7 +217,7 @@ fn assert_same(one: &[String], other: &[String], who: &str) {
 /// Lets `new` in, the way people would.
 fn join(owner: &Engine, new: &ProjectStore, key: &StorageKey, route: &Memory) {
     let link = owner.invite("somewhere", None).unwrap();
-    let (joined, code) = Engine::join(new, key, route, &owner.number, &link).unwrap();
+    let (joined, code) = Engine::join(new, key, route, &owner.number, &link, |_| Ok(())).unwrap();
     let asking = owner.asking().unwrap();
     let one = asking.iter().find(|one| one.code == code).unwrap();
     owner.let_in(&one.request, None).unwrap();
@@ -578,9 +578,9 @@ fn status_says_what_waits_and_why() {
     assert!(engine(&ama, &key, &route, &number).round().is_err());
     assert_eq!(line(&ama), (1, "1 change waits to be sent. No connection. Last checked: 5 minutes ago.".into()));
     let args = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let shown = super::super::command::run(&ama, &args(&["status"])).unwrap();
+    let shown = super::super::command::run(&ama, "", &args(&["status"])).unwrap();
     assert_eq!((shown.as_array().unwrap().len(), &shown[0]["waiting"]), (1, &json!(1)), "{shown}");
-    assert!(super::super::command::run(&ama, &args(&["status", &other.key])).is_err());
+    assert!(super::super::command::run(&ama, "", &args(&["status", &other.key])).is_err());
     route.fails.set(0);
     engine(&ama, &key, &route, &number).round().unwrap();
     assert!(ama.share_status(&project).unwrap().unwrap().up_to_date());
@@ -597,8 +597,14 @@ fn a_place_that_forgot_part_of_the_list_gets_nothing() {
     route.entries.borrow_mut().truncate(2);
     assert!(engine(&ama, &key, &route, &number).round().is_err());
     assert_eq!(*route.batches.borrow(), sent);
+    // An older entry in the place of the newest is no better.
+    let all = saved(&ama.connection(), &number).unwrap().members.head() as usize;
+    let old = route.entries.borrow()[1].clone();
+    route.entries.borrow_mut().resize(all + 1, old);
+    assert!(engine(&ama, &key, &route, &number).round().is_err());
+    assert_eq!(*route.batches.borrow(), sent);
     let status = ama.share_status(&project).unwrap().unwrap();
-    assert!(status.waiting > 0 && status.trouble.contains("older"), "{status:?}");
+    assert!(status.waiting > 0 && status.trouble.contains("isn't the one"), "{status:?}");
 }
 
 #[test]
@@ -608,7 +614,7 @@ fn someone_let_in_gets_the_project_even_if_the_copy_got_lost() {
     let (ama, zoe) = (folder.open("Ama"), folder.open("Zoe"));
     let owner = engine(&ama, &key, &route, &number);
     let link = owner.invite("somewhere", None).unwrap();
-    let (joined, _) = Engine::join(&zoe, &key, &route, &number, &link).unwrap();
+    let (joined, _) = Engine::join(&zoe, &key, &route, &number, &link, |_| Ok(())).unwrap();
     assert!(joined.round().unwrap().trouble.contains("Waiting for an owner"));
     // Ama's Mugen stops right after her decision was stored.
     let request = owner.asking().unwrap()[0].request.clone();
@@ -626,7 +632,7 @@ fn someone_let_in_gets_the_project_even_if_the_copy_got_lost() {
     // Someone who was turned down hears it.
     let link = owner.invite("somewhere", None).unwrap();
     let late = folder.open("Late");
-    let (asked, _) = Engine::join(&late, &key, &route, &number, &link).unwrap();
+    let (asked, _) = Engine::join(&late, &key, &route, &number, &link, |_| Ok(())).unwrap();
     owner.cancel(&ama.sharing(&project).unwrap().unwrap().invitations[0].id).unwrap();
     assert!(asked.round().unwrap().trouble.contains("used or cancelled"));
 }

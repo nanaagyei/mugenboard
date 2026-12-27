@@ -103,7 +103,7 @@ pub fn run(mut args: Vec<String>) -> i32 {
                 Err(error) => fail(&error.to_string()),
             }
         }
-        Command::Share(words) => match crate::share::command::run(&store, &words) {
+        Command::Share(words) => match crate::share::command::run(&store, &store_path, &words) {
             Ok(value) => {
                 println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
                 0

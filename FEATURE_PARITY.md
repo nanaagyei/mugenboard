@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (148 feature rows; a cell's first
+Counts generated mechanically from the tables below (149 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 123 | 11 | 14 | 148 |
-| Windows | 95 | 23 | 30 | 148 |
-| Linux | 60 | 55 | 33 | 148 |
+| macOS | 123 | 11 | 15 | 149 |
+| Windows | 95 | 23 | 31 | 149 |
+| Linux | 60 | 55 | 34 | 149 |
 
 Headline gaps:
 
@@ -204,6 +204,7 @@ Headline gaps:
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
+| Share a project with invited people through a private Git repository | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) |
 | Whether a shared project is up to date, and what waits to be sent | ❌ CLI (`mugen share status`) | ❌ CLI (`mugen share status`) | ❌ CLI (`mugen share status`) |
 
 ## 9. Settings, appearance, themes & app icon

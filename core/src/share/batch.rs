@@ -178,6 +178,19 @@ pub(crate) fn open(
     Ok(Read::New(Opened { by: stored.by, kind: header.kind, contents, seen }))
 }
 
+/// What a batch says about itself, for where it's stored. Nothing of it is checked here.
+pub(crate) struct About {
+    pub by: String,
+    pub n: u64,
+    pub entry: u64,
+}
+
+pub(crate) fn about(text: &str) -> Option<About> {
+    let stored: Stored = serde_json::from_str(text).ok()?;
+    let header: Header = serde_json::from_slice(&crypto::bytes(&stored.header).ok()?).ok()?;
+    crate::clock::is_device_id(&stored.by).then_some(About { by: stored.by, n: header.n, entry: header.entry })
+}
+
 /// The computer a batch says it's from, before anything is checked.
 pub(crate) fn sender(text: &str) -> Option<String> {
     serde_json::from_str::<Stored>(text).ok().map(|stored| stored.by)

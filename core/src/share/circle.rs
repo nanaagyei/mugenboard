@@ -162,7 +162,7 @@ pub(super) fn forget_circle(conn: &Connection, project_id: &str) -> Result<(), C
 }
 
 fn forget_number(conn: &Connection, number: &str) -> Result<(), CoreError> {
-    for table in ["share_circle", "share_entry", "share_seen", "share_outbox", "share_sync"] {
+    for table in ["share_circle", "share_entry", "share_seen", "share_outbox", "share_sync", "share_route"] {
         conn.execute(&format!("DELETE FROM {table} WHERE number = ?1"), [number])?;
     }
     Ok(())
