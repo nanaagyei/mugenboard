@@ -115,6 +115,22 @@ impl Secrets {
         self.forget_legacy(connector, &[account.to_string()])
     }
 
+    /// The secret, made and saved first if there is none. Two processes asking at once get the same.
+    pub fn keep(
+        &self,
+        connector: &str,
+        account: &str,
+        make: impl FnOnce() -> Result<String, CoreError>,
+    ) -> Result<String, CoreError> {
+        if let Some(kept) = self.get(connector, account)? {
+            return Ok(kept);
+        }
+        let made = make()?;
+        let mut kept = String::new();
+        self.update(|secrets| kept.clone_from(secrets.entry(key(connector, account)).or_insert(made)))?;
+        Ok(kept)
+    }
+
     pub fn get(&self, connector: &str, account: &str) -> Result<Option<String>, CoreError> {
         Ok(self.get_many(connector, &[account.to_string()])?.remove(account))
     }

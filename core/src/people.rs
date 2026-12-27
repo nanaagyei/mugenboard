@@ -17,6 +17,7 @@ use crate::db;
 use crate::error::CoreError;
 use crate::feed::{self, Target};
 use crate::model::{PROJECT_COLORS, TaskItem, TaskStatus, required_text};
+use crate::share::check_typed_in;
 use crate::store::ProjectStore;
 
 thread_local! {
@@ -280,7 +281,7 @@ fn known_me(conn: &Connection, project_id: &str) -> Result<Option<String>, CoreE
         .optional()?)
 }
 
-fn remember_me(conn: &Connection, project_id: &str, member_id: &str) -> Result<(), CoreError> {
+pub(crate) fn remember_me(conn: &Connection, project_id: &str, member_id: &str) -> Result<(), CoreError> {
     conn.prepare_cached(
         "INSERT INTO member_device (project_id, device_id, member_id) VALUES (?1, (SELECT id FROM device), ?2)
          ON CONFLICT (project_id, device_id) DO UPDATE SET member_id = excluded.member_id",
@@ -407,7 +408,7 @@ pub(crate) fn me_or_no_one(conn: &Connection, project_id: &str) -> Result<String
     }
 }
 
-fn no_profile() -> CoreError {
+pub(crate) fn no_profile() -> CoreError {
     CoreError::invalid("Set your name first: in Settings, or with `mugen me --name \"Your name\"`.")
 }
 
@@ -435,6 +436,31 @@ pub(crate) fn assign(
     let (from, to) = (name_of(conn, &old), name_of(conn, &new));
     crate::store::record_raw(conn, task_id, "assignee", (&from, old), (&to, new), actor)?;
     db::task(conn, task_id)
+}
+
+/// Someone new in a project, by name.
+pub(crate) fn new_member(id: String, project_id: &str, name: &str) -> Result<Member, CoreError> {
+    let name = checked_name(name)?;
+    Ok(Member {
+        id,
+        color: checked_color("", &name)?,
+        icon: String::new(),
+        state: MemberState::Active,
+        created_at: db::now_millis(),
+        is_me: false,
+        project_id: project_id.into(),
+        name,
+    })
+}
+
+/// Takes the open tasks from someone who is out of the project.
+pub(crate) fn unassign(conn: &Connection, member_id: &str, actor: &str) -> Result<(), CoreError> {
+    for task in db::all_tasks(conn)? {
+        if task.assignee_id.as_deref() == Some(member_id) && task.status != TaskStatus::Done {
+            assign(conn, &task.id, None, actor)?;
+        }
+    }
+    Ok(())
 }
 
 /// What stands for someone without a picture: "AM" for Ama Mensah, "A" for Ama.
@@ -490,17 +516,7 @@ impl ProjectStore {
         let mut connection = self.connection();
         let transaction = db::write(&mut connection)?;
         db::project(&transaction, &project_id)?;
-        let name = checked_name(&name)?;
-        let row = Member {
-            id: db::new_id(),
-            color: checked_color("", &name)?,
-            icon: String::new(),
-            state: MemberState::Active,
-            created_at: db::now_millis(),
-            is_me: false,
-            project_id,
-            name,
-        };
+        let row = new_member(db::new_id(), &project_id, &name)?;
         upsert_member(&transaction, &row)?;
         transaction.commit()?;
         Ok(row)
@@ -515,6 +531,7 @@ impl ProjectStore {
         if saved.is_me && profile(&transaction)?.is_some() {
             return Err(CoreError::invalid("This is you: change your name and picture in Settings."));
         }
+        check_typed_in(&transaction, &saved)?;
         let name = checked_name(&member.name)?;
         let edited =
             Member { color: checked_color(&member.color, &name)?, icon: checked_icon(&member.icon)?, name, ..saved };
@@ -533,11 +550,8 @@ impl ProjectStore {
         if saved.is_me && profile(&transaction)?.is_some() {
             return Err(CoreError::invalid("This is you, so you stay in the project."));
         }
-        for task in db::all_tasks(&transaction)? {
-            if task.assignee_id.as_deref() == Some(id.as_str()) && task.status != TaskStatus::Done {
-                assign(&transaction, &task.id, None, &actor)?;
-            }
-        }
+        check_typed_in(&transaction, &saved)?;
+        unassign(&transaction, &id, &actor)?;
         let removed = Member { state: MemberState::Removed, ..saved };
         upsert_member(&transaction, &removed)?;
         transaction.commit()?;
@@ -548,7 +562,9 @@ impl ProjectStore {
     pub fn return_member(&self, id: String) -> Result<Member, CoreError> {
         let mut connection = self.connection();
         let transaction = db::write(&mut connection)?;
-        let back = Member { state: MemberState::Active, ..member(&transaction, &id)? };
+        let saved = member(&transaction, &id)?;
+        check_typed_in(&transaction, &saved)?;
+        let back = Member { state: MemberState::Active, ..saved };
         upsert_member(&transaction, &back)?;
         transaction.commit()?;
         Ok(back)
@@ -563,6 +579,10 @@ impl ProjectStore {
         let saved = member(&transaction, &member_id)?;
         if !saved.active() {
             return Err(CoreError::invalid(format!("{} is no longer in this project.", saved.name)));
+        }
+        check_typed_in(&transaction, &saved)?;
+        if let Some(me) = known_me(&transaction, &saved.project_id)? {
+            check_typed_in(&transaction, &member(&transaction, &me)?)?;
         }
         remember_me(&transaction, &saved.project_id, &saved.id)?;
         let mine = Member { name, color, icon, is_me: true, ..saved };

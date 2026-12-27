@@ -13,14 +13,18 @@
 //!
 //! Old values never go out (nobody needs them), and neither do feed numbers: they count every change
 //! on this device, so gaps between them would show how much happens in other projects. A line's id is
-//! its clock instead. The device id is the same in every project, so someone who is in two of them can
-//! tell that both are on one computer.
+//! its clock instead. A computer has another id in each project, on lines and in clocks, so someone
+//! who is in two of them can't tell that both are on one computer.
+//!
+//! Who made a change is who signed it, never what a line says. Someone who joined with a computer of
+//! their own is changed only by themselves, and whether they are in comes from the member list.
 
 use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
+use super::circle::Circle;
 use super::shared;
 use crate::apply::{self, Line, Refusal, Shown, Summary, Unreadable};
 use crate::db;
@@ -199,6 +203,42 @@ pub struct Batch {
     moved: Vec<(String, String, String)>,
 }
 
+impl Batch {
+    /// What to remember, without the lines, to keep until the batch is stored.
+    pub(super) fn told(&self) -> Value {
+        let rows: Vec<_> = self.rows.iter().map(|((entity, id), seq)| (entity, id, seq)).collect();
+        json!({"through": self.through, "rows": rows, "moved": self.moved})
+    }
+
+    pub(super) fn from_told(told: Value) -> Result<Self, CoreError> {
+        type Told = (i64, Vec<(String, String, Option<i64>)>, Vec<(String, String, String)>);
+        let parts = json!([told["through"], told["rows"], told["moved"]]);
+        let (through, rows, moved): Told = apply::from_value(parts, "batch")?;
+        Ok(Self {
+            lines: Vec::new(),
+            through,
+            rows: rows.into_iter().map(|(entity, id, seq)| ((entity, id), seq)).collect(),
+            moved,
+        })
+    }
+}
+
+impl Circle {
+    /// A clock as the project knows it. Edits by anyone who isn't in it with a computer were made
+    /// here, or on another device of the same person before the project was shared.
+    fn clock(&self, clock: &str) -> String {
+        match clock.rsplit_once('-') {
+            Some((time, device)) if !self.computers.contains_key(device) => format!("{time}-{}", self.me),
+            _ => clock.to_string(),
+        }
+    }
+
+    /// This device's person in the project.
+    fn person(&self) -> &str {
+        self.computers.get(&self.me).map(String::as_str).unwrap_or_default()
+    }
+}
+
 /// The row a line is about. An assignee is part of its task.
 fn row_key(entity: &str, id: &str) -> (String, String) {
     (if entity == "assignee" { "task" } else { entity }.to_string(), id.to_string())
@@ -206,8 +246,8 @@ fn row_key(entity: &str, id: &str) -> (String, String) {
 
 struct Outgoing<'a> {
     conn: &'a Connection,
+    circle: &'a Circle,
     project_id: &'a str,
-    device: String,
     /// This device's newest clock, for lines that aren't one edit.
     clock: String,
     latest: i64,
@@ -215,12 +255,12 @@ struct Outgoing<'a> {
 }
 
 impl<'a> Outgoing<'a> {
-    fn new(conn: &'a Connection, project_id: &'a str) -> Result<Self, CoreError> {
-        let (device, clock): (String, String) =
-            conn.query_row("SELECT id, clock FROM device", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        let clock = if clock.is_empty() { format!("{:013}-0000-{device}", 0) } else { clock };
+    fn new(conn: &'a Connection, circle: &'a Circle) -> Result<Self, CoreError> {
+        let clock: String = conn.query_row("SELECT clock FROM device", [], |row| row.get(0))?;
+        let clock = if clock.is_empty() { format!("{:013}-0000-{}", 0, circle.me) } else { circle.clock(&clock) };
         let latest = feed::latest(conn)?;
-        Ok(Self { conn, project_id, device, clock, latest, batch: Batch { through: latest, ..Batch::default() } })
+        let batch = Batch { through: latest, ..Batch::default() };
+        Ok(Self { conn, circle, project_id: &circle.project_id, clock, latest, batch })
     }
 
     fn known(&self, key: &(String, String)) -> Result<Option<i64>, CoreError> {
@@ -266,12 +306,8 @@ impl<'a> Outgoing<'a> {
         if known.is_none() {
             self.batch.rows.insert(key, Some(seq));
         }
-        let member = if is_in(self.conn, self.project_id, "member", &line.member)? { &line.member } else { "" };
-        let mut out = self.line(&line.clock, "", line.at, &line.entity, &line.entity_id, &line.op);
+        let mut out = self.line(&self.circle.clock(&line.clock), "", line.at, &line.entity, &line.entity_id, &line.op);
         out["actor"] = json!(line.actor);
-        if !member.is_empty() {
-            out["member"] = json!(member);
-        }
         if !line.field.is_empty() {
             out["field"] = json!(line.field);
         }
@@ -284,6 +320,14 @@ impl<'a> Outgoing<'a> {
 
     /// What of a line's new value may go out, or `None` when nothing of the line may.
     fn allowed(&self, kind: &Kind, line: &Line) -> Result<Option<Value>, CoreError> {
+        // Someone who joined speaks for themselves, and the member list says whether they are in.
+        if kind.entity == "member"
+            && line.op != "create"
+            && self.circle.people.contains_key(&line.entity_id)
+            && (line.field == "state" || line.entity_id != self.circle.person())
+        {
+            return Ok(None);
+        }
         Ok(match line.op.as_str() {
             "create" => {
                 let mut row = line.new.as_object().cloned().unwrap_or_default();
@@ -325,7 +369,7 @@ impl<'a> Outgoing<'a> {
             "id": format!("{clock}{part}"),
             "clock": clock,
             "at": at,
-            "device": self.device,
+            "device": self.circle.me,
             "actor": "",
             "entity": entity,
             "entity_id": id,
@@ -336,8 +380,8 @@ impl<'a> Outgoing<'a> {
 
     /// The row left the project or was deleted; which of the two stays here.
     fn gone(&mut self, key: &(String, String), at: i64) -> Result<(), CoreError> {
-        let last = feed::current_clock(self.conn, &key.0, &key.1, "")?;
-        let clock = if last.ends_with(&self.device) { last } else { self.clock.clone() };
+        let last = self.circle.clock(&feed::current_clock(self.conn, &key.0, &key.1, "")?);
+        let clock = if last.ends_with(&self.circle.me) { last } else { self.clock.clone() };
         let line = self.line(&clock, "/gone", at, &key.0, &key.1, "delete");
         self.batch.lines.push(line);
         self.batch.rows.insert(key.clone(), None);
@@ -442,8 +486,8 @@ impl<'a> Outgoing<'a> {
     fn clocks(&self, entity: &str, id: &str) -> Result<BTreeMap<String, String>, CoreError> {
         let mut statement =
             self.conn.prepare_cached("SELECT field, clock FROM field_clock WHERE entity = ?1 AND entity_id = ?2")?;
-        let rows = statement.query_map([entity, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let rows = statement.query_map([entity, id], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+        Ok(rows.map(|row| row.map(|(field, clock)| (field, self.circle.clock(&clock)))).collect::<Result<_, _>>()?)
     }
 
     /// The key people chose. The one here can end in a number because another project on this device
@@ -472,8 +516,9 @@ impl<'a> Outgoing<'a> {
 
 /// The whole project as it is now, for people who weren't there. Projects can be older than the
 /// feed, so it's read from the rows themselves.
-pub(super) fn starting_copy(conn: &Connection, project_id: &str) -> Result<Batch, CoreError> {
-    let mut out = Outgoing::new(conn, project_id)?;
+pub(super) fn starting_copy(conn: &Connection, circle: &Circle) -> Result<Batch, CoreError> {
+    let project_id = circle.project_id.as_str();
+    let mut out = Outgoing::new(conn, circle)?;
     // Every row again, whatever the others have: whoever gets this may have nothing.
     let known: Vec<(String, String)> = conn
         .prepare("SELECT entity, entity_id FROM share_row WHERE project_id = ?1")?
@@ -508,9 +553,10 @@ pub(super) fn starting_copy(conn: &Connection, project_id: &str) -> Result<Batch
 }
 
 /// What changed here since the last batch that was `sent`.
-pub(super) fn going_out(conn: &Connection, project_id: &str, limit: u32) -> Result<Batch, CoreError> {
+pub(super) fn going_out(conn: &Connection, circle: &Circle, limit: u32) -> Result<Batch, CoreError> {
+    let project_id = circle.project_id.as_str();
     let share = shared(conn, project_id)?;
-    let mut out = Outgoing::new(conn, project_id)?;
+    let mut out = Outgoing::new(conn, circle)?;
     // Deleting the project here is leaving it, not deleting it for everyone.
     if !db::project_exists(conn, project_id)? {
         return Ok(Batch { through: share.place, ..Batch::default() });
@@ -518,7 +564,7 @@ pub(super) fn going_out(conn: &Connection, project_id: &str, limit: u32) -> Resu
     let ours = discard::lines(
         conn,
         "seq > ?1 AND origin = '' AND device = ?2 ORDER BY seq LIMIT ?3",
-        params![share.place, out.device, limit],
+        params![share.place, db::device_id(conn)?, limit],
     )?;
     if ours.len() as u64 == u64::from(limit) {
         out.batch.through = ours.last().map_or(share.place, |(seq, _)| *seq);
@@ -562,6 +608,8 @@ enum Turned {
     Refused(String),
     /// Kept until Mugen is updated here.
     Waiting(String),
+    /// Nothing to say about it: it's right, and not this sender's to decide.
+    Skipped,
 }
 
 fn refused<T>(reason: &str) -> Result<T, Turned> {
@@ -571,25 +619,28 @@ fn refused<T>(reason: &str) -> Result<T, Turned> {
 const OUTSIDE: &str = "This change is about something outside the shared project.";
 const HOME: &str = "This kind of change isn't shared.";
 
-/// Lines from one device for one shared project. Every line is applied or turned away on its own.
+/// Lines from one computer, whose signature was checked, for one shared project. Every line is
+/// applied or turned away on its own. In a `copy` the sender passes on what others made.
 pub(super) fn coming_in(
     conn: &Connection,
-    project_id: &str,
+    circle: &Circle,
     from: &str,
     lines: &[Value],
+    copy: bool,
 ) -> Result<Summary, CoreError> {
+    let project_id = circle.project_id.as_str();
     let share = shared(conn, project_id)?;
     if share.arrived && !db::project_exists(conn, project_id)? {
         return Err(CoreError::invalid("This project isn't on this device any more."));
     }
     let device = db::device_id(conn)?;
     let mut summary = Summary::default();
-    for value in take_waiting(conn, project_id)? {
+    for value in take_waiting(conn, circle)? {
         let from = value["device"].as_str().unwrap_or_default().to_string();
-        one(conn, project_id, &device, &from, &value, &mut summary)?;
+        one(conn, circle, &device, &from, &value, copy, &mut summary)?;
     }
     for value in lines {
-        one(conn, project_id, &device, from, value, &mut summary)?;
+        one(conn, circle, &device, from, value, copy, &mut summary)?;
     }
     if !share.arrived && db::project_exists(conn, project_id)? {
         conn.execute("UPDATE share_project SET arrived = 1 WHERE project_id = ?1", [project_id])?;
@@ -599,17 +650,25 @@ pub(super) fn coming_in(
 
 fn one(
     conn: &Connection,
-    project_id: &str,
+    circle: &Circle,
     device: &str,
     from: &str,
     value: &Value,
+    copy: bool,
     summary: &mut Summary,
 ) -> Result<(), CoreError> {
-    let line = match judge(conn, project_id, from, value)? {
+    let project_id = circle.project_id.as_str();
+    let line = match judge(conn, circle, from, value)? {
+        Ok(line) if copy => Line { member: String::new(), ..line },
         Ok(line) => line,
+        Err(Turned::Skipped) => {
+            summary.skipped += 1;
+            return Ok(());
+        }
         Err(turned) => {
             let id: String = value["id"].as_str().unwrap_or_default().chars().take(MAX_ID).collect();
             let reason = match turned {
+                Turned::Skipped => String::new(),
                 Turned::Refused(reason) => reason,
                 Turned::Waiting(reason) => {
                     keep_waiting(conn, project_id, &id, value)?;
@@ -623,6 +682,7 @@ fn one(
         }
     };
     let is_new = line.op == "create" && !apply::exists(conn, &line.entity, &line.entity_id)?;
+    settle_ties(conn, circle, &line)?;
     apply::take(conn, device, &line, summary)?;
     if is_new && is_in(conn, project_id, &line.entity, &line.entity_id)? {
         // The others have it: from here on, changes to it are enough.
@@ -634,9 +694,35 @@ fn one(
     Ok(())
 }
 
+/// Two edits made in the same moment are ordered by the computers' ids, and the others know this one
+/// by its id in the project. So a clock of this device that ties with one of the line's is written
+/// the way they see it, and the same edit wins everywhere.
+fn settle_ties(conn: &Connection, circle: &Circle, line: &Line) -> Result<(), CoreError> {
+    fn time(clock: &str) -> &str {
+        clock.rsplit_once('-').map_or(clock, |(time, _)| time)
+    }
+    let times: Vec<&str> = line.clocks.values().chain([&line.clock]).map(|clock| time(clock)).collect();
+    let here: Vec<(String, String)> = conn
+        .prepare_cached("SELECT field, clock FROM field_clock WHERE entity = ?1 AND entity_id = ?2")?
+        .query_map([&line.entity, &line.entity_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (field, clock) in here {
+        let known = circle.clock(&clock);
+        if known != clock && times.contains(&time(&clock)) {
+            conn.prepare_cached(
+                "UPDATE field_clock SET clock = ?4 WHERE entity = ?1 AND entity_id = ?2 AND field = ?3",
+            )?
+            .execute(params![line.entity, line.entity_id, field, known])?;
+        }
+    }
+    Ok(())
+}
+
 /// Reads a line and holds it to the boundary. What `apply` gets from here can only touch the shared
 /// project; whether it also makes sense there is up to `apply`.
-fn judge(conn: &Connection, project_id: &str, from: &str, value: &Value) -> Result<Result<Line, Turned>, CoreError> {
+fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Result<Result<Line, Turned>, CoreError> {
+    let project_id = circle.project_id.as_str();
+    let sender = circle.computers.get(from).map(String::as_str).unwrap_or_default();
     let mut line = match Line::parse(value) {
         Ok(line) => line,
         Err(Unreadable::Broken(reason)) => return Ok(Err(Turned::Refused(reason))),
@@ -690,6 +776,14 @@ fn judge(conn: &Connection, project_id: &str, from: &str, value: &Value) -> Resu
         "create" => {
             let Value::Object(row) = &mut line.new else { return Ok(refused("The change has no item.")) };
             row.retain(|field, _| kind.travels(field));
+            if kind.entity == "member"
+                && let Some(still_in) = circle.people.get(&line.entity_id)
+            {
+                if here && sender != line.entity_id {
+                    return Ok(Err(Turned::Skipped));
+                }
+                row.insert("state".into(), json!(if *still_in { "active" } else { "removed" }));
+            }
             match kind.entity {
                 "project" => {
                     if !here {
@@ -716,6 +810,13 @@ fn judge(conn: &Connection, project_id: &str, from: &str, value: &Value) -> Resu
                 _ => {}
             }
         }
+        "set" | "delete"
+            if kind.entity == "member"
+                && circle.people.contains_key(&line.entity_id)
+                && (line.op == "delete" || line.field == "state" || sender != line.entity_id) =>
+        {
+            return Ok(refused("Only they can change how they show up, and only an owner takes them out."));
+        }
         "set" if kind.open.contains(&line.field.as_str()) => {}
         "set" if kind.fixed.contains(&line.field.as_str()) || kind.home.contains(&line.field.as_str()) => {
             return Ok(refused(HOME));
@@ -727,11 +828,9 @@ fn judge(conn: &Connection, project_id: &str, from: &str, value: &Value) -> Resu
         _ => return Ok(refused(HOME)),
     }
 
-    // Never the sender's word for what was here before, or for someone who isn't in the project.
+    // Never the sender's word for what was here before, or for who made it.
     line.old = Value::Null;
-    if !is_in(conn, project_id, "member", &line.member)? {
-        line.member.clear();
-    }
+    line.member = if is_in(conn, project_id, "member", sender)? { sender.into() } else { String::new() };
     line.actor = line.actor.chars().filter(|c| !c.is_control()).take(MAX_ACTOR).collect();
     Ok(Ok(line))
 }
@@ -778,7 +877,8 @@ fn keep_waiting(conn: &Connection, project_id: &str, id: &str, value: &Value) ->
 }
 
 /// Lines an earlier version couldn't read and this one can. They are judged like any other.
-fn take_waiting(conn: &Connection, project_id: &str) -> Result<Vec<Value>, CoreError> {
+fn take_waiting(conn: &Connection, circle: &Circle) -> Result<Vec<Value>, CoreError> {
+    let project_id = circle.project_id.as_str();
     let kept: Vec<(String, String)> = conn
         .prepare_cached("SELECT id, line FROM share_waiting WHERE project_id = ?1 ORDER BY rowid")?
         .query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -787,7 +887,7 @@ fn take_waiting(conn: &Connection, project_id: &str) -> Result<Vec<Value>, CoreE
     for (id, text) in kept {
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let from = value["device"].as_str().unwrap_or_default().to_string();
-        if matches!(judge(conn, project_id, &from, &value)?, Err(Turned::Waiting(_))) {
+        if matches!(judge(conn, circle, &from, &value)?, Err(Turned::Waiting(_))) {
             continue;
         }
         conn.prepare_cached("DELETE FROM share_waiting WHERE project_id = ?1 AND id = ?2")?
