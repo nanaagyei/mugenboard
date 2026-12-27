@@ -929,7 +929,8 @@ mod tests {
         );
         assert_eq!(handle.call("github_token", &Value::Null)["error"]["kind"], "bad_call");
         assert_eq!(ok(handle.call("hub_github_checked", &Value::Null)), Value::Null);
-        drop(handle);
+        // Windows doesn't remove a file that is still open.
+        drop((handle, store));
         std::fs::remove_dir_all(root).unwrap();
     }
 
