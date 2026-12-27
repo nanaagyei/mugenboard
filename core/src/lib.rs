@@ -1,6 +1,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod agent;
+pub mod agents;
 mod apply;
 mod attachments;
 pub mod cli;
@@ -19,7 +20,7 @@ mod restore;
 mod search;
 mod store;
 mod transfer;
-mod worktree;
+pub mod worktree;
 
 pub use attachments::AttachmentCopies;
 pub use error::CoreError;

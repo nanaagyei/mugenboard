@@ -443,6 +443,7 @@ private struct BoardCard: View, @MainActor Equatable {
             module: model.module(of: task),
             isSelected: model.selectedTaskID == task.id,
             isBlocked: model.isBlocked(task.id),
+            gitHub: model.gitHub.tasks[task.id],
             isRenaming: model.renamingTaskID == task.id,
             onTitleClick: { model.clickTitle(of: task) },
             onRename: { title in

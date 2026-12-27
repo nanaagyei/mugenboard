@@ -43,6 +43,11 @@ popover > contents, popover > arrow { background-color: @card_bg; color: @page_f
 .ob-problem { color: #ff453a; }
 entry.ob-wrong { outline: 2px solid #ff453a; outline-offset: -2px; }
 .ob-chip.ob-blocked { color: #ff9f0a; }
+/* Icons in a color of their own, readable on light and dark: a pull request's state, a warning. */
+.ob-good { color: #2ea043; }
+.ob-merged { color: #8957e5; }
+.ob-warn { color: #d97706; }
+.ob-code { font-size: 28px; font-weight: 700; letter-spacing: 3px; padding: 4px 0; }
 
 button.ob-bare, menubutton.ob-bare > button {
   background: none; border: none; box-shadow: none; outline-offset: -2px;
@@ -54,6 +59,7 @@ button.ob-pill {
   border-radius: 6px; padding: 3px 10px; min-height: 0; font-weight: 500; color: inherit;
 }
 button.ob-pill:hover { background: alpha(currentColor, 0.16); }
+button.ob-pill:disabled { opacity: 0.45; }
 button.ob-pill.ob-on { background: alpha(currentColor, 0.22); }
 button.ob-primary, button.ob-primary:hover { background: @accent; color: white; }
 button.ob-menu-item { padding: 5px 10px; }

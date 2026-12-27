@@ -319,6 +319,7 @@ final class BoardDrag: NSObject {
                     #endif
                     model.settle(task.id)
                     withAnimation(Board.motion) { model.acceptBoardMove(saved, ifUnchangedSince: revision) }
+                    model.offerAgent(on: saved.task, was: task.status)
                 }
                 completion.result = result
                 completion.finishIfReady()
@@ -696,6 +697,6 @@ private struct LiftedCardContent: View {
     var body: some View {
         TaskCard(task: task, identifier: model.identifier(of: task),
                  labels: model.labels(of: task), module: model.module(of: task),
-                 isSelected: false, isBlocked: model.isBlocked(task.id))
+                 isSelected: false, isBlocked: model.isBlocked(task.id), gitHub: model.gitHub.tasks[task.id])
     }
 }

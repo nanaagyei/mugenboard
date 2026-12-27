@@ -37,6 +37,10 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 keyring = { version = "3.6", features = ["apple-native"] }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
 
+# A time limit on the agents' programs that ends what they started too (agents/find.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }

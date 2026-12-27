@@ -130,8 +130,10 @@ extension AppModel {
 
     /// `index` counts the lane's tasks without the moved one.
     func moveTask(_ taskID: String, to lane: Lane, at index: Int) {
-        attempt { try store.moveTask(id: taskID, laneId: lane.id, index: UInt32(max(index, 0))) }
+        let was = (try? store.task(id: taskID))?.status
+        let moved = attempt { try store.moveTask(id: taskID, laneId: lane.id, index: UInt32(max(index, 0))) }
         reloadTasks()
+        if let moved { offerAgent(on: moved, was: was) }
     }
 
     func canMove(_ task: TaskItem, byLanes offset: Int) -> Bool {
@@ -149,8 +151,9 @@ extension AppModel {
     }
 
     func setStatus(_ status: TaskStatus, of task: TaskItem) {
-        attempt { try store.setTaskStatus(id: task.id, status: status) }
+        let moved = attempt { try store.setTaskStatus(id: task.id, status: status) }
         reloadTasks()
+        if let moved { offerAgent(on: moved, was: task.status) }
     }
 
     func setPriority(_ priority: Priority, of task: TaskItem) {

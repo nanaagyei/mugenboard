@@ -8,6 +8,8 @@ extension SettingsTab {
         case .sidebar: "Sidebar"
         case .board: "Board"
         case .data: "Data"
+        case .gitHub: "GitHub"
+        case .agents: "Agents"
         case .connectors: "Connectors"
         case .icon: "Icon"
         }
@@ -20,6 +22,8 @@ extension SettingsTab {
         case .sidebar: "sidebar.left"
         case .board: "rectangle.split.3x1"
         case .data: "externaldrive"
+        case .gitHub: "arrow.triangle.pull"
+        case .agents: "terminal"
         case .connectors: "puzzlepiece.extension"
         case .icon: "app.dashed"
         }
@@ -183,6 +187,29 @@ extension SettingEntry {
         id: "transfer", pane: .data, title: "Import and export",
         keywords: "json move copy another mac migrate")
 
+    // GitHub
+    static let gitHubAccount = SettingEntry(
+        id: "gitHubAccount", pane: .gitHub, title: "Account",
+        keywords: "github sign in login connect disconnect code gh")
+    static let gitHubProjects = SettingEntry(
+        id: "gitHubProjects", pane: .gitHub, title: "Linked projects",
+        keywords: "github repository repositories issues sync pull requests")
+
+    // Agents
+    static let agentTools = SettingEntry(
+        id: "agentTools", pane: .agents, title: "Agents on this Mac",
+        keywords: "ai claude code codex opencode gemini cli installed version command add")
+    static let defaultAgent = SettingEntry(
+        id: "defaultAgent", pane: .agents, title: "Default agent",
+        keywords: "ai claude code codex opencode gemini cli project")
+
+    static let agentTerminal = SettingEntry(
+        id: "agentTerminal", pane: .agents, title: "Terminal app",
+        keywords: "iterm ghostty kitty warp open agent window")
+    static let agentOffer = SettingEntry(
+        id: "agentOffer", pane: .agents, title: "Offer to start an agent when I move an item to In Progress",
+        keywords: "ask doing automatic ai")
+
     // Icon
     static let appIconLook = SettingEntry(
         id: SettingKey.appIconLook, pane: .icon, title: "Look", section: appIconSection,
@@ -209,6 +236,8 @@ extension SettingEntry {
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showBacklogColumn, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
+        gitHubAccount, gitHubProjects,
+        agentTools, defaultAgent, agentTerminal, agentOffer,
         appIconLook, appIcon,
     ]
 }

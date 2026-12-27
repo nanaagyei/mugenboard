@@ -56,6 +56,13 @@ struct ProjectSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
+                ProjectGitHubSection(model: model, project: draft) { connectingAgain in
+                    // Its sheet takes this one's place, so what was typed is saved first.
+                    if commit() { model.showGitHub(for: draft, connectingAgain: connectingAgain) }
+                }
+
+                ProjectAgentSection(model: model, projectID: draft.id)
+
                 Section("Icon") {
                     IconPicker(icon: $draft.icon)
                         .padding(-12)

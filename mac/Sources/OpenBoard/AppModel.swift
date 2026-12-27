@@ -81,6 +81,10 @@ final class AppModel {
     let defaults: UserDefaults
     /// Installed connectors: their settings, and the scheduler that runs them while the app is open.
     let connectorHub: ConnectorHub
+    /// Who is signed in to GitHub, the linked projects, and what each task has there.
+    let gitHub: GitHubModel
+    /// The AI tools on this Mac, and which one each project uses.
+    let agents: AgentModel
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -230,6 +234,25 @@ final class AppModel {
     var isCreatingModule = false {
         didSet { if isCreatingModule { opened(.newModule) } }
     }
+    /// The project whose way to GitHub is open: connecting, its repository, or the issues to import.
+    var gitHubProject: Project? {
+        didSet { if gitHubProject != nil { opened(.gitHub) } }
+    }
+    var taskStartingWork: TaskItem? {
+        didSet { if taskStartingWork != nil { opened(.startWork) } }
+    }
+    /// The task an agent is about to start on, once the person has read the brief.
+    var taskStartingAgent: TaskItem? {
+        didSet { if taskStartingAgent != nil { opened(.startAgent) } }
+    }
+    /// The task whose issue on GitHub is about to be made, once the person agrees.
+    var taskBecomingIssue: TaskItem? {
+        didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
+    }
+    /// What Sync Now did, when it was asked for from the menu bar or ⌘K.
+    var gitHubNotice: String? {
+        didSet { if gitHubNotice != nil { opened(.gitHubNotice) } }
+    }
     var errorMessage: String?
 
     init(store: ProjectStore, storePath: String, defaults: UserDefaults) {
@@ -237,6 +260,8 @@ final class AppModel {
         self.storePath = storePath
         self.defaults = defaults
         connectorHub = ConnectorHub(store: store, storePath: storePath)
+        gitHub = GitHubModel(store: store, storePath: storePath)
+        agents = AgentModel(store: store, storePath: storePath)
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         lastSpaceID = defaults.string(forKey: SettingKey.lastProjectID)
         if defaults.choice(SettingKey.launchPage, default: LaunchPage.lastProject) == .lastProject,
@@ -464,6 +489,7 @@ final class AppModel {
             tasks = projects.flatMap { project in attempt { try store.tasks(projectId: project.id) } ?? [] }
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: nil) } ?? [])
         }
+        gitHub.reload(projects: projects.map(\.id), shown: selectedProject.map { [$0.id] } ?? projects.map(\.id), store: store)
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
@@ -591,7 +617,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion
+        case connectorQuestion, gitHub, startWork, startAgent, gitHubIssue, gitHubNotice
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -620,6 +646,11 @@ final class AppModel {
         if kept != .newModule { isCreatingModule = false }
         if kept != .projectList { isShowingProjectList = false }
         if kept != .connectorQuestion { connectorAsking = nil }
+        if kept != .gitHub { gitHubProject = nil }
+        if kept != .startWork { taskStartingWork = nil }
+        if kept != .startAgent { taskStartingAgent = nil }
+        if kept != .gitHubIssue { taskBecomingIssue = nil }
+        if kept != .gitHubNotice { gitHubNotice = nil }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -629,7 +660,8 @@ final class AppModel {
             || iconEditorProjectID != nil || isManagingProjects || archiveProjectID != nil || projectBeingEdited != nil
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
-            || connectorAsking != nil || errorMessage != nil
+            || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
+            || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

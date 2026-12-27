@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 use gtk::prelude::*;
 use gtk::{cairo, gdk, gio, glib, pango};
 use gtk4 as gtk;
+use openboard_core::github::pulls::PullState;
 use openboard_core::{Priority, Project, TaskKind, TaskStatus, ThemeMode};
 
 use crate::icons;
@@ -505,6 +506,15 @@ pub fn icon(name: &'static str) -> gtk::DrawingArea {
     glyph(Glyph::Icon(name), 16)
 }
 
+/// An icon in the color of `class`, or in the text's without one.
+pub fn tinted(name: &'static str, class: &str, size: i32) -> gtk::DrawingArea {
+    let icon = glyph(Glyph::Icon(name), size);
+    if !class.is_empty() {
+        icon.add_css_class(&format!("ob-{class}"));
+    }
+    icon
+}
+
 pub fn glyph(g: Glyph, size: i32) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
     area.set_content_width(size);
@@ -528,6 +538,18 @@ pub fn kind_title(kind: TaskKind) -> &'static str {
         TaskKind::Feature => "Feature",
         TaskKind::Improvement => "Improvement",
         TaskKind::Bug => "Bug",
+    }
+}
+
+/// A pull request's state in words, with its icon and the class that colors it.
+pub fn pull_state(state: PullState) -> (&'static str, &'static str, &'static str) {
+    match state {
+        PullState::Draft => ("Draft", "pull", ""),
+        PullState::Open => ("Open", "pull", ""),
+        PullState::ChangesRequested => ("Changes requested", "alert", "warn"),
+        PullState::Approved => ("Approved", "pull", "good"),
+        PullState::Merged => ("Merged", "merged", "merged"),
+        PullState::Closed => ("Closed", "close", ""),
     }
 }
 
@@ -997,6 +1019,38 @@ fn draw_icon(name: &str, cr: &cairo::Context) {
                 &[(8.0, 2.0), (9.3, 6.7), (14.0, 8.0), (9.3, 9.3), (8.0, 14.0), (6.7, 9.3), (2.0, 8.0), (6.7, 6.7)],
             );
             cr.close_path();
+        }
+        "copy" => {
+            rrect(cr, 5.5, 5.5, 8.0, 8.0, 1.5);
+            poly(cr, &[(3.5, 10.5), (2.5, 10.5), (2.5, 2.5), (10.5, 2.5), (10.5, 3.5)]);
+        }
+        "issue" => {
+            circle(cr, 8.0, 8.0, 5.8);
+            circle(cr, 8.0, 8.0, 0.9);
+        }
+        "branch" => {
+            circle(cr, 4.5, 3.8, 1.6);
+            circle(cr, 4.5, 12.2, 1.6);
+            circle(cr, 11.5, 5.4, 1.6);
+            poly(cr, &[(4.5, 5.4), (4.5, 10.6)]);
+            cr.move_to(11.5, 7.0);
+            cr.curve_to(11.5, 9.4, 4.5, 8.0, 4.5, 10.6);
+        }
+        "pull" => {
+            circle(cr, 4.5, 3.8, 1.6);
+            circle(cr, 4.5, 12.2, 1.6);
+            circle(cr, 11.5, 12.2, 1.6);
+            poly(cr, &[(4.5, 5.4), (4.5, 10.6)]);
+            poly(cr, &[(8.0, 3.8), (10.0, 3.8), (11.5, 5.3), (11.5, 10.6)]);
+            poly(cr, &[(9.6, 2.2), (8.0, 3.8), (9.6, 5.4)]);
+        }
+        "merged" => {
+            circle(cr, 4.5, 3.8, 1.6);
+            circle(cr, 4.5, 12.2, 1.6);
+            circle(cr, 11.5, 8.6, 1.6);
+            poly(cr, &[(4.5, 5.4), (4.5, 10.6)]);
+            cr.move_to(4.5, 5.4);
+            cr.curve_to(4.9, 7.6, 7.2, 8.6, 9.9, 8.6);
         }
         "half" => {
             circle(cr, 8.0, 8.0, 5.8);

@@ -1,6 +1,7 @@
 //! Start Work: a branch for a task in a folder of its own (a Git worktree) beside the repository, so
 //! the files open there are left alone. Nothing here pushes, or touches uncommitted work.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
@@ -58,6 +59,14 @@ fn save(store: &ProjectStore, task_id: &str, branch: &str, folder: &str) -> Resu
         params![task_id, branch, folder],
     )?;
     Ok(())
+}
+
+/// `work` of every task, by id.
+pub(crate) fn all(store: &ProjectStore) -> Result<HashMap<String, Work>, CoreError> {
+    let connection = store.connection();
+    let mut statement = connection.prepare("SELECT task_id, branch, folder FROM task_work")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, Work { branch: row.get(1)?, folder: row.get(2)? })))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// `feat/31-dark-mode`: the task's type, its issue's number (its own id without one), its title.
@@ -265,8 +274,8 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
         && let Err(said) = attempt(repository, &["fetch", "--quiet", "--", remote])?
     {
         return Err(CoreError::invalid(format!(
-            "Couldn't get the newest commits from {remote}. Try again, or add --offline to branch from \
-             what is already here. Git said: {said}"
+            "Couldn't get the newest commits from {remote}. Try again, or start from what is already \
+             here (--offline). Git said: {said}"
         )));
     }
     let has = |name: &str| -> Result<bool, CoreError> {
@@ -298,6 +307,26 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
     // As Git writes it, so it is the same text when it's found again.
     let folder = folder_of(repository, &branch)?.unwrap_or_else(|| path.to_string());
     Ok(Started { branch, folder, created: true })
+}
+
+/// The branch work on this task was started on, or the one `start` would suggest.
+pub fn branch_for(store: &ProjectStore, project: &Project, task: &TaskItem) -> Result<String, CoreError> {
+    match work(store, &task.id)? {
+        Some(work) if !work.branch.is_empty() => Ok(work.branch),
+        _ => suggested_branch(store, project, task),
+    }
+}
+
+/// The folder `start` uses for this branch: where it is checked out, or where it will be made.
+pub fn folder_for(store: &ProjectStore, project: &Project, branch: &str) -> Result<String, CoreError> {
+    let repository = store.project_repository(project.id.clone())?.ok_or_else(|| {
+        CoreError::invalid(format!("{} has no folder on this computer. Choose one in Project Settings.", project.key))
+    })?;
+    check_name(&repository, branch)?;
+    match folder_of(&repository, branch)? {
+        Some(folder) => Ok(folder),
+        None => Ok(new_folder(&repository, branch)?.to_string_lossy().into_owned()),
+    }
 }
 
 /// `<repository>.worktrees/<branch with dashes>`, beside the repository.

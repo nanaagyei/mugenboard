@@ -1,7 +1,9 @@
 //! Everything that opens over the window: prompts, the work item and project forms, Settings,
 //! the Ctrl K bar, export, and import.
 
+pub(crate) mod agents;
 mod connector_settings;
+pub(crate) mod github;
 pub(crate) mod links;
 
 use std::cell::RefCell;
@@ -82,6 +84,11 @@ fn buttons(window: &gtk::Window, action: &str, f: impl Fn() + 'static) -> gtk::B
 }
 
 pub fn confirm(app: &A, message: &str, detail: &str, action: &str, f: impl Fn() + 'static) {
+    ask(&app.win, message, detail, action, f);
+}
+
+/// `confirm`, over another window than the main one.
+fn ask(window: &impl IsA<gtk::Window>, message: &str, detail: &str, action: &str, f: impl Fn() + 'static) {
     let dialog = gtk::AlertDialog::builder()
         .message(message)
         .detail(detail)
@@ -90,7 +97,7 @@ pub fn confirm(app: &A, message: &str, detail: &str, action: &str, f: impl Fn() 
         .default_button(0)
         .modal(true)
         .build();
-    dialog.choose(Some(&app.win), gio::Cancellable::NONE, move |choice| {
+    dialog.choose(Some(window), gio::Cancellable::NONE, move |choice| {
         if choice == Ok(1) {
             f();
         }
@@ -297,12 +304,15 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
 }
 
 /// Links a project to a local Git working tree, for commit ids. An empty path unlinks it.
-pub fn link_repository(app: &A, project: &Project) {
+pub fn link_repository(app: &A, parent: Option<&gtk::Window>, project: &Project) {
     let current = match app.store.project_repository(project.id.clone()) {
         Ok(path) => path.unwrap_or_default(),
         Err(error) => return app.error(&error.to_string()),
     };
     let (window, body) = modal(app, "Git repository", 480);
+    if let Some(parent) = parent {
+        window.set_transient_for(Some(parent));
+    }
     let path = gtk::Entry::new();
     path.set_text(&current);
     path.set_placeholder_text(Some("/path/to/repository"));
@@ -464,6 +474,10 @@ pub fn edit_project(app: &A, project: Option<Project>) {
     looks.append(&ui::spacer());
     body.append(&field("Look", &looks));
 
+    if !is_new {
+        repositories(app, &window, &body, &draft.borrow());
+    }
+
     // The window shows the draft's theme while the form is open, saved or not.
     let a = app.clone();
     window.connect_close_request(move |_| {
@@ -503,6 +517,53 @@ pub fn edit_project(app: &A, project: Option<Project>) {
     window.present();
 }
 
+/// The project's folder on this computer, its repository on GitHub, and its agent. All save at once,
+/// the first two in windows of their own; those rows read them again when the settings come back to the front.
+fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Project) {
+    let (folder, github) = (ui::lbl("", ""), ui::lbl("", ""));
+    for (title, value, action) in [("Folder", &folder, "Choose…"), ("GitHub", &github, "Set Up…")] {
+        value.set_hexpand(true);
+        let row = ui::hbox(8);
+        row.append(value);
+        let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+        row.append(&ui::text_button(action, "pill", move || {
+            let parent = weak.upgrade();
+            if title == "Folder" {
+                link_repository(&a, parent.as_ref(), &p);
+            } else {
+                github::repository(&a, parent.as_ref(), &p);
+            }
+        }));
+        body.append(&field(title, &row));
+    }
+    let agent = ui::hbox(8);
+    let choice = agents::project_choice(app, project);
+    choice.set_hexpand(true);
+    agent.append(&choice);
+    let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+    agent.append(&ui::button(
+        &ui::lbl("Brief…", ""),
+        "pill",
+        "Lines of your own for every agent’s brief",
+        move || {
+            if let Some(parent) = weak.upgrade() {
+                agents::project_lines(&a, &parent, &p);
+            }
+        },
+    ));
+    body.append(&field("Agent", &agent));
+    let (a, pid) = (app.clone(), project.id.clone());
+    let read = move || {
+        let path = a.store.project_repository(pid.clone()).ok().flatten();
+        folder.set_text(path.as_deref().unwrap_or("None"));
+        folder.set_tooltip_text(path.as_deref());
+        let name = a.store.github_repository(&pid).ok().flatten();
+        github.set_text(name.as_deref().unwrap_or("Not linked"));
+    };
+    read();
+    window.connect_is_active_notify(move |_| read());
+}
+
 /// The one project menu, for the page header and a right-click on a project in the bottom bar.
 pub fn project_items(app: &A, project: &Project) -> Vec<Item> {
     let mut items = Vec::new();
@@ -516,7 +577,9 @@ pub fn project_items(app: &A, project: &Project) -> Vec<Item> {
     let (a, p) = (app.clone(), project.clone());
     items.push(ui::item("Project Settings…", move || edit_project(&a, Some(p.clone()))));
     let (a, p) = (app.clone(), project.clone());
-    items.push(ui::item("Git repository…", move || link_repository(&a, &p)));
+    items.push(ui::item("Git repository…", move || link_repository(&a, None, &p)));
+    let (a, p) = (app.clone(), project.clone());
+    items.push(ui::item("GitHub…", move || github::repository(&a, None, &p)));
     let (at, count) = {
         let s = app.st.borrow();
         (s.projects.iter().position(|p| p.id == project.id).unwrap_or(0), s.projects.len())
@@ -701,6 +764,16 @@ pub fn settings(app: &A) {
     let a = app.clone();
     data.append(&ui::text_button("Import…", "pill", move || import(&a)));
     body.append(&field("Data", &data));
+    body.append(&field("GitHub", &github::account(app, &window)));
+    let (a, parent) = (app.clone(), window.downgrade());
+    body.append(&field(
+        "Agents",
+        &ui::text_button("Manage…", "pill", move || {
+            if let Some(parent) = parent.upgrade() {
+                agents::agents(&a, &parent);
+            }
+        }),
+    ));
     let (a, parent) = (app.clone(), window.downgrade());
     body.append(&field(
         "Connectors",
@@ -900,7 +973,7 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 12] = [
+            let commands: [Command; 13] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
@@ -911,6 +984,11 @@ pub fn palette(app: &A) {
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),
                 ("Settings", "Ctrl ,", settings),
                 ("Configure connectors…", "", connector_settings::show),
+                ("GitHub repository…", "", |a| {
+                    if let Some(project) = a.project() {
+                        github::repository(a, None, &project);
+                    }
+                }),
                 ("Export everything…", "Ctrl Shift E", |a| export(a, None)),
                 ("Import…", "Ctrl Shift I", import),
             ];

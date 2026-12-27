@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -20,6 +21,7 @@ use super::import::{CONNECTOR, INSTALL, Issue, Label, nearest_color, outside_id}
 use super::pulls;
 use crate::connector::is_in_memory;
 use crate::connector::runner::format_time;
+use crate::db;
 use crate::error::CoreError;
 use crate::model::{OutsideLink, Project, TaskItem, TaskStatus};
 use crate::store::ProjectStore;
@@ -144,6 +146,11 @@ impl Fields {
 pub(super) fn start_over(connection: &Connection, project_id: &str) -> Result<(), CoreError> {
     connection.execute("UPDATE project_github SET read_until = '', etag = '' WHERE project_id = ?1", [project_id])?;
     pulls::look_again(connection, project_id)
+}
+
+/// Whether the link's issue was deleted, moved, or went out of reach.
+pub fn is_disconnected(link: &OutsideLink) -> bool {
+    Agreed::read(link).disconnected
 }
 
 /// Why the last sync of the project failed; empty when it didn't.
@@ -782,6 +789,7 @@ pub(super) fn millis(time: &str) -> Option<i64> {
 pub struct Watcher {
     stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    checked: Arc<AtomicI64>,
 }
 
 impl Watcher {
@@ -793,6 +801,8 @@ impl Watcher {
         news: impl Fn(Result<Report, String>) + Send + 'static,
     ) -> Self {
         let (stop, stopped) = channel();
+        let checked = Arc::new(AtomicI64::new(0));
+        let last = Arc::clone(&checked);
         let thread = std::thread::spawn(move || {
             if is_in_memory(&path) {
                 return;
@@ -812,10 +822,18 @@ impl Watcher {
                 if !error.is_empty() && error != last_error {
                     news(Err(error.clone()));
                 }
+                if error.is_empty() && own.is_some() {
+                    last.store(db::now_millis(), Ordering::Relaxed);
+                }
                 last_error = error;
             }
         });
-        Watcher { stop: Some(stop), thread: Some(thread) }
+        Watcher { stop: Some(stop), thread: Some(thread), checked }
+    }
+
+    /// When every linked project was last found or made the same, in milliseconds since 1970.
+    pub fn checked(&self) -> Option<i64> {
+        Some(self.checked.load(Ordering::Relaxed)).filter(|at| *at > 0)
     }
 }
 

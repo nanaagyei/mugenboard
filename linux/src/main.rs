@@ -24,9 +24,13 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
+use openboard_core::github::GitHub;
+use openboard_core::github::import::CONNECTOR;
+use openboard_core::github::pulls::{self, PullRequest};
+use openboard_core::github::sync::{self, Watcher};
 use openboard_core::{
-    CoreError, Lane, Module, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem, TaskKind,
-    TaskLabel, TaskStatus,
+    CoreError, Lane, Module, OutsideLink, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem,
+    TaskKind, TaskLabel, TaskStatus,
 };
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -91,6 +95,14 @@ pub struct State {
     pub blocked: HashSet<String>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
+    /// The project's repository on GitHub, and why its last sync failed.
+    pub github: Option<String>,
+    pub github_problem: String,
+    /// The project's local folder, which Start Work needs.
+    pub folder: Option<String>,
+    /// By work item, for this project.
+    pub issues: HashMap<String, OutsideLink>,
+    pub pulls: HashMap<String, PullRequest>,
     pub pins: Vec<Pin>,
     pub selected: Option<String>,
     pub history_tab: bool,
@@ -148,6 +160,14 @@ pub struct App {
     /// A project as the theme editor has it now, shown in place of the stored one until it closes.
     /// A project that isn't created yet has no id.
     pub preview: RefCell<Option<Project>>,
+    /// Shared by the windows, so a rest GitHub asked for holds for all of them.
+    pub github: Arc<GitHub>,
+    /// Keeps linked projects and GitHub the same while the app is open.
+    watcher: Watcher,
+    /// When Sync Now last worked, by project.
+    pub synced: RefCell<HashMap<String, i64>>,
+    /// Work items an issue is being made for.
+    pub creating: RefCell<HashSet<String>>,
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
@@ -201,6 +221,11 @@ impl App {
         }
     }
 
+    /// When the project was last found or made the same as GitHub since the app started.
+    pub fn last_sync(&self, project: &str) -> Option<i64> {
+        self.watcher.checked().max(self.synced.borrow().get(project).copied())
+    }
+
     /// The accent color: the chosen one, or the desktop's for `system`.
     pub fn accent(&self) -> ui::Rgb {
         let chosen = self.st.borrow().accent.clone();
@@ -241,6 +266,17 @@ impl App {
         gtk::AlertDialog::builder().message(message).modal(true).build().show(Some(&self.win));
     }
 
+    /// `act` for an item the person moved: reaching In Progress may offer to start an agent on it.
+    pub fn act_move(self: &Rc<Self>, moved: Result<TaskItem, CoreError>) -> Option<TaskItem> {
+        let moved = self.act(moved)?;
+        // The window's copy is from before the move until the next idle.
+        let was = self.task(&moved.id).map(|task| task.status);
+        if moved.status == TaskStatus::Doing && was != Some(TaskStatus::Doing) {
+            dialogs::agents::offer(self, &moved);
+        }
+        Some(moved)
+    }
+
     /// Shows a failed store call, or redraws after one that worked.
     pub fn act<T>(self: &Rc<Self>, result: Result<T, CoreError>) -> Option<T> {
         match result {
@@ -278,6 +314,12 @@ impl App {
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
+        s.github = self.store.github_repository(&pid).ok().flatten();
+        s.github_problem = sync::problem(&self.store, &pid).unwrap_or_default();
+        s.folder = self.store.project_repository(pid.clone()).ok().flatten();
+        let links = self.store.outside_links(None, Some(CONNECTOR.into())).unwrap_or_default();
+        s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
+        s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid).unwrap_or_default();
         s.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &s.selected
@@ -452,7 +494,7 @@ impl App {
     /// Ctrl+[ and Ctrl+] move the selected work item to the top of the previous or next lane.
     pub fn move_selected(self: &Rc<Self>, step: isize) {
         let Some((task_id, lane_id, index)) = self.st.borrow().keyboard_move_target(step) else { return };
-        self.act(self.store.move_task(task_id, lane_id, index));
+        self.act_move(self.store.move_task(task_id, lane_id, index));
     }
 
     pub fn done_selected(self: &Rc<Self>) {
@@ -666,7 +708,13 @@ fn build(application: &gtk::Application) {
     let mut state = State::default();
     load_settings(&mut state, &win);
     assets::ensure_icon(&state.icon);
+    // What a sync changes comes back through the check for other connections' writes below.
+    let watcher = Watcher::start(store.clone(), store_path.clone(), |_| {});
     let app = Rc::new(App {
+        github: Arc::new(GitHub::for_store(&store_path)),
+        watcher,
+        synced: RefCell::default(),
+        creating: RefCell::default(),
         store,
         store_path,
         win: win.clone(),

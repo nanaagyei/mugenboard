@@ -37,6 +37,16 @@ impl Http {
         Http::new("https://github.com", "https://api.github.com", true)
     }
 
+    /// GitHub, or in a debug build the stand-in at `OPENBOARD_GITHUB`, to look at the screens in
+    /// every state. Never in a release: requests carry the sign-in.
+    pub fn for_store() -> Http {
+        #[cfg(debug_assertions)]
+        if let Some(url) = std::env::var("OPENBOARD_GITHUB").ok().filter(|url| url.starts_with("http://127.0.0.1:")) {
+            return Http::new(&url, &url, false);
+        }
+        Http::github()
+    }
+
     /// Tests talk to a stand-in on this computer, without TLS.
     pub fn new(web: &str, api: &str, https_only: bool) -> Http {
         let agent = Agent::config_builder()

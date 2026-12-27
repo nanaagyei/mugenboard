@@ -90,7 +90,7 @@ impl GitHub {
     /// GitHub for the store at `store_path`; each store has its own sign-in.
     pub fn for_store(store_path: &str) -> GitHub {
         let connectors = Connectors::for_store(store_path);
-        GitHub::new(Http::github(), CLIENT_ID, connectors.root(), Secrets::for_root(connectors.root()), gh_program())
+        GitHub::new(Http::for_store(), CLIENT_ID, connectors.root(), Secrets::for_root(connectors.root()), gh_program())
     }
 
     fn new(http: Http, client_id: &str, root: &Path, secrets: Secrets, gh: PathBuf) -> GitHub {
