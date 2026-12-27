@@ -988,7 +988,8 @@ public sealed class ProjectView
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
         if (GitHubParts.Chip(Model.GitHubOf(task)) is { } gitHub) chips.Children.Add(gitHub);
-        if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
+        if (AgentParts.Chip(Model.Agents.Current(task)) is { } agentRun) chips.Children.Add(agentRun);
+        else if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
         var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
         FrameworkElement title;
         if (interactive && ListRenameSession.CanStart(Model.ProjectTab, layout) && Model.RenamingTaskId == task.Id) title = TitleField(task);

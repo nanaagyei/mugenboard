@@ -34,6 +34,7 @@ public sealed class MarkdownEditor
     private readonly Grid linkBar = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6), ColumnSpacing = 6 };
     private readonly CheckBox live = new() { Content = "Live preview", MinHeight = 28 };
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private readonly bool isOnlyShown;
     private bool Split => live.IsChecked == true;
     private readonly RichEditBox box = new()
     {
@@ -272,6 +273,20 @@ public sealed class MarkdownEditor
         preview.PointerEntered += (_, _) => preview.Background = Ui.SubtleSecondary;
         preview.PointerExited += (_, _) => preview.Background = Ui.Transparent;
         ShowMode();
+    }
+
+    /// Only what the notes would look like, to read: no editor under it, and its check boxes stay as they are.
+    public static FrameworkElement Shown(MainWindow shell, string markdown, string taskId) => new MarkdownEditor(shell, markdown, taskId).preview;
+
+    private MarkdownEditor(MainWindow shell, string markdown, string taskId)
+    {
+        this.shell = shell;
+        notesTaskId = () => taskId;
+        isOnlyShown = true;
+        text = markdown.Replace("\r\n", "\n");
+        preview.Padding = new Thickness(0);
+        preview.MinHeight = 0;
+        RenderPreview();
     }
 
     public string Text
@@ -1254,7 +1269,7 @@ public sealed class MarkdownEditor
 
     private void ToggleCheck(int start, int checkIndex, long revision)
     {
-        if (composing || revision != textRevision) return;
+        if (isOnlyShown || composing || revision != textRevision) return;
         var updated = MarkdownStyler.ToggleCheck(text, start, checkIndex);
         if (updated == text) return;
         var selection = box.Document.Selection;

@@ -11,6 +11,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public const string LanesSection = "Lanes";
     public const string BackupsSection = "Backups";
     public const string MoveDataSection = "Move your data";
+    public const string StartingSection = "Starting";
     public const string AppIconSection = "App icon";
 
     public bool IsPane => Id == PaneId(Pane);
@@ -27,6 +28,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         SettingsTab.Board => "\uE8A1",
         SettingsTab.Connectors => "\uE71B",
         SettingsTab.GitHub => "\uE943",
+        SettingsTab.Agents => "\uE99A",
         SettingsTab.Data => "\uE8B7",
         _ => "\uE91B",
     };
@@ -142,6 +144,19 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         "gitHubProjects", SettingsTab.GitHub, "Linked projects",
         Keywords: "github repository repositories issues sync import");
 
+    public static readonly SettingEntry AgentTools = new(
+        "agentTools", SettingsTab.Agents, "Agents on this computer",
+        Keywords: "ai claude code codex opencode gemini cli installed version command add");
+    public static readonly SettingEntry DefaultAgent = new(
+        "defaultAgent", SettingsTab.Agents, "Default agent",
+        Keywords: "ai claude code codex opencode gemini cli project");
+    public static readonly SettingEntry AgentTerminal = new(
+        "agentTerminal", SettingsTab.Agents, "Terminal", StartingSection,
+        Keywords: "windows terminal wt alacritty wezterm console open agent window");
+    public static readonly SettingEntry AgentOffer = new(
+        "agentOffer", SettingsTab.Agents, "Offer to start an agent when I move an item to In Progress", StartingSection,
+        Keywords: "ask doing automatic ai");
+
     public static readonly SettingEntry AppIconLook = new(
         SettingKey.AppIconLook, SettingsTab.Icon, "Look", AppIconSection,
         Keywords: "taskbar icon " + Options<OpenBoard.Core.AppIconLook>(v => v.Title()));
@@ -159,7 +174,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
-            GitHubAccount, GitHubProjects, AppIconLook, AppIcon,
+            GitHubAccount, GitHubProjects, AgentTools, DefaultAgent, AgentTerminal, AgentOffer, AppIconLook, AppIcon,
         })
         .ToList();
 

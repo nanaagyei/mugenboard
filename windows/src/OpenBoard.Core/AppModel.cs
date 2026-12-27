@@ -4,11 +4,13 @@ using System.Runtime.CompilerServices;
 namespace OpenBoard.Core;
 
 
-public sealed record Destination(string? ProjectId)
+public sealed record Destination(string? ProjectId, bool IsAgents = false)
 {
+    /// Every agent started on this computer.
+    public static readonly Destination Agents = new(null, true);
     public static readonly Destination Home = new((string?)null);
     public static Destination Project(string id) => new(id);
-    public bool IsHome => ProjectId is null;
+    public bool IsHome => ProjectId is null && !IsAgents;
 }
 
 public enum ProjectTab { Overview, WorkItems, Modules, Labels }
@@ -65,6 +67,7 @@ public enum Presentation
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
+    StartAgent, AgentReview, StopAgent,
 }
 
 public interface IPager
@@ -125,6 +128,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         Settings = settings;
         Connectors = new ConnectorsModel(store, message => ErrorMessage = message);
         GitHub = new GitHubModel(store);
+        Agents = new AgentsModel(store);
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -239,7 +243,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
 
     public Project? SpaceProject => SpaceId is { } id ? ProjectWithId(id) : null;
 
-    public bool ShowsInspector => !destination.IsHome && projectTab == ProjectTab.WorkItems && SelectedTask is not null;
+    public bool ShowsInspector => destination.ProjectId is not null && projectTab == ProjectTab.WorkItems && SelectedTask is not null;
 
     public TaskItem? SelectedTask => selectedTaskId is null ? null : Tasks.FirstOrDefault(task => task.Id == selectedTaskId);
 
@@ -279,7 +283,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
     public IReadOnlyList<TaskItem> TasksFor(string projectId)
     {
         if (projectId == SelectedProject?.Id) return Tasks;
-        if (destination.IsHome) return tasksByProject.TryGetValue(projectId, out var homeTasks) ? homeTasks : Array.Empty<TaskItem>();
+        if (destination.ProjectId is null) return tasksByProject.TryGetValue(projectId, out var homeTasks) ? homeTasks : Array.Empty<TaskItem>();
         return Attempt(() => Store.Tasks(projectId)) ?? new List<TaskItem>();
     }
 
@@ -528,6 +532,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
         ReloadGitHub();
+        Agents.ReloadRuns();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));
@@ -852,6 +857,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : TaskStartingWork is not null ? Presentation.StartWork
         : TaskBecomingIssue is not null ? Presentation.CreateIssue
         : GitHubNotice is not null ? Presentation.GitHubNotice
+        : TaskStartingAgent is not null ? Presentation.StartAgent
+        : RunBeingReviewed is not null ? Presentation.AgentReview
+        : RunBeingStopped is not null ? Presentation.StopAgent
         : null;
 
     private bool isClosingPresentations;
@@ -883,6 +891,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.StartWork) TaskStartingWork = null;
             if (kept != Presentation.CreateIssue) TaskBecomingIssue = null;
             if (kept != Presentation.GitHubNotice) GitHubNotice = null;
+            if (kept != Presentation.StartAgent) TaskStartingAgent = null;
+            if (kept != Presentation.AgentReview) RunBeingReviewed = null;
+            if (kept != Presentation.StopAgent) RunBeingStopped = null;
         }
         finally
         {
@@ -914,6 +925,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
         TaskStartingWork = null;
         TaskBecomingIssue = null;
         GitHubNotice = null;
+        TaskStartingAgent = null;
+        RunBeingReviewed = null;
+        RunBeingStopped = null;
         Changed(nameof(OpenPresentation));
     }
 
@@ -1469,6 +1483,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.MoveTask(taskId, lane.Id, targetIndex)) is not { } moved) return false;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
         if (lane.ProjectId != SelectedProject?.Id || !MoveLocally(moved, targetIndex, doneChanged)) ReloadTasks();
+        OfferAgent(moved, previousStatus);
         return true;
     }
 
@@ -1493,6 +1508,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.SetTaskStatus(task.Id, status)) is not { } moved) return;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
         if (task.ProjectId != SelectedProject?.Id || !MoveLocally(moved, int.MaxValue, doneChanged)) ReloadTasks();
+        OfferAgent(moved, previousStatus);
     }
 
     public void SetPriority(Priority priority, TaskItem task) => Save(task with { Priority = priority }, task);

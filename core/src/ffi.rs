@@ -26,7 +26,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::agents::AgentHub;
+use crate::agents::{AgentHub, AgentRun};
 use crate::connector::app::ConnectorHub;
 use crate::error::CoreError;
 use crate::github::app::{GitHubHub, explain_github_problem};
@@ -34,6 +34,7 @@ use crate::model::{
     AgentSession, Cycle, LinkKind, Module, NewProject, PinKind, Project, TaskItem, TaskLabel, TaskStatus,
 };
 use crate::people::{Member, Profile};
+use crate::picture::note_gist;
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -329,7 +330,16 @@ fn agent_call(h: &AgentHub, op: &str, args: &Value) -> Result<Result<Value, Core
         "set_project_checks" => h.set_project_checks(project()?, a.get("lines")?).map(|_| json!(true)),
         "brief" => to_json(h.brief(a.get("task_id")?, a.get("agent")?, a.get("branch")?)),
         "start" => h.start(a.get("start")?).map(|_| json!(true)),
-        "runs" => to_json(h.runs(a.optional("task_id")?)),
+        // With the first words of what each said last, which is what a card has room for.
+        "runs" => h.runs(a.optional("task_id")?).map(|runs| {
+            let shown = |run: &AgentRun| {
+                let mut shown = json!(run);
+                let words = if run.summary.is_empty() { &run.note } else { &run.summary };
+                shown["gist"] = json!(note_gist(words.clone()));
+                shown
+            };
+            runs.iter().map(shown).collect()
+        }),
         "run_files" => to_json(h.run_files(run()?)),
         "resume" => h.resume(run()?).map(|_| json!(true)),
         "stop" => h.stop(run()?).map(|_| json!(true)),

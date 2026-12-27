@@ -109,6 +109,7 @@ public static class Commands
             C("search", "Search…", "", VirtualKey.K, Ctrl, Always, () => model.IsSearching = true, (VirtualKey.P, CtrlShift)),
             null,
             C("home", "Home", "", VirtualKey.Number0, Ctrl, Always, () => model.Destination = Destination.Home),
+            C("agents", "Agents", AgentParts.Glyph, VirtualKey.J, CtrlShift, Always, () => model.Destination = Destination.Agents),
         };
         for (var index = 0; index < ProjectTabs.All.Length; index++)
         {
@@ -182,6 +183,10 @@ public static class Commands
             null,
             C("start-work", "Start Work…", "\uE768", VirtualKey.B, CtrlAlt,
                 () => model.CanStartWork(model.SelectedTask), () => WithTask(t => model.TaskStartingWork = t)),
+            C("start-agent", "Start with Agent…", AgentParts.Glyph, VirtualKey.B, CtrlShift,
+                () => model.CanStartAgent(model.SelectedTask), () => WithTask(t => model.TaskStartingAgent = t)),
+            C("review-agent", "Review Agent’s Work…", "\uE9D5", VirtualKey.Y, CtrlShift,
+                () => model.RunToReview(model.SelectedTask) is not null, () => WithTask(t => model.RunBeingReviewed = model.RunToReview(t))),
             C("create-issue", "Create GitHub Issue…", GitHubParts.Glyph, VirtualKey.U, CtrlAlt,
                 () => model.CanCreateGitHubIssue(model.SelectedTask), () => WithTask(t => model.TaskBecomingIssue = t)),
             null,

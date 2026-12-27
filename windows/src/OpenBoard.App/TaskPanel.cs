@@ -69,6 +69,9 @@ public sealed class TaskPanel
     private bool? renderedDark;
     private bool syncing;
     private bool showsHistory;
+    private bool showsRuns;
+    private readonly SelectorBarItem runsTab = new() { Text = "Runs" };
+    private readonly TaskRunsView runs;
     private long dataRevision;
     private string? lastRenderKey;
     private string? cachedHistoryKey;
@@ -81,6 +84,7 @@ public sealed class TaskPanel
     {
         this.shell = shell;
         Model.Reloaded += () => dataRevision++;
+        runs = new TaskRunsView(shell);
         notes = new MarkdownEditor(shell) { Placeholder = "Add notes…" };
         root.Id("task-panel", "Work item panel");
         root.KeyDown += (_, e) =>
@@ -109,9 +113,11 @@ public sealed class TaskPanel
         tabs.SelectedItem = detailsTab;
         detailsTab.Id("panel-tab-details");
         historyTab.Id("panel-tab-history");
+        runsTab.Id("panel-tab-runs");
         tabs.SelectionChanged += (_, _) =>
         {
             showsHistory = tabs.SelectedItem == historyTab;
+            showsRuns = tabs.SelectedItem == runsTab;
             ShowTab();
         };
         var expand = Ui.IconButton("", "Open in a larger window (Ctrl+O)", () =>
@@ -246,6 +252,8 @@ public sealed class TaskPanel
         Grid.SetRow(historyScroll, 1);
         root.Children.Add(detailsScroll);
         root.Children.Add(historyScroll);
+        Grid.SetRow(runs.Element, 1);
+        root.Children.Add(runs.Element);
         historyScroll.Id("panel-history", "Work item history");
         ShowTab();
     }
@@ -315,9 +323,28 @@ public sealed class TaskPanel
 
     private void ShowTab()
     {
-        detailsScroll.Visibility = showsHistory ? Visibility.Collapsed : Visibility.Visible;
+        detailsScroll.Visibility = showsHistory || showsRuns ? Visibility.Collapsed : Visibility.Visible;
+        runs.Element.Visibility = showsRuns ? Visibility.Visible : Visibility.Collapsed;
         historyScroll.Visibility = showsHistory ? Visibility.Visible : Visibility.Collapsed;
         if (showsHistory && Model.SelectedTask is { } task) RenderHistory(HistoryFor(task));
+    }
+
+    /// The Runs tab is there once an agent was started on the item.
+    private void RenderRuns(TaskItem task)
+    {
+        var hasRuns = Model.Agents.Runs.Any(run => run.TaskId == task.Id);
+        if (hasRuns && !tabs.Items.Contains(runsTab)) tabs.Items.Add(runsTab);
+        if (!hasRuns && tabs.Items.Contains(runsTab))
+        {
+            if (tabs.SelectedItem == runsTab) tabs.SelectedItem = detailsTab;
+            tabs.Items.Remove(runsTab);
+        }
+        if (Model.IsAskedForRuns)
+        {
+            Model.IsAskedForRuns = false;
+            if (hasRuns) tabs.SelectedItem = runsTab;
+        }
+        runs.Render(task);
     }
 
     private IReadOnlyList<TaskChange> HistoryFor(TaskItem task)
@@ -355,6 +382,7 @@ public sealed class TaskPanel
             return;
         }
         root.Visibility = Visibility.Visible;
+        RenderRuns(task);
         var isNew = task.Id != taskId;
         var renderKey = $"{task.Id}|{dataRevision}|{Ui.IsDark}|{showsHistory}";
         if (!isNew && renderKey == lastRenderKey) return;

@@ -76,6 +76,22 @@ function Agent {
     return $output | ConvertFrom-Json
 }
 
+function Invoke-Git {
+    $ErrorActionPreference = 'Continue'
+    $output = & git @args 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed:`n$output" }
+}
+
+# Polls until $body answers something true.
+function Until([string] $what, [scriptblock] $body, [int] $seconds = 20) {
+    foreach ($try in 1..($seconds * 2)) {
+        $found = try { & $body } catch { $null }
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Waited for: $what"
+}
+
 function Step([string] $name, [scriptblock] $body) {
     try {
         & $body

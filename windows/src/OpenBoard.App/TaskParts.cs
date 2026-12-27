@@ -220,6 +220,8 @@ public static class Parts
                 if (pinned) model.Unpin(PinKind.Task, task.Id); else model.PinItem(PinKind.Task, task.Id);
             }, pinned ? "" : "", "task-menu-pin"),
             model.CanStartWork(task) ? Ui.Item("Start Work…", () => model.TaskStartingWork = task, "\uE768", "task-menu-start-work") : null,
+            model.CanStartAgent(task) ? Ui.Item("Start with Agent…", () => model.TaskStartingAgent = task, AgentParts.Glyph, "task-menu-start-agent") : null,
+            model.RunToReview(task) is { } run ? Ui.Item("Review Agent’s Work…", () => model.RunBeingReviewed = run, "\uE9D5", "task-menu-review-agent") : null,
             model.CanCreateGitHubIssue(task) ? Ui.Item("Create GitHub Issue…", () => model.TaskBecomingIssue = task, GitHubParts.Glyph, "task-menu-create-issue") : null,
             task.AgentSession.Holds() ? Ui.Item($"Release from {task.Agent}", () => model.ReleaseTask(task), "\uE945", "task-menu-release") : null,
             Ui.Item("Archive", () => model.ArchiveTask(task), "", "task-menu-archive"),

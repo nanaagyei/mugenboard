@@ -1,0 +1,226 @@
+# The agents' screens, with the pretend agent in ../agents: a script (.cmd) in the light run, and a
+# program (.exe) that gets the whole brief as one argument in the dark one.
+param(
+    [Parameter(Mandatory)] [string] $App,
+    [Parameter(Mandatory)] [string] $Out,
+    [string] $WinApp
+)
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+# The item's newest run, once it is in this state.
+function Wait-Run([string] $id, [string] $state, [int] $seconds = 60) {
+    return Until "$id to be $state" {
+        $run = @(Agent agents runs $id)[0]
+        if ($run.state -eq $state) { $run }
+    } $seconds
+}
+
+# Start can be pressed once the brief for what is chosen is there; until then this fails and tries again.
+function Start-Shown {
+    Until 'Start' { Invoke-Ui 'PrimaryButton'; $true } | Out-Null
+    Gone 'start-agent-brief' 60000
+}
+
+foreach ($theme in 'light', 'dark') {
+    $script:theme = $theme
+    $script:shot = 0
+    $folder = Join-Path $env:TEMP "mugen agents $theme $([Guid]::NewGuid().ToString('N'))"
+    $site = Join-Path $folder 'site'
+    New-Item -ItemType Directory -Force -Path $site | Out-Null
+    $script:store = Join-Path $folder 'OpenBoard.sqlite'
+    $fake = Join-Path $folder 'fake agent'
+    Copy-Item -Recurse (Join-Path $PSScriptRoot '../agents') $fake
+    function Mode([string] $mode) { Set-Content -LiteralPath (Join-Path $fake 'mode') $mode }
+    function Heard([string] $file = 'heard') { Get-Content -Raw -LiteralPath (Join-Path $fake $file) }
+    Mode 'finish'
+
+    Invoke-Git -C $site init --quiet --initial-branch=main
+    Invoke-Git -C $site config user.name Test
+    Invoke-Git -C $site config user.email test@example.invalid
+    Set-Content -LiteralPath (Join-Path $site 'README.md') '# Site', 'The form forgets.'
+    Invoke-Git -C $site add --all
+    Invoke-Git -C $site commit --quiet -m Start
+
+    $env:APP_STORE = $script:store
+    $env:APP_SEED = '1'
+    $env:APP_SET = "appearance=$theme,launchPage=home"
+    $process = Start-Process -FilePath $exe -PassThru
+    $script:appId = "$($process.Id)"
+    try {
+        Wait 'home-greeting' 30000
+        $process.Refresh()
+        [OpenBoardTests.Window]::ShowWindowAsync($process.MainWindowHandle, 3) | Out-Null
+        Agent repository WEB $site | Out-Null
+        $title = 'Keep "%PATH%" & the phone number'
+        $item = (Agent add WEB $title --status todo --priority high --top).id
+        $second = (Agent add WEB 'Read the form' --status todo --top).id
+
+        Step 'settings: agents on this computer' {
+            Keys 'ctrl+,'
+            $script:main = $script:appId
+            $script:appId = 'Mugen Settings'
+            try {
+                Wait 'settings-window' 15000
+                Invoke-Ui 'settings-tab-agents'
+                Wait 'agent-tool-claude' 30000
+                Invoke-Ui 'agents-add'
+                Wait 'add-agent-name'
+                Shot 'agents-add'
+                Set-UiValue 'add-agent-name' 'Fake Agent'
+                Set-UiValue 'add-agent-program' (Join-Path $fake 'agent.cmd')
+                Set-UiValue 'add-agent-resume' "--resume`r{session}`r{brief}"
+                Invoke-Ui 'PrimaryButton'
+                Wait 'agent-tool-fake-agent' 30000
+                Shot 'agents-settings'
+            } finally {
+                $script:appId = $script:main
+            }
+            if ($theme -eq 'dark') {
+                $pwsh = (Get-Command pwsh).Source
+                $words = '-NoProfile', '-File', (Join-Path $fake 'agent.ps1')
+                $open = $words + '{brief}' | ForEach-Object { '--open', $_ }
+                $resume = $words + '--resume', '{session}', '{brief}' | ForEach-Object { '--resume', $_ }
+                Agent agents add 'Fake Agent' $pwsh @open @resume | Out-Null
+            }
+            Agent agents default fake-agent | Out-Null
+        }
+
+        Step 'project settings: checks' {
+            Invoke-Ui 'spacebar-project-WEB'
+            Keys 'ctrl+2'
+            Wait 'board'
+            Keys 'ctrl+alt+,'
+            Wait 'project-agent'
+            Ui scroll-into-view 'project-agent-checks' | Out-Null
+            Set-UiValue 'project-agent-lines' 'Use plain words.'
+            Set-UiValue 'project-agent-checks' "git --version`rgit log -1 --format=%s"
+            Shot 'agents-project'
+            Keys 'esc'
+            Gone 'project-agent'
+            $checks = Agent agents checks WEB | Out-String
+            if ($checks -notmatch 'git --version' -or $checks -notmatch 'format=%s') { throw "The checks are $checks" }
+        }
+
+        Step 'start with agent' {
+            Invoke-Ui "card-$item"
+            Wait 'panel-start-agent'
+            Keys 'ctrl+shift+b'
+            Wait 'start-agent-brief'
+            Until 'the brief' { (Ui get-property 'start-agent-brief' --property Name) -match 'Use plain words' } | Out-Null
+            Shot 'agents-start'
+            Start-Shown
+            $script:run = Wait-Run $item 'review'
+            $heard = Heard
+            if (-not $heard.Contains($title)) { throw "The agent heard: $heard" }
+            if (-not $heard.Contains('Use plain words.')) { throw 'The project''s own lines are missing' }
+            $isScript = $theme -eq 'light'
+            if ($isScript -eq (Heard 'words').Contains($title)) { throw "The agent got these words: $(Heard 'words')" }
+            if (Get-ChildItem -LiteralPath (Join-Path $folder 'AgentRuns') -Filter '*.md') { throw 'The file with the brief was left behind' }
+        }
+
+        Step 'the board, the page, and the runs of an item' {
+            Until 'the checks' { @(Agent agents runs $item)[0].checks -eq 'passed' } 30 | Out-Null
+            Wait 'agent-run-chip'
+            Shot 'agents-board'
+            Keys 'ctrl+shift+j'
+            Wait 'agents-title'
+            Wait 'agents-waiting'
+            Wait 'sidebar-agents-waiting'
+            Shot 'agents-page'
+            Invoke-Ui "agent-run-$item"
+            Wait 'panel-runs'
+            Wait 'agent-run-files'
+            Shot 'agents-runs'
+        }
+
+        Step 'review and ask for changes' {
+            Keys 'ctrl+shift+y'
+            Wait 'review-files' 20000
+            Wait 'review-lines'
+            if ((Ui get-property 'review-check-0' --property Name) -notmatch 'Passed') { throw 'The first check has not passed' }
+            Shot 'agents-review'
+            Invoke-Ui 'SecondaryButton'
+            Wait 'review-comment'
+            Set-UiValue 'review-comment' 'Say "extension" too, 100% of the time.'
+            Shot 'agents-ask'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'review-files' 60000
+            Until 'the comment to arrive' { (Heard).Contains('Say "extension" too, 100% of the time.') } 60 | Out-Null
+            Until 'the second summary' { (Wait-Run $item 'review').summary -match 'extension' } 30 | Out-Null
+        }
+
+        Step 'accept, with a commit' {
+            Until 'the review to be offered again' {
+                Keys 'ctrl+shift+y'
+                Wait 'review-files' 5000
+                $true
+            } | Out-Null
+            Shot 'agents-review-again'
+            Invoke-Ui 'PrimaryButton'
+            Wait 'review-message'
+            Shot 'agents-commit'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'review-files' 30000
+            if ((Agent show $item).status -ne 'done') { throw 'The item is not done' }
+            $count = & git -C $site rev-list --count "main..$($script:run.branch)"
+            if ($count -ne 2) { throw "There are $count commits on the branch instead of 2" }
+        }
+
+        Step 'stop ends what the agent started' {
+            Mode 'wait'
+            Invoke-Ui "card-$second"
+            Ui wait-for 'panel-id' --value $second --timeout 10000 | Out-Null
+            Keys 'ctrl+shift+b'
+            Wait 'start-agent-brief'
+            Start-Shown
+            Wait-Run $second 'working' | Out-Null
+            $other = [int](Until 'what it started' { Heard 'other' })
+            Get-Process -Id $other | Out-Null
+            Keys 'ctrl+shift+j'
+            Wait 'agents-working'
+            Shot 'agents-working'
+            Invoke-Ui 'agent-stop'
+            Wait 'confirmation'
+            Shot 'agents-stop'
+            Invoke-Ui 'PrimaryButton'
+            Wait-Run $second 'stopped' | Out-Null
+            Until 'the other program to end' { -not (Get-Process -Id $other -ErrorAction SilentlyContinue) } | Out-Null
+            if ((Agent show $second).agent_session -in 'working', 'blocked') { throw 'The item is still held' }
+        }
+
+        Step 'resume, then discard' {
+            Mode 'finish'
+            Until 'Resume' { Wait 'agent-resume' 2000; $true } | Out-Null
+            $script:run = @(Agent agents runs $second)[0]
+            Invoke-Ui "agent-run-$second"
+            Wait 'panel-runs'
+            Invoke-Ui 'agent-resume'
+            Wait-Run $second 'review' | Out-Null
+            Wait 'agent-review'
+            Invoke-Ui 'agent-review'
+            Wait 'review-discard'
+            Invoke-Ui 'review-discard'
+            Wait 'review-discard-confirm'
+            Shot 'agents-discard' -Screen
+            Invoke-Ui 'review-discard-confirm'
+            Gone 'review-discard' 30000
+            if (Test-Path -LiteralPath $script:run.folder) { throw 'The folder is still there' }
+            Invoke-Git -C $site rev-parse --verify --quiet "refs/heads/$($script:run.branch)"
+            Shot 'agents-discarded'
+        }
+    } finally {
+        foreach ($id in $item, $second) {
+            # Whatever a failed step left open.
+            foreach ($run in @(try { Agent agents runs $id } catch { })) { if ($run.is_running) { Write-Host "Still running: $id" } }
+        }
+        if (Test-Path -LiteralPath (Join-Path $fake 'other')) { Stop-Process -Id ([int](Heard 'other')) -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+}
+
+if ($script:failures.Count -gt 0) {
+    Write-Host "`n$($script:failures.Count) step(s) failed:`n  $($script:failures -join "`n  ")"
+    exit 1
+}
+Write-Host "`nAll agent steps passed."

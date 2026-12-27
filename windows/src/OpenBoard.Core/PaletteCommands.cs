@@ -44,6 +44,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("new-task", "New Work Item…", "", "Ctrl+N", "create add task issue", m => m.BeginNewTask()),
             C("new-project", "New Project…", "", "Ctrl+Shift+N", "create add space", m => m.BeginNewProject()),
             C("home", "Go to Home", "", "Ctrl+0", "", m => m.Destination = Destination.Home),
+            C("agents", "Go to Agents", "\uE99A", "Ctrl+Shift+J", "ai runs waiting review claude codex", m => m.Destination = Destination.Agents),
             C("all-projects", "All Projects…", "", "Ctrl+P", "list switch go projects", m => m.ShowProjectList()),
             C("manage", "Manage Projects…", "", "Ctrl+Alt+P", "archive restore reorder", m => m.IsManagingProjects = true),
             C("sidebar", model.IsSidebarVisible ? "Hide Sidebar" : "Show Sidebar", "", "Ctrl+S", "toggle", m => m.ToggleSidebar()),
@@ -113,6 +114,10 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             });
             if (model.CanStartWork(task))
                 commands.Add(C("start-work", $"Start Work on {id}…", "\uE768", "Ctrl+Alt+B", "git branch folder worktree", m => m.TaskStartingWork = task));
+            if (model.CanStartAgent(task))
+                commands.Add(C("start-agent", $"Start with Agent on {id}…", "\uE99A", "Ctrl+Shift+B", "ai claude codex brief terminal", m => m.TaskStartingAgent = task));
+            if (model.RunToReview(task) is { } review)
+                commands.Add(C("review-agent", $"Review Agent’s Work on {id}…", "\uE99A", "Ctrl+Shift+Y", "ai accept changes discard", m => m.RunBeingReviewed = review));
             if (model.CanCreateGitHubIssue(task))
                 commands.Add(C("create-issue", $"Create GitHub Issue of {id}…", "\uE943", "Ctrl+Alt+U", "send", m => m.TaskBecomingIssue = task));
             if (task.AgentSession.Holds())

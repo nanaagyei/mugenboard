@@ -434,6 +434,7 @@ public sealed class BoardView
             sb.Append(task.Id).Append(':').Append(task.Title).Append(':').Append(task.Kind).Append(':')
                 .Append(task.Priority).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
                 .Append(Model.GitHubOf(task)?.Chip).Append(Model.GitHubOf(task)?.Pull?.Title).Append(':')
+                .Append(Model.Agents.Current(task)?.Chip(DateTimeOffset.Now)).Append(Model.Agents.Current(task)?.Gist).Append(':')
                 .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':');
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
@@ -1195,7 +1196,9 @@ public sealed class BoardView
             column.Children.Add(title);
         }
         var gitHub = GitHubParts.Chip(Model.GitHubOf(task));
-        if (isBlocked || showsDue || showsLabels || showsModule || gitHub is not null || task.AgentSession.Holds())
+        var current = Model.Agents.Current(task);
+        var agentRun = AgentParts.Chip(current);
+        if (isBlocked || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
         {
             var chips = new FlowPanel { Spacing = 4 };
             if (isBlocked) chips.Children.Add(Parts.BlockedChip());
@@ -1213,8 +1216,11 @@ public sealed class BoardView
             if (showsModule && module is not null) chips.Children.Add(Parts.Chip(Ui.Icon("", 10.5, Ui.TextSecondary), module.Name, tip: $"Module: {module.Name}", maxTextWidth: 140));
             if (showsDue && task.DueDate is { } due) chips.Children.Add(Parts.DueChip(due, isDone));
             if (gitHub is not null) chips.Children.Add(gitHub);
-            if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
+            if (agentRun is not null) chips.Children.Add(agentRun);
+            else if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
             column.Children.Add(chips);
+            // What it said last, in a line.
+            if (current is { Gist.Length: > 0 }) column.Children.Add(Ui.Text(current.Gist, 12, null, Ui.TextSecondary).Tip(current.Gist));
         }
 
         var style = Settings.Choice(SettingKey.CardStyle, CardStyle.Glass);

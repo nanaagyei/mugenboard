@@ -58,6 +58,9 @@ public sealed class Presenter
         Presentation.StartWork => $"start-work:{Model.TaskStartingWork?.Id}",
         Presentation.CreateIssue => $"create-issue:{Model.TaskBecomingIssue?.Id}",
         Presentation.GitHubNotice => "github-notice",
+        Presentation.StartAgent => $"start-agent:{Model.TaskStartingAgent?.Id}",
+        Presentation.AgentReview => $"review-agent:{Model.RunBeingReviewed?.Id}",
+        Presentation.StopAgent => $"stop-agent:{Model.RunBeingStopped?.Id}",
         _ => null,
     };
 
@@ -100,6 +103,9 @@ public sealed class Presenter
         Presentation.StartWork when Model.TaskStartingWork is { } task => GitHubPrompts.StartWork(Model, task),
         Presentation.CreateIssue when Model.TaskBecomingIssue is { } task => GitHubPrompts.CreateIssue(Model, task),
         Presentation.GitHubNotice when Model.GitHubNotice is { } message => GitHubPrompts.Notice(message),
+        Presentation.StartAgent when Model.TaskStartingAgent is { } task => AgentDialogs.Start(Model, task),
+        Presentation.AgentReview when Model.RunBeingReviewed is { } run => AgentReviewDialog.Build(shell, run),
+        Presentation.StopAgent when Model.RunBeingStopped is { } run => AgentDialogs.Stop(Model, run),
         _ => null,
     };
 
@@ -164,6 +170,9 @@ public sealed class Presenter
             case "start-work": Model.TaskStartingWork = null; break;
             case "create-issue": Model.TaskBecomingIssue = null; break;
             case "github-notice": Model.GitHubNotice = null; break;
+            case "start-agent": Model.TaskStartingAgent = null; break;
+            case "review-agent": Model.RunBeingReviewed = null; break;
+            case "stop-agent": Model.RunBeingStopped = null; break;
         }
     }
 
