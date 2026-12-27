@@ -154,6 +154,7 @@ struct ProjectAgentSection: View {
     let projectID: String
     @ViewState private var agent: String?
     @ViewState private var lines = ""
+    @ViewState private var checks = ""
 
     var body: some View {
         Section {
@@ -163,8 +164,13 @@ struct ProjectAgentSection: View {
             TextField("Lines for the brief", text: $lines, prompt: Text("What every agent here should know"), axis: .vertical)
                 .lineLimit(1...6)
                 .onChange(of: lines) { model.agents.setBriefLines(lines, of: projectID) }
+            TextField("Checks", text: $checks, prompt: Text(verbatim: "cargo test"), axis: .vertical)
+                .lineLimit(1...6)
+                .font(.body.monospaced())
+                .onChange(of: checks) { model.agents.setCheckLines(checks, of: projectID) }
+                .help("Commands that check an agent’s work, one per line. They run in the branch’s folder when an agent says it’s finished, for up to 10 minutes each.")
         } footer: {
-            Text(model.agents.problem ?? "The AI tool this project uses, and what you add to every brief. Both stay on this Mac. Settings › Agents shows what is installed.")
+            Text(model.agents.problem ?? "The AI tool this project uses, what you add to every brief, and the commands that check its work, one per line. All stay on this Mac. Settings › Agents shows what is installed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
@@ -175,6 +181,7 @@ struct ProjectAgentSection: View {
             model.agents.reload()
             agent = model.agents.agent(of: projectID)
             lines = model.agents.briefLines(of: projectID)
+            checks = model.agents.checkLines(of: projectID)
         }
     }
 

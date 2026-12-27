@@ -5,6 +5,8 @@ import SwiftUI
 /// Icon is a grid of filled symbols. Every pick applies at once.
 struct IconPicker: View {
     @Binding var icon: String
+    /// For a person's picture, which is an emoji or their initials.
+    var onlyEmoji = false
     @ViewState private var tab = Tab.icon
     @ViewState private var query = ""
 
@@ -13,8 +15,13 @@ struct IconPicker: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                GlassTabs(selection: $tab, options: [(.emoji, "Emoji"), (.icon, "Icon")])
-                    .frame(width: 150)
+                if onlyEmoji {
+                    Text("Emoji").font(.headline)
+                    Spacer()
+                } else {
+                    GlassTabs(selection: $tab, options: [(.emoji, "Emoji"), (.icon, "Icon")])
+                        .frame(width: 150)
+                }
                 Button {
                     icon = ""
                 } label: {
@@ -22,7 +29,7 @@ struct IconPicker: View {
                 }
                 .glassButton(circle: true)
                 .controlSize(.small)
-                .help("Remove the icon")
+                .help(onlyEmoji ? "Use initials" : "Remove the icon")
             }
             switch tab {
             case .emoji: emojiTab
@@ -37,7 +44,7 @@ struct IconPicker: View {
         }
         .padding(12)
         .frame(width: 280, height: 330)
-        .onAppear { tab = ProjectIcons.isEmoji(icon) ? .emoji : .icon }
+        .onAppear { tab = onlyEmoji || ProjectIcons.isEmoji(icon) ? .emoji : .icon }
     }
 
     private var emojiTab: some View {

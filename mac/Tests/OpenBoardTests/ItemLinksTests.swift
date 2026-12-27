@@ -13,6 +13,26 @@ final class ItemLinksTests: XCTestCase {
         return (model, store, project, { defaults.removePersistentDomain(forName: suite) })
     }
 
+    @MainActor func testBlockedFilterAndReadyNotice() throws {
+        let (model, store, project, cleanup) = try makeModel()
+        defer { cleanup() }
+        let todo = try XCTUnwrap(model.lanes(forProject: project.id).first { $0.status == .todo })
+        let blocker = try store.createTask(laneId: todo.id, title: "Blocker", atTop: false)
+        let waits = try store.createTask(laneId: todo.id, title: "Waits", atTop: false)
+        model.reload()
+        XCTAssertTrue(model.createItemLink(sourceItemID: blocker.id, kind: .blocks, targetItemID: waits.id, targetRef: nil))
+        model.showsOnlyBlocked = true
+        XCTAssertTrue(model.hasActiveFilters)
+        XCTAssertEqual(model.visibleTasks(in: todo).map(\.id), [waits.id])
+        model.clearFilters()
+        XCTAssertEqual(model.visibleTasks(in: todo).count, 2)
+
+        XCTAssertTrue(model.readyTasks.isEmpty)
+        _ = try store.setTaskStatus(id: blocker.id, status: .done)
+        model.reload()
+        XCTAssertEqual(model.readyTasks.map(\.id), [waits.id])
+    }
+
     @MainActor func testCreateDeleteBlockedAndCrossProjectLookup() throws {
         let (model, store, project, cleanup) = try makeModel()
         defer { cleanup() }

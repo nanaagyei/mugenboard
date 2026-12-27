@@ -230,6 +230,21 @@ pub fn remove(store: &ProjectStore, project: &Project, task: &TaskItem, confirme
     Ok(removal)
 }
 
+/// Removes the task's folder with what isn't committed in it. The branch stays, with its commits.
+/// Only after the person was told what goes.
+pub(crate) fn discard(store: &ProjectStore, project: &Project, task: &TaskItem, folder: &str) -> Result<(), CoreError> {
+    let work = work(store, &task.id)?.filter(|work| !work.folder.is_empty() && work.folder == folder);
+    let work = work.ok_or_else(|| CoreError::invalid(format!("{folder} isn't this item's folder any more.")))?;
+    if Path::new(folder).exists() {
+        let repository = store
+            .project_repository(project.id.clone())?
+            .ok_or_else(|| CoreError::invalid("Choose the project's local folder in Project Settings first."))?;
+        // Git refuses a folder that isn't one of the repository's extra ones, its own above all.
+        succeed(&repository, &["worktree", "remove", "--force", "--", folder])?;
+    }
+    save(store, &task.id, &work.branch, "")
+}
+
 /// Commits in the folder that no remote has, nor, without a remote, the default branch.
 fn unpushed(folder: &str) -> Result<usize, CoreError> {
     let mut args = vec!["rev-list", "--count", "HEAD", "--not", "--remotes"];
@@ -356,6 +371,21 @@ fn remote(repository: &str) -> Result<Option<String>, CoreError> {
     let list = succeed(repository, &["remote"])?;
     let origin = list.lines().find(|name| *name == "origin");
     Ok(origin.or_else(|| list.lines().next()).map(str::to_string))
+}
+
+/// The commit the branch in `folder` began at: where it left the default branch, or its newest commit
+/// when that can't be told.
+pub(crate) fn began_at(folder: &str) -> Result<String, CoreError> {
+    let default = match remote(folder)? {
+        Some(remote) => remote_default(folder, &remote, true)?,
+        None => local_default(folder)?,
+    };
+    if let Some(default) = default
+        && let Ok(base) = attempt(folder, &["merge-base", "HEAD", &default])?
+    {
+        return Ok(base);
+    }
+    succeed(folder, &["rev-parse", "HEAD"])
 }
 
 /// `origin/main`, whatever the default branch is called there.

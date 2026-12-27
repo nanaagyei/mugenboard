@@ -880,6 +880,11 @@ private struct GitHubSheetProject: Identifiable {
     var id: String { project.id }
 }
 
+private struct ReviewedRun: Identifiable {
+    let run: AgentRun
+    var id: String { run.id }
+}
+
 private struct StartingTask: Identifiable {
     let task: TaskItem
     var id: String { task.id }
@@ -908,6 +913,12 @@ struct GitHubPrompts: ViewModifier {
                 set: { model.taskStartingAgent = $0?.task }
             )) { shown in
                 StartAgentSheet(model: model, task: shown.task)
+            }
+            .sheet(item: Binding(
+                get: { model.runBeingReviewed.map(ReviewedRun.init) },
+                set: { model.runBeingReviewed = $0?.run }
+            )) { shown in
+                AgentReviewSheet(model: model, run: shown.run)
             }
             .confirmationDialog(
                 "Create an issue on GitHub?",

@@ -6,7 +6,7 @@
 //! values were kept are read back from what History shows (a lane or label by its name).
 
 use rusqlite::{OptionalExtension, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::apply::{from_value, to_map, with_field};
 use crate::db;
@@ -15,6 +15,7 @@ use crate::feed::{self, Target};
 use crate::model::{
     Cycle, ItemLink, Lane, Module, OutsideLink, Pin, Priority, Project, TaskItem, TaskKind, TaskLabel, TaskStatus,
 };
+use crate::people::{Member, MemberState};
 use crate::store::ProjectStore;
 
 struct Entry {
@@ -82,6 +83,11 @@ fn restore_task_entry(store: &ProjectStore, seq: i64) -> Result<(), CoreError> {
             let here: Vec<String> = store.labels(task.project_id.clone())?.into_iter().map(|label| label.id).collect();
             store.set_task_labels(task.id, ids.into_iter().filter(|id| here.contains(id)).collect()).map(drop)
         }
+        "assignee" => match entry.raw.as_str() {
+            Some(id) => store.set_assignee(task.id, Some(id.to_string())).map(drop),
+            None if entry.shown.is_empty() => store.set_assignee(task.id, None).map(drop),
+            None => Err(CoreError::invalid("That person isn't here any more.")),
+        },
         "archived" => store.archive_task(task.id).map(drop),
         "restored" => store.restore_task(task.id).map(drop),
         // A task another device deleted is kept here archived: restoring brings it back, there too.
@@ -186,6 +192,7 @@ fn to_map_of(store: &ProjectStore, entity: &str, id: &str) -> serde_json::Map<St
         "cycle" => db::cycle(&connection, id).map(|row| to_map(&row)),
         "module" => db::module(&connection, id).map(|row| to_map(&row)),
         "task" => db::task(&connection, id).map(|row| to_map(&row)),
+        "member" => crate::people::member(&connection, id).map(|row| to_map(&row)),
         "link" => db::item_link(&connection, id).map(|row| to_map(&row)),
         "outside" => db::outside_link(&connection, id).map(|row| to_map(&row)),
         _ => db::pins(&connection, None)
@@ -227,6 +234,15 @@ fn set_field(store: &ProjectStore, entity: &str, id: &str, field: &str, value: &
             drop(connection);
             store.update_module(module).map(drop)
         }
+        "member" => {
+            let member: Member = with_field(&crate::people::member(&connection, id)?, field, value, "person")?;
+            drop(connection);
+            match (field, member.state) {
+                ("state", MemberState::Removed) => store.remove_member(member.id).map(drop),
+                ("state", MemberState::Active) => store.return_member(member.id).map(drop),
+                _ => store.update_member(member).map(drop),
+            }
+        }
         other => Err(CoreError::invalid(format!("A {other}'s '{field}' has nothing to restore."))),
     }
 }
@@ -261,6 +277,7 @@ fn recreate(store: &ProjectStore, entity: &str, row: Value) -> Result<(), CoreEr
         "label" => db::upsert_label(&connection, &from_value::<TaskLabel>(row, "label")?),
         "cycle" => db::upsert_cycle(&connection, &from_value::<Cycle>(row, "cycle")?),
         "module" => db::upsert_module(&connection, &from_value::<Module>(row, "module")?),
+        "member" => crate::people::upsert_member(&connection, &from_value::<Member>(row, "person")?),
         "pin" => {
             let pin: Pin = from_value(row, "pin")?;
             drop(connection);
@@ -300,6 +317,8 @@ fn bring_back_task(store: &ProjectStore, task: TaskItem) -> Result<(), CoreError
             actor: actor.clone(),
             outcome: String::new(),
             seq: 0,
+            member_id: String::new(),
+            who: String::new(),
         };
         db::record_change(&connection, &change, true)
     })
@@ -308,7 +327,9 @@ fn bring_back_task(store: &ProjectStore, task: TaskItem) -> Result<(), CoreError
 fn resend_task(connection: &rusqlite::Connection, task: &TaskItem) -> Result<(), CoreError> {
     let target = Target { entity: "task", id: &task.id, project_id: &task.project_id };
     feed::record_row(connection, &target, None, task, &[])?;
-    feed::record_labels(connection, &target, Vec::new(), task.label_ids.clone())
+    feed::record_labels(connection, &target, Vec::new(), task.label_ids.clone())?;
+    let target = Target { entity: "assignee", ..target };
+    feed::record_set(connection, &target, "member_id", &Value::Null, &json!(task.assignee_id))
 }
 
 /// Links of `task_ids` went with them there; they go out after the tasks, so both ends are there.
@@ -351,6 +372,9 @@ fn bring_back_project(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
         }
         for module in db::modules(&connection, Some(id))? {
             feed::record_row(&connection, &target("module", &module.id, id), None, &module, &[])?;
+        }
+        for member in crate::people::members(&connection, Some(id))? {
+            feed::record_row(&connection, &target("member", &member.id, id), None, &member, &[])?;
         }
         let tasks: Vec<TaskItem> =
             db::all_tasks(&connection)?.into_iter().filter(|task| task.project_id == id).collect();

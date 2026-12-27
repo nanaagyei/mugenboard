@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::launch::require_terminal;
-use super::{AgentHub, AgentProfile, AgentStart};
+use super::{AgentHub, AgentProfile, AgentRun, AgentStart};
 use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
@@ -15,7 +15,10 @@ const USAGE: &str = "mugen agents [--again] | default NAME|none [--project WEB] 
                      add NAME PROGRAM [--title TEXT] [--open WORD]… [--headless WORD]… [--resume WORD]… \
                      [--version-flag WORD]… | remove NAME | \
                      start ID [--agent NAME] [--branch NAME] [--offline] | \
-                     brief ID [--agent NAME] [--branch NAME] | brief-lines KEY [TEXT] | terminal [COMMAND]";
+                     brief ID [--agent NAME] [--branch NAME] | brief-lines KEY [TEXT] | terminal [COMMAND] | \
+                     runs [ID] | stop ID | resume ID | review ID | checks KEY [LINES] | check ID | \
+                     accept ID [--commit MESSAGE] | ask ID COMMENT | discard ID --yes | \
+                     finish ID --agent NAME --claim KEY [--summary TEXT]";
 
 /// Runs `mugen agents …` and returns what to print.
 pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreError> {
@@ -48,6 +51,63 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             require_terminal()?;
             hub.start_here(&planned(store, &hub, id, options)?)?;
             Ok(Value::Null)
+        }
+        ["runs"] => shown(store, hub.runs(None)?),
+        ["runs", id] => shown(store, hub.runs(Some(task_by_key(store, id)?.1.id))?),
+        ["stop", id] => {
+            require_terminal()?;
+            let run = newest(store, &hub, id)?;
+            hub.stop(run.id)?;
+            shown(store, hub.runs(Some(run.task_id))?)
+        }
+        ["resume", id] => {
+            require_terminal()?;
+            hub.resume_here(&newest(store, &hub, id)?.id)?;
+            Ok(Value::Null)
+        }
+        ["review", id] => {
+            let review = hub.review(newest(store, &hub, id)?.id)?;
+            let mut value = serde_json::to_value(&review).unwrap_or_default();
+            value["task"] = json!(id);
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("task_id");
+                fields.remove("run_id");
+            }
+            Ok(value)
+        }
+        ["checks", key] => Ok(json!(hub.project_checks(project_by_key(store, key)?.id)?)),
+        // They run by themselves later, so only the person may set them.
+        ["checks", key, lines] => {
+            require_terminal()?;
+            let project = project_by_key(store, key)?;
+            hub.set_project_checks(project.id.clone(), lines.into())?;
+            Ok(json!({ "project": project.key, "checks": hub.project_checks(project.id)? }))
+        }
+        ["check", id] => {
+            require_terminal()?;
+            let run = newest(store, &hub, id)?;
+            hub.run_checks(run.id.clone(), true)?;
+            Ok(json!(hub.review(run.id)?.checks))
+        }
+        ["accept", id] => accept(store, &hub, id, None),
+        ["accept", id, "--commit", message] => accept(store, &hub, id, Some(message.into())),
+        ["ask", id, comment] => {
+            require_terminal()?;
+            hub.ask_here(&newest(store, &hub, id)?.id, comment)?;
+            Ok(Value::Null)
+        }
+        ["discard", id, "--yes"] => {
+            require_terminal()?;
+            hub.discard(newest(store, &hub, id)?.id)?;
+            Ok(json!({ "id": id, "discarded": true }))
+        }
+        ["discard", id] => Err(CoreError::invalid(format!(
+            "This removes the folder of {id} with what isn't committed in it, and keeps the branch. Add --yes to do it."
+        ))),
+        // For the agent itself: its claim's key says it is the one at work.
+        ["finish", id, "--agent", agent, "--claim", claim] => finish(store, &hub, id, agent, claim, ""),
+        ["finish", id, "--agent", agent, "--claim", claim, "--summary", summary] => {
+            finish(store, &hub, id, agent, claim, summary)
         }
         // What a terminal the app opened runs.
         ["open", file] => super::launch::open_file(file).map(|()| Value::Null),
@@ -95,6 +155,48 @@ fn planned(store: &Arc<ProjectStore>, hub: &AgentHub, id: &str, options: &[&str]
     };
     let brief = hub.brief(task.id.clone(), agent.clone(), branch.clone())?;
     Ok(AgentStart { task_id: task.id, agent, branch, offline, brief })
+}
+
+fn newest(store: &ProjectStore, hub: &AgentHub, id: &str) -> Result<AgentRun, CoreError> {
+    let task = task_by_key(store, id)?.1;
+    let newest = hub.runs(Some(task.id))?.into_iter().next();
+    newest.ok_or_else(|| CoreError::invalid(format!("No agent was started on {id} from here.")))
+}
+
+/// Runs with the ids people use for their tasks.
+fn shown(store: &ProjectStore, runs: Vec<AgentRun>) -> Result<Value, CoreError> {
+    let mut shown = Vec::with_capacity(runs.len());
+    for run in runs {
+        let mut value = serde_json::to_value(&run).unwrap_or_default();
+        value["task"] = json!(crate::agent::task_key_by_id(store, &run.task_id)?);
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("task_id");
+            fields.remove("id");
+        }
+        shown.push(value);
+    }
+    Ok(Value::Array(shown))
+}
+
+fn accept(store: &ProjectStore, hub: &AgentHub, id: &str, message: Option<String>) -> Result<Value, CoreError> {
+    require_terminal()?;
+    let run = newest(store, hub, id)?;
+    let left = if message.is_none() { hub.review(run.id.clone())?.uncommitted } else { 0 };
+    let done = hub.accept(run.id, message)?;
+    Ok(json!({ "id": id, "status": done.status.as_str(), "uncommitted_files": left }))
+}
+
+fn finish(
+    store: &ProjectStore,
+    hub: &AgentHub,
+    id: &str,
+    agent: &str,
+    claim: &str,
+    summary: &str,
+) -> Result<Value, CoreError> {
+    let task = task_by_key(store, id)?.1;
+    let waits = hub.finish(&task, agent, claim, summary)?;
+    Ok(json!({ "id": id, "released": true, "waits_for_review": waits }))
 }
 
 fn chosen(name: &str) -> Option<String> {

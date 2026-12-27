@@ -15,6 +15,7 @@ enum SettingKey {
     static let showCommitDate = "showCommitDate"
     static let showLabels = "showLabels"
     static let showModule = "showModule"
+    static let showAssignee = "showAssignee"
     static let showBacklogColumn = "showBacklogColumn"
     static let foldedLanes = "foldedLanes"
     static let workLayout = "workLayout"
@@ -65,6 +66,7 @@ enum SettingKey {
             commitDestination: CommitDestination.openboard.rawValue,
             showLabels: true,
             showModule: true,
+            showAssignee: true,
             showBacklogColumn: true,
             foldedLanes: "",
             workLayout: WorkLayout.kanban.rawValue,

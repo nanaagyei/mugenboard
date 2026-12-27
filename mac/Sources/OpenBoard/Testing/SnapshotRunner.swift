@@ -137,6 +137,8 @@ enum SnapshotRunner {
 
         await setUpConnectors(model: model, window: window, output: output)
         await captureGitHub(model: model, window: window, output: output)
+        await captureAgentRuns(model: model, window: window, output: output)
+        await capturePeople(model: model, window: window, output: output)
         if let project = model.projects.first {
             model.destination = .project(project.id)
             model.projectTab = .workItems
@@ -361,6 +363,44 @@ enum SnapshotRunner {
             capture(window, to: output.appending(path: "notes-editing-\(mode).png"))
         }
         NSApp.appearance = NSAppearance(named: .aqua)
+        window.makeFirstResponder(nil)
+        // Diagrams and tables stand in place of their text, and below it with the caret in it.
+        let kept = notes.string
+        notes.string = """
+        How a save travels:
+
+        ```mermaid
+        flowchart LR
+          App[Mugen] --> Rules{Rules ok?}
+          Rules -->|yes| Store[(Board file)]
+          Rules -->|no| App
+        ```
+
+        | Part | State |
+        | --- | --- |
+        | Core | done |
+        | Screens | in progress |
+
+        The rest.
+        """
+        notes.coordinator?.restyle()
+        for place in ["folded", "edited"] {
+            if place == "edited" {
+                window.makeFirstResponder(notes)
+                notes.setSelectedRange((notes.string as NSString).range(of: "App[Mugen]"))
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            let below = notes.pictures.map(\.isBelow)
+            check(below == [place == "edited", false], "PICTURES \(place) -> below their text \(below)")
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(500))
+                capture(window, to: output.appending(path: "notes-pictures-\(place)-\(mode).png"))
+            }
+        }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        notes.string = kept
+        notes.coordinator?.restyle()
         window.makeFirstResponder(nil)
         model.selectedTaskID = nil
         try? await Task.sleep(for: .milliseconds(400))

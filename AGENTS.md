@@ -12,6 +12,8 @@ shows in the app within a second, and each edit is kept in the task's History.
   `backlog`, `todo`, `doing`, `done`. A project may have several lanes of one status.
 - Labels and modules are named per project. Unknown names are refused with the list of real ones;
   run `mugen projects` to see them, or create them with `label-add` / `module-add` (`create_label` / `create_module`).
+- People are named per project too. `me` stands for the user, once they set their name
+  (`mugen me --name "Ama"`, or Settings); don't set or change it for them.
 - Priority: `none`, `low`, `medium`, `high`, `urgent`. Type: `task`, `bug`, `feature`, `improvement`.
 - Due dates are `YYYY-MM-DD`.
 
@@ -23,20 +25,33 @@ The command is `mugen`; `openboard`, its first name, runs the same thing. Every 
 mugen projects                                  projects, keys, lanes, labels, modules
 mugen repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
 mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
-              [--agent claude] [--session working]
+              [--assignee me] [--agent claude] [--session working]
                                                     open work items in board order (--blocked shows only blocked items,
-                                                    --all adds done, --archived lists the archived ones instead)
-mugen next [WEB] [--label Bug] [--module Launch] top open To Do item by priority, due date, and position
-mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`)
+                                                    --all adds done, --archived lists the archived ones instead,
+                                                    --assignee takes a name, me, or none)
+mugen next [WEB] [--label Bug] [--module Launch] [--assignee me]
+                                                    top open To Do item by priority, due date, and position
+mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`,
+                                                    and `person` when it's known)
 mugen show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
 mugen search "header bug" [--limit 20]          search every project
 mugen add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--commit-id abc1234]
-              [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch] [--top]
+              [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch]
+              [--assignee Ben] [--top]
 mugen label-add WEB "Perf" [--color orange]     create a label in a project
 mugen module-add WEB "Checkout" [--description …] create a module in a project
 mugen label-edit WEB Bug [--name …] [--color …] rename or recolor a label
 mugen module-edit WEB Launch [--name …] [--description …]
+mugen people WEB                                who is in a project, and who was
+mugen person-add WEB "Ben" [--color teal] [--icon 🌍]
+                                                    add someone, so items can be assigned to them
+mugen person-edit WEB Ben [--name …] [--color …] [--icon …] [--me] [--back]
+                                                    --me: this is the user; --back: undo a removal
+mugen person-remove WEB Ben                     their name stays in History and on what they
+                                                    finished; their open items become unassigned
+mugen me [--name "Ama"] [--color teal] [--icon 🌍]
+                                                    the name the user's changes carry; for the user to set
 mugen project-add "Mobile App" [--key APP] [--icon …] [--color teal]
 mugen project-edit WEB [--name …] [--key …] [--icon …] [--color …] [--notes …]
 mugen lane-add WEB Review --status doing [--index N]
@@ -48,6 +63,7 @@ mugen edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doi
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--commit-id abc1234 | --no-commit-id]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
+              [--assignee Ben | --no-assignee]
               [--agent-session blocked | working --agent claude --claim KEY]
 mugen claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
                                                     prints the claim KEY, yours alone
@@ -155,6 +171,22 @@ mugen agents start WEB-12 [--agent claude] [--branch NAME] [--offline]
                                                     make the item's branch and folder and start an agent
                                                     there with a brief, in this terminal. For the user to
                                                     run, not an agent; `agents brief WEB-12` prints it
+mugen agents runs [WEB-12]                      agents started on this computer: state, last note, branch,
+                                                    folder; those that wait for the person first
+mugen agents stop WEB-12 | resume WEB-12        end the item's agent and hand the item back, or go on with
+                                                    the same session. For the user to run, not an agent
+mugen agents finish WEB-12 --agent claude --claim KEY [--summary TEXT]
+                                                    for an agent that is finished: hands the item back and
+                                                    leaves it for the person to review (not Done)
+mugen agents review WEB-12                      what a finished agent did: summary, changed files, checks
+mugen agents checks WEB [LINES]                 commands that check an agent's work, one per line; stay here.
+                                                    For the user to set, not an agent
+mugen agents check WEB-12                       run them now in the item's folder
+mugen agents accept WEB-12 [--commit MESSAGE]   the review is good: moves the item to Done, after committing
+                                                    what isn't yet; the branch stays for the user to push
+mugen agents ask WEB-12 "COMMENT"               send the comment back to the same session
+mugen agents discard WEB-12 --yes               remove its folder and what isn't committed; keeps the branch.
+                                                    `check` to `discard` are for the user to run, not an agent
 mugen agents brief-lines WEB [TEXT]             the user's own lines at the end of every brief; stay here
 mugen agents terminal [COMMAND]                 the terminal the app opens for an agent ('' for the usual)
 mugen mcp                                       run as an MCP server on stdin and stdout
@@ -166,6 +198,9 @@ When it runs, it gets `OPENBOARD` (this command), `OPENBOARD_STORE`, `OPENBOARD_
 permissions allow (`read`, `write-tasks`, `links`, `create`, `delete`, `apply`).
 
 Notes are Markdown (headings, lists, `- [ ]` checklists, quotes, code, bold, italic, links); the app shows them formatted.
+The Mac and Linux apps also draw tables, ```` ```mermaid ```` blocks with a `flowchart` or a `sequenceDiagram` (other kinds
+show as text), and images on a line of their own, `![name](attachments/STORAGE_KEY)`, with the `storage_key` that `attach` prints.
+Use them where they explain something better than words. An agent's finish summary is shown the same way.
 
 Attachments are local copies (up to 100 MB) stored in `attachments/` beside the database; `attachments` and `show` include each file's `path` and `exists` flag, and `detach` / `remove_attachment` refuse ids from another item.
 
@@ -174,7 +209,8 @@ Link each project to a local Git working tree in Project Settings or with `mugen
 `--label` repeats; on `edit` it replaces all labels, while `--add-label` and `--remove-label`
 change some. `--append-notes` adds a paragraph to the notes; prefer it to rewriting `--notes`.
 Each change records an `actor` in History: set `OPENBOARD_ACTOR` on the CLI (defaults to `"cli"`),
-while MCP records the client's `clientInfo.name` and app edits record `""`.
+while MCP records the client's `clientInfo.name` and app edits record `""`. Once the user has set
+their name, each change also keeps the `person` it was made by or for: "Claude for Ama" in the apps.
 
 ## MCP
 
@@ -184,7 +220,7 @@ Add it to Claude Code with `claude mcp add mugen -- mugen mcp`. Tools: `set_proj
 `list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `list_changes`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
 the user can undo in the app. Export, import, connector links (`connect` and the rest), and creating or editing
-projects and lanes (and editing labels and modules) are on the command only;
+projects, lanes, and people (and editing labels and modules) are on the command only;
 `get_task` shows an item's `outside_links`. Use `brief: true` for a handoff without history.
 When `notes_truncated` is true, read the full item for earlier instructions. Brief links include
 only `relation` and `target`. Follow `blocked_by` links as needed and use the full item for link IDs.
@@ -234,8 +270,10 @@ changes keep merging: don't rename them, and give new text people read the name 
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
+  - `src/people.rs` who is in a project, who a task is assigned to, and who made a change. A person sets a name once (`profile`, this device only) and is a member of each project under a random id of its own; they join with their first change there (`author`, called where the feed and History are written) or when they set the name. Members and assignees are change lines of their own kinds, never fields of a task, so an older version refuses just those. `change_member` says who made a row of the feed or of History; names are looked up when shown (`TaskChange.who`). A removed person keeps their row. Lines of a kind this version doesn't know wait in `waiting_line` and are applied after an update.
+  - `src/picture.rs` finds the diagrams, tables, and images in notes (`note_pictures`) and lays the first two out as boxes, lines, and words with places (`Drawing`), so both apps show the same picture and only draw: no web view, no Mermaid library, nothing from the network. `picture/flow/` reads and arranges flowcharts, `sequence.rs` sequence diagrams, `table.rs` tables; what it can't read comes back as a `Problem` in plain words, never an error or a panic (a test feeds it thousands of odd inputs). `snippet.rs` is what the Insert menus put in. The apps draw in `linux/src/markdown/pictures.rs` and `NotePictures.swift`: in place of the text, or below it while the caret is in it.
   - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`, the connector links for the command only (`connect_task`, `list_connections`, `set_connection_state`, `disconnect_task`, kept in `outside_link`; `get_task` shows them), `get_history`, `restore_change`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the command, installed as `mugen` (`mugen mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`mugen help`, MCP `instructions`), so keep it in step with the tools.
-  - `src/agents/` the AI tools on this computer. A profile is plain data (program and arguments, one word each; never a shell line, never a flag that turns the tool's own questions off). `find.rs` looks in the PATH, the usual folders, then asks the login shell once, and runs `--version` with a time limit; it never opens a tool's sign-in files. `brief.rs` writes what an agent is told: task text stands in a marked block it can't end, and people read the brief before Start sends that same text. `launch.rs` opens the terminal, which runs `mugen agents open FILE` on a private file read once, so no shell line ever holds task text. Only something the person did here may call `AgentHub::start`: never a synced change, a GitHub event, or an agent (the command needs a terminal). The apps still never claim; the agent does. These tables are for this device only: never add them to the change feed or the export, since a command that came from elsewhere must not run here.
+  - `src/agents/` the AI tools on this computer. A profile is plain data (program and arguments, one word each; never a shell line, never a flag that turns the tool's own questions off). `find.rs` looks in the PATH, the usual folders, then asks the login shell once, and runs `--version` with a time limit; it never opens a tool's sign-in files. `brief.rs` writes what an agent is told: task text stands in a marked block it can't end, and people read the brief before Start sends that same text. `launch.rs` opens the terminal, which runs `mugen agents open FILE` on a private file read once, so no shell line ever holds task text. Only something the person did here may call `AgentHub::start`: never a synced change, a GitHub event, or an agent (the command needs a terminal). The apps still never claim; the agent does. `runs.rs` keeps each start in `agent_run`: the row holds what was written down, and the state people see is worked out when it's read, from that, the claim, and whether the wrapper (`mugen agents open`, `run_here`) still holds the lock on its file in `AgentRuns/` beside the store. The system lets go of that lock however the wrapper ends, so a killed terminal or a restart shows as Lost, and no process id is ever looked up again; Stop leaves a file the wrapper looks for. The claim key never leaves the row. `review.rs` lists what an agent changed and the lines of each file, `checks.rs` runs the project's checks (`project_check`, `agent_check`): the app starts them once when an agent finishes, under a lock so two windows don't, and holds them for the person when the agent changed a file they are made of (`made_of`). Accept, Ask for Changes, and Discard work only on a run in Review, and only by a person. These tables are for this device only: never add them to the change feed or the export, since a command that came from elsewhere must not run here.
 - `mac/` the macOS app: `Package.swift`, `Info.plist.in`, `build.sh`, `Sources/`, `Tests/`, `tools/` (`snap.sh`, `stress.sh`, `make_icon.swift`). Run `swift build` and `swift test` from inside it. A `build.sh` at the repo root only calls `mac/build.sh`, and the DMG still goes to `dist/` at the root. Names below that don't start with `core/`, `linux/`, `windows/`, `samples/`, or `site/` (`Sources/`, `tools/`, `build.sh`) are inside `mac/`.
 - `mac/Sources/OpenBoardCore/` and `mac/Sources/OpenBoardCoreFFI/include/` are generated by `mac/build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `mac/Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.
@@ -246,13 +284,14 @@ changes keep merging: don't rename them, and give new text people read the name 
   - App icons: Mugen's own mark (an m whose legs are lanes, with a card dropping into the last one), gold and green, and 10 styles in black and white from OpenBoard; each in a Light look (light tile) and a Dark look (dark tile, the default), in `AppIconArt.swift` (shared with `mac/tools/make_icon.swift`, so SwiftUI only, no SF Symbols: their license bars icon use). Settings › Icon picks style and look; the look is the user's choice and doesn't follow the system's dark mode. `DockIcon.swift` shows the choice in the Dock. `mac/build.sh` bakes the choice (or `APP_ICON=<style>`, `APP_ICON_LOOK=light|dark`) into the `.icns`.
   - Settings: keys, defaults, and option enums in `Settings.swift`; the window in `SettingsView.swift`, laid out like System Settings: the panes in a fixed 200 pt sidebar under a search field (⌘F), the pane on the right on one surface with its title (the toolbar background is hidden), in an 880 by 700 window that resizes down to 720 by about 400 (Esc clears a search, then closes it); a pane taller than that scrolls. The sidebar doesn't resize or fold: `navigationSplitViewColumnWidth` (min = max; it only takes effect as the sidebar's outermost modifier) fixes its width, and `FixedSidebar` (`AppKit/`) keeps the AppKit split view item from collapsing, which SwiftUI turns back on as it updates. `SettingsWindowSetup` (`AppKit/`) makes the window resizable. The search field (`SidebarSearchField`, an `NSSearchField` in `AppKit/`) sits above the panes' list, not in it: `.searchable(placement: .sidebar)` makes it the list's first row, which scrolls and bounces with the panes. `SettingsCatalog.swift` lists every control with its label, pane, and search keywords; the window takes its labels from it and each row carries `.settingAnchor` (an id to scroll to and the highlight). Typing in the sidebar lists the matches by pane, and picking one, or Return for the first, opens its pane, scrolls to the row, and highlights it; ⌘K finds settings too and hands one over through `model.revealedSetting`. `SETTINGS` lines check both; per-project name, key, icon, color, and labels in `ProjectSettingsView.swift`; its Save and Edit Theme… write the project, renamed labels, and a typed new label in one transaction (`save_project_settings`), so a refused key writes none of it and the typed text stays. Views read settings with `@AppStorage`; the model reads `model.defaults`. Test runs use their own cleared defaults suite. Connectors: Settings › Connectors (`ConnectorsSettings.swift`, the manifest-drawn fields in `ConnectorFields.swift`, per project in `ProjectConnectors.swift`) goes through `AppModel+Connectors.swift` to the core's `ConnectorHub` (`core/src/connector/app.rs`); connector secrets live in one shared item in the system's password store (`core/src/connector/secrets.rs`; one access prompt, changes under a lock file), the app runs the scheduler while it's open unless `mugen connector serve` holds it, polls `generation()` in its 1 s loop, and adds each connector's fields to `SettingEntry.connectorEntries` for search and ⌘K.
   - GitHub: `GitHubModel.swift` holds what the window shows (the sign-in, linked projects, each task's issue, pull request, and branch) over the core's `GitHubHub` (`core/src/github/app.rs`), `AppModel+GitHub.swift` what a person does, `GitHubViews.swift` the screens: Settings › GitHub, the section in Project Settings, `GitHubSheet` (connect, choose a repository, import), `StartWorkSheet`, and the task panel's rows. Calls that reach GitHub or run Git go through `offMain` and open a store of their own. Reading the account opens the Keychain, so only screens that show it ask. Snapshot runs show made-up states (`GitHubModel.pretend`, `Testing/GitHubSnapshots.swift`) and save `github-*.png` and `settings-github-*.png`; `GITHUB` lines check ⇧⌘G.
-  - Agents: `AgentModel.swift` holds the AI tools found on this Mac over the core's `AgentHub`, `AgentViews.swift` Settings › Agents and the picker in Project Settings. Looking starts each program to ask its version, so it goes through `offMain`, and only screens that show it look. Snapshot runs show made-up tools (`settings-agents-*.png`). `StartAgentSheet` (⇧⌘B) shows the brief and starts the agent; `offerAgent` opens it after a move to In Progress when Settings says so (off by default), so every way a person moves an item calls it.
+  - People: `AppModel+People.swift` what a person does, `PeopleViews.swift` the picture, the Assign To menu, the name in Settings › General, and People in Project Settings. Nothing about people shows in a project with one person and nothing assigned (`showsPeople`). `PeopleSnapshots.swift` saves `people-*.png` and logs `PEOPLE` lines.
+  - Agents: `AgentModel.swift` holds the AI tools found on this Mac over the core's `AgentHub`, `AgentViews.swift` Settings › Agents and the picker in Project Settings. Looking starts each program to ask its version, so it goes through `offMain`, and only screens that show it look. Snapshot runs show made-up tools (`settings-agents-*.png`). `StartAgentSheet` (⇧⌘B) shows the brief and starts the agent; `offerAgent` opens it after a move to In Progress when Settings says so (off by default), so every way a person moves an item calls it. `AgentRunsViews.swift`: the Agents page (`Destination.agents`, ⇧⌘J), the task panel's Runs tab, and the chip on cards; `AgentReviewViews.swift` the review sheet (⇧⌘Y, `runBeingReviewed`); `AppModel` looks again each second only while a run is open. `AGENTS` lines, `agent-runs-*.png`, and `agent-review-*.png` check them with made-up runs.
   - Design: task ids like `WEB-12`, type icons, colored state icons, signal-bar priorities, bordered property chips, Filters and Display menus, cycles and modules. Keep it lean: no members, views, pages, or analytics dashboards.
 - `linux/` the Linux app, crate `openboard-linux`: GTK 4 through `gtk4-rs`, no libadwaita, on the same core by path. One executable, `openboard`: the window without arguments, the agent command with them.
   - `main.rs` holds `State` and `App`. There is no widget state to keep in step: `App::refresh` reloads from the store and rebuilds sidebar, page, and task panel on the next idle (a board is a few hundred widgets). Scroll positions survive through named `Adjustment`s (`App::adjustment`); the task panel is rebuilt only when what it shows changes (`panel::Key`), so typing and focus survive, and its fields save by reading the task at that moment (`App::edit_task`), never a copy from when the widget was built.
   - `assets.rs` what the binary carries: the Inter font (`fonts/`, SIL OFL), loaded for this process only through fontconfig before GTK starts, and the app icons from `site/shared/icons` for Settings; the first run of a bare binary puts the icon where launchers look.
   - `ui.rs`: widget builders, the icons (drawn with Cairo on a 16 by 16 grid in the text color: no icon theme, no image files), colors, dates, and `stylesheet`, which mixes each project's theme into opaque named colors in front of `style.css`. CSS classes carry an `ob-` prefix because desktop themes style `.card`, `.sidebar`, and `.title`; the provider sits above the user's `gtk.css` for the same reason.
-  - `pages.rs` Home, Overview, Kanban, List, Modules, Labels, archived items. `panel.rs` the task panel. `due.rs` the due date field of the panel and the form: a save as a field loses focus must never open an alert (clicking from there into a text view crashed GTK). `dialogs.rs` prompts, the work item and project forms, Settings, Ctrl K, export, import. `sidebar.rs`. `dialogs/agents.rs` the AI tools, which one projects use, and Start with Agent; moves by a person go through `App::act_move`, which offers it. `dialogs/github.rs` signing in, a project's repository, the import list, and Start Work; `panel/github.rs` the issue, pull request, and branch of an item. Everything there that talks to GitHub or Git goes through `github::work`: another thread, and a store of its own. A debug build with `OPENBOARD_GITHUB=http://127.0.0.1:PORT` talks to a stand-in there instead of GitHub, to look at each state.
+  - `pages.rs` Home, Overview, Kanban, List, Modules, Labels, archived items. `panel.rs` the task panel. `due.rs` the due date field of the panel and the form: a save as a field loses focus must never open an alert (clicking from there into a text view crashed GTK). `dialogs.rs` prompts, the work item and project forms, Settings, Ctrl K, export, import. `sidebar.rs`. `people.rs` the round pictures and when a project shows people, `dialogs/people.rs` Assign, People in a project, and You. `runs.rs` the Agents page, the panel's Runs tab, and the chip on cards. `dialogs/review.rs` the review of a finished run. `dialogs/agents.rs` the AI tools, which one projects use, and Start with Agent; moves by a person go through `App::act_move`, which offers it. `dialogs/github.rs` signing in, a project's repository, the import list, and Start Work; `panel/github.rs` the issue, pull request, and branch of an item. Everything there that talks to GitHub or Git goes through `github::work`: another thread, and a store of its own. A debug build with `OPENBOARD_GITHUB=http://127.0.0.1:PORT` talks to a stand-in there instead of GitHub, to look at each state.
   - It draws with Cairo unless `GSK_RENDERER` is set (the numbers are in the README and beside the line in `main`). Below 1100 px wide (`State::compact`, half a screen when tiled) the sidebar gives way to an open task panel and Home stacks.
   - Check: `cd linux && cargo test && cargo clippy --all-targets`, then look at the window in light and dark with `OPENBOARD_STORE` on a copy in `/tmp`. `linux/install.sh` builds and installs for the user; in a release download it installs the binary beside it (`release.yml` packs it).
 - `samples/sample-data.json` is an export file with test data (5 projects, cycles, modules, labels). A Rust test imports it, so keep it in step with the export format.

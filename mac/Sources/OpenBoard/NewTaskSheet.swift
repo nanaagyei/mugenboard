@@ -6,6 +6,7 @@ import SwiftUI
 struct NewTaskSheet: View {
     let model: AppModel
     @ViewState private var draft: TaskDraft
+    @ViewState private var notesEditor = MarkdownHandle()
     @ViewState private var createsMore = false
     @FocusState private var focused: Field?
 
@@ -53,7 +54,15 @@ struct NewTaskSheet: View {
                 .focused($focused, equals: .title)
                 .lineLimit(1...3)
                 .onSubmit(finish)
-            MarkdownEditor(text: $draft.notes, placeholder: "Add a description…", minHeight: 220, maxHeight: 460)
+            MarkdownEditor(
+                text: $draft.notes, placeholder: "Add a description…", minHeight: 220, maxHeight: 460,
+                onPasteImage: draft.editingTaskID.map { id in
+                    { url, name in model.attachFile(at: url, to: id, filename: name)?.storageKey }
+                },
+                imagePath: model.noteImagePath,
+                handle: notesEditor
+            )
+            InsertMenu(editor: notesEditor, takesImages: draft.editingTaskID != nil)
 
             FlowLayout(spacing: 6) {
                 PropertyMenu(symbol: lanes.first { $0.id == draft.laneID }?.status.symbol ?? "circle",
@@ -94,6 +103,16 @@ struct NewTaskSheet: View {
                     if draft.dueDate != nil {
                         Divider()
                         Button("No due date") { draft.dueDate = nil }
+                    }
+                }
+                if draft.assigneeID != nil || model.people(inProject: draft.projectID).count > 1 {
+                    let people = model.people(inProject: draft.projectID)
+                    PropertyMenu(symbol: "person", title: people.first { $0.id == draft.assigneeID }?.name ?? "Assignee") {
+                        Picker("Assignee", selection: $draft.assigneeID) {
+                            Text("No one").tag(String?.none)
+                            ForEach(people, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .pickerStyle(.inline)
                     }
                 }
                 if !modules.isEmpty {

@@ -63,6 +63,8 @@ struct TaskCard: View {
     let isSelected: Bool
     var isBlocked = false
     var gitHub: GitHubTask?
+    var agentRun: AgentRun?
+    var assignee: Member?
     /// In-place rename: the card shows a text field while `isRenaming`; a click on the title calls
     /// `onTitleClick`, and the field reports the new title (or `nil` for Escape) to `onRename`.
     var isRenaming = false
@@ -74,6 +76,7 @@ struct TaskCard: View {
     @AppStorage(SettingKey.showDueDate) private var showsDueDate = true
     @AppStorage(SettingKey.showLabels) private var showsLabels = true
     @AppStorage(SettingKey.showModule) private var showsModule = true
+    @AppStorage(SettingKey.showAssignee) private var showsAssignee = true
     @AppStorage(SettingKey.cardStyle) private var style: SurfaceStyle = .glass
     @ViewState private var isHovered = false
 
@@ -100,6 +103,7 @@ struct TaskCard: View {
             || (showsLabels && !labels.isEmpty)
             || (showsModule && module != nil)
             || task.agentSession.holds
+            || agentRun != nil
             || gitHub?.chip != nil
     }
 
@@ -108,12 +112,19 @@ struct TaskCard: View {
         let _ = { if DragProfile.active { DragProfile.taskBodies += 1 } }()
         #endif
         VStack(alignment: .leading, spacing: density.spacing) {
-            if showsID {
+            let person = showsAssignee ? assignee : nil
+            if showsID || person != nil {
                 HStack(spacing: 6) {
-                    KindIcon(kind: task.kind)
-                    Text(identifier)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    if showsID {
+                        KindIcon(kind: task.kind)
+                        Text(identifier)
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let person {
+                        Spacer(minLength: 0)
+                        AssigneePicture(member: person)
+                    }
                 }
             }
             if isRenaming, let onRename {
@@ -160,10 +171,18 @@ struct TaskCard: View {
                     if let gitHub {
                         GitHubChip(item: gitHub)
                     }
-                    if task.agentSession.holds {
+                    if let agentRun {
+                        AgentRunChip(run: agentRun)
+                    } else if task.agentSession.holds {
                         AgentChip(task: task)
                     }
                 }
+            }
+            if let agentRun, !agentRun.gist.isEmpty {
+                Text(verbatim: agentRun.gist)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
         }
         .padding(density.padding)
@@ -227,6 +246,7 @@ struct TaskMenu: View {
         })) {
             ForEach(TaskKind.all, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
         }
+        AssignMenu(model: model, task: task)
         if !labels.isEmpty {
             Menu("Labels") {
                 ForEach(labels, id: \.id) { label in
@@ -247,6 +267,9 @@ struct TaskMenu: View {
         }
         if model.canStartWork(task) {
             Button("Start Work…") { model.taskStartingWork = task }
+        }
+        if let run = model.runToReview(task) {
+            Button("Review Agent’s Work…") { model.runBeingReviewed = run }
         }
         if model.canStartAgent(task) {
             Button("Start with Agent…") { model.taskStartingAgent = task }

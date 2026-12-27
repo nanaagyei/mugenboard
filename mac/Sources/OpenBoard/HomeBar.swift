@@ -9,17 +9,20 @@ struct HomeFilter: Equatable {
     var onlyImportant = false
     var onlyWithAgents = false
     var onlyBlocked = false
+    /// Only what is assigned to the person at this Mac.
+    var onlyMine = false
 
     /// Filters besides the project.
     var count: Int { kinds.count + [onlyImportant, onlyWithAgents, onlyBlocked].count(where: \.self) }
-    var isActive: Bool { projectID != nil || count > 0 }
+    var isActive: Bool { projectID != nil || onlyMine || count > 0 }
 
-    func matches(_ task: TaskItem, blocked: Set<String>) -> Bool {
+    func matches(_ task: TaskItem, blocked: Set<String>, mine: Set<String> = []) -> Bool {
         (projectID == nil || task.projectId == projectID)
             && (kinds.isEmpty || kinds.contains(task.kind))
             && (!onlyImportant || task.priority == .urgent || task.priority == .high)
             && (!onlyWithAgents || task.agentSession.holds)
             && (!onlyBlocked || blocked.contains(task.id))
+            && (!onlyMine || task.assigneeId.map(mine.contains) ?? false)
     }
 }
 
@@ -62,6 +65,7 @@ struct HomeBar: View {
         HStack(spacing: 10) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
+                    MyTasksChip(model: model)
                     HomeProjectChip(model: model, project: nil)
                     ForEach(model.projects, id: \.id) { HomeProjectChip(model: model, project: $0) }
                 }
@@ -111,7 +115,9 @@ struct HomeBar: View {
                 Toggle("Blocked", isOn: $model.homeFilter.onlyBlocked)
             }
             if model.homeFilter.count > 0 {
-                Button("Clear Filters") { model.homeFilter = HomeFilter(projectID: model.homeFilter.projectID) }
+                Button("Clear Filters") {
+                    model.homeFilter = HomeFilter(projectID: model.homeFilter.projectID, onlyMine: model.homeFilter.onlyMine)
+                }
             }
         } label: {
             Image(systemName: model.homeFilter.count > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
@@ -172,6 +178,43 @@ struct HomeStyleMenu: View {
         .glassMenu(circle: true)
         .help("Home page style")
         .accessibilityLabel("Home page style: \(style.title)")
+    }
+}
+
+/// What is assigned to the person at this Mac, once something is: a click shows only that.
+private struct MyTasksChip: View {
+    let model: AppModel
+    @ViewState private var isHovered = false
+
+    var body: some View {
+        let isSelected = model.homeFilter.onlyMine
+        let mine = model.myMemberIDs
+        let count = model.tasks.count { $0.status != .done && $0.assigneeId.map(mine.contains) ?? false }
+        if count > 0 || isSelected {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { model.homeFilter.onlyMine.toggle() }
+            } label: {
+                HStack(spacing: 7) {
+                    PersonPicture(name: model.profile.name, color: model.profile.color, icon: model.profile.icon, size: 20)
+                    Text("My tasks").fontWeight(isSelected ? .semibold : .medium).lineLimit(1)
+                    Text("\(count)").monospacedDigit().opacity(0.7)
+                }
+                .font(.system(size: 13))
+                .padding(.leading, 5)
+                .padding(.trailing, 12)
+                .frame(height: 30)
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(.quaternary.opacity(isSelected ? 1 : isHovered ? 0.6 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .onHover { isHovered = $0 }
+            .help(isSelected ? "Show everyone’s work items" : "Show only what is assigned to you")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
     }
 }
 
@@ -325,6 +368,8 @@ extension AppModel {
         var draft = TaskDraft(projectID: projectID, laneID: lane.id)
         draft.title = title
         draft.dueDate = due
+        // Written down among My Tasks, it is one of them.
+        if homeFilter.onlyMine { draft.assigneeID = people(inProject: projectID).first(where: \.isMe)?.id }
         return create(draft)
     }
 

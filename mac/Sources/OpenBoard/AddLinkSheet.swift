@@ -15,12 +15,17 @@ struct LinkCandidate: Identifiable, Equatable {
     }
 }
 
-/// Modal sheet to link a work item to another open item (`blocks` or `relates`) or external `evidence`.
+/// Modal sheet to link a work item to another open item (`blocks`, blocked by, or `relates`) or external `evidence`.
 struct AddLinkSheet: View {
+    /// What the item is to the other one. "Blocked by" is the same link as "blocks", from the other side.
+    private enum Relation {
+        case blocks, blockedBy, relates, evidence
+    }
+
     let model: AppModel
     let task: TaskItem
 
-    @ViewState private var kind: LinkKind = .blocks
+    @ViewState private var relation: Relation = .blocks
     @ViewState private var candidates: [LinkCandidate] = []
     @ViewState private var query = ""
     @ViewState private var targetTaskID: String = ""
@@ -33,7 +38,7 @@ struct AddLinkSheet: View {
     }
 
     private var canAdd: Bool {
-        if kind == .evidence {
+        if relation == .evidence {
             return !reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         return !targetTaskID.isEmpty && filteredCandidates.contains(where: { $0.id == targetTaskID })
@@ -45,15 +50,16 @@ struct AddLinkSheet: View {
             Text("Add Link to \(model.identifier(of: task))")
                 .font(.headline)
 
-            Picker("Kind", selection: $kind) {
-                Text("Blocks (this item blocks another)").tag(LinkKind.blocks)
-                Text("Relates to (another work item)").tag(LinkKind.relates)
-                Text("Evidence (URL or file path)").tag(LinkKind.evidence)
+            Picker("Kind", selection: $relation) {
+                Text("Blocks (this item blocks another)").tag(Relation.blocks)
+                Text("Blocked by (this item waits for another)").tag(Relation.blockedBy)
+                Text("Relates to (another work item)").tag(Relation.relates)
+                Text("Evidence (URL or file path)").tag(Relation.evidence)
             }
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if kind == .evidence {
+            if relation == .evidence {
                 TextField("https://… or /path/to/file", text: $reference)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(submit)
@@ -175,18 +181,18 @@ struct AddLinkSheet: View {
 
     private func submit() {
         guard canAdd else { return }
-        let ok = if kind == .evidence {
+        let ok = if relation == .evidence {
             model.createItemLink(
                 sourceItemID: task.id,
-                kind: kind,
+                kind: .evidence,
                 targetItemID: nil,
                 targetRef: reference.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         } else {
             model.createItemLink(
-                sourceItemID: task.id,
-                kind: kind,
-                targetItemID: targetTaskID,
+                sourceItemID: relation == .blockedBy ? targetTaskID : task.id,
+                kind: relation == .relates ? .relates : .blocks,
+                targetItemID: relation == .blockedBy ? task.id : targetTaskID,
                 targetRef: nil
             )
         }

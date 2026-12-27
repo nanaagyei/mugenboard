@@ -4,6 +4,8 @@ import SwiftUI
 
 enum Destination: Hashable {
     case home
+    /// Every agent started on this Mac, whatever the project.
+    case agents
     case project(String)
 }
 
@@ -58,6 +60,7 @@ struct TaskDraft: Identifiable {
     var commitID: String?
     var commitDate: String?
     var moduleID: String?
+    var assigneeID: String?
     /// The work item being edited; `nil` for a new one.
     var editingTaskID: String?
     /// The work item as it was when the sheet opened, so saving changes only what the sheet changed.
@@ -69,7 +72,7 @@ extension TaskDraft {
         self.init(
             projectID: task.projectId, laneID: task.laneId, title: task.title, notes: task.notes, kind: task.kind,
             priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, commitID: task.commitId, commitDate: task.commitDate,
-            moduleID: task.moduleId, editingTaskID: task.id, base: task
+            moduleID: task.moduleId, assigneeID: task.assigneeId, editingTaskID: task.id, base: task
         )
     }
 }
@@ -98,6 +101,10 @@ final class AppModel {
     private(set) var lanes: [Lane] = []
     private(set) var labels: [TaskLabel] = []
     private(set) var modules: [Module] = []
+    /// Everyone who is or was in any project, since Home shows work items of all of them.
+    private(set) var people: [Member] = []
+    /// The person at this Mac; their name is empty until they set it.
+    private(set) var profile = Profile(name: "", color: "blue", icon: "")
     /// Tasks of the selected project, or of every active project on Home.
     private(set) var tasks: [TaskItem] = []
     private var tasksByLane: [String: [TaskItem]] = [:]
@@ -108,7 +115,15 @@ final class AppModel {
     /// Sidebar pins of every active project.
     private(set) var pinsByProject: [String: [Pin]] = [:]
     /// Open task IDs blocked by an unfinished, unarchived blocker.
-    private(set) var blockedTaskIDs: Set<String> = []
+    private(set) var blockedTaskIDs: Set<String> = [] {
+        didSet {
+            let freed = oldValue.subtracting(blockedTaskIDs)
+            guard !freed.isEmpty, let ready = attempt({ try store.newlyReady(blockedBefore: Array(freed)) }), !ready.isEmpty else { return }
+            readyTasks = ready
+        }
+    }
+    /// Items that can start because what they waited for was just finished, said in a bar for a moment.
+    var readyTasks: [TaskItem] = []
 
     var homeFilter = HomeFilter()
 
@@ -152,6 +167,10 @@ final class AppModel {
     var labelFilter: Set<String> = []
     var kindFilter: Set<TaskKind> = []
     var moduleFilter: String?
+    /// Member ids; an empty one stands for unassigned work items.
+    var personFilter: Set<String> = []
+    /// Only items that wait for another one.
+    var showsOnlyBlocked = false
 
     var isSidebarVisible = true
     var isFullScreen = false
@@ -245,9 +264,19 @@ final class AppModel {
     var taskStartingAgent: TaskItem? {
         didSet { if taskStartingAgent != nil { opened(.startAgent) } }
     }
+    var runBeingReviewed: AgentRun? {
+        didSet { if runBeingReviewed != nil { opened(.reviewAgent) } }
+    }
+    var runBeingStopped: AgentRun? {
+        didSet { if runBeingStopped != nil { opened(.stopAgent) } }
+    }
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
+    }
+    /// The work item to assign once the person at this Mac has said their name.
+    var taskWaitingForName: TaskItem? {
+        didSet { if taskWaitingForName != nil { opened(.name) } }
     }
     /// What Sync Now did, when it was asked for from the menu bar or ⌘K.
     var gitHubNotice: String? {
@@ -320,6 +349,7 @@ final class AppModel {
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
+                self.agents.watchRuns()
                 guard let version = try? self.store.dataVersion(), version != self.seenDataVersion else { continue }
                 self.seenDataVersion = version
                 self.reload()
@@ -482,7 +512,7 @@ final class AppModel {
             modules = attempt { try store.modules(projectId: id) } ?? []
             tasks = attempt { try store.tasks(projectId: id) } ?? []
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: id) } ?? [])
-        case .home, nil:
+        case .home, .agents, nil:
             lanes = []
             labels = []
             modules = []
@@ -490,12 +520,23 @@ final class AppModel {
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: nil) } ?? [])
         }
         gitHub.reload(projects: projects.map(\.id), shown: selectedProject.map { [$0.id] } ?? projects.map(\.id), store: store)
+        agents.reloadRuns()
+        reloadPeople()
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
         }
+    }
+
+    func reloadPeople() {
+        let everyone = attempt { try store.members(projectId: nil) } ?? []
+        if everyone != people { people = everyone }
+        if let saved = attempt({ try store.profile() }), saved != profile { profile = saved }
+        // One missing from the board's people was removed since.
+        let here = Set(people.filter { $0.projectId == selectedProject?.id && $0.state == .active }.map(\.id))
+        personFilter = personFilter.filter { $0.isEmpty || here.contains($0) }
     }
 
     /// Opens a task from anywhere (Home, search): its project's work items, with the task in the inspector.
@@ -510,6 +551,7 @@ final class AppModel {
 
     var hasActiveFilters: Bool {
         !priorityFilter.isEmpty || !labelFilter.isEmpty || !kindFilter.isEmpty || moduleFilter != nil
+            || !personFilter.isEmpty || showsOnlyBlocked
     }
 
     func clearFilters() {
@@ -517,6 +559,8 @@ final class AppModel {
         labelFilter = []
         kindFilter = []
         moduleFilter = nil
+        personFilter = []
+        showsOnlyBlocked = false
     }
 
     func matchesFilters(_ task: TaskItem) -> Bool {
@@ -524,6 +568,8 @@ final class AppModel {
         if !labelFilter.isEmpty, labelFilter.isDisjoint(with: task.labelIds) { return false }
         if !kindFilter.isEmpty, !kindFilter.contains(task.kind) { return false }
         if let moduleFilter, task.moduleId != moduleFilter { return false }
+        if !personFilter.isEmpty, !personFilter.contains(task.assigneeId ?? "") { return false }
+        if showsOnlyBlocked, !blockedTaskIDs.contains(task.id) { return false }
         return true
     }
 
@@ -617,7 +663,8 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
+        case name
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -649,8 +696,11 @@ final class AppModel {
         if kept != .gitHub { gitHubProject = nil }
         if kept != .startWork { taskStartingWork = nil }
         if kept != .startAgent { taskStartingAgent = nil }
+        if kept != .reviewAgent { runBeingReviewed = nil }
+        if kept != .stopAgent { runBeingStopped = nil }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
+        if kept != .name { taskWaitingForName = nil }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -661,7 +711,8 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
+            || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
+            || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

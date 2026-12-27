@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRunState;
 use openboard_core::github::pulls::PullRequest;
 use openboard_core::{AgentSession, Lane, OutsideLink, PinKind, Priority, Project, SwimlaneMove, TaskItem, TaskStatus};
 
@@ -25,6 +26,7 @@ pub fn build(app: &A) {
     let project = s.projects.iter().find(|p| p.id == s.pid);
     match (s.view, project) {
         (View::Home, _) => page.append(&home(app, &s)),
+        (View::Agents, _) => page.append(&crate::runs::page(app, &s)),
         (_, None) => page.append(&welcome(app)),
         (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(&s)),
         (View::Items, Some(p)) => {
@@ -112,7 +114,7 @@ fn bar(icon: &'static str, title: &str, count: usize, trailing: Vec<gtk::Widget>
     bar
 }
 
-fn scrolled(app: &A, name: &str, child: &impl IsA<gtk::Widget>) -> gtk::Widget {
+pub(crate) fn scrolled(app: &A, name: &str, child: &impl IsA<gtk::Widget>) -> gtk::Widget {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vadjustment(&app.adjustment(name))
@@ -139,7 +141,7 @@ fn shown<'a>(s: &'a State, lane: &Lane) -> Vec<&'a TaskItem> {
         .then(|| glib::real_time() / 1000 - s.done_days * 24 * 60 * 60 * 1000);
     s.tasks
         .iter()
-        .filter(|t| t.lane_id == lane.id && s.filter.matches(t))
+        .filter(|t| t.lane_id == lane.id && s.filter.matches(t, &s.blocked))
         .filter(|t| cutoff.is_none_or(|cutoff| t.completed_at.is_none_or(|at| at >= cutoff)))
         .collect()
 }
@@ -177,7 +179,9 @@ fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
         chip.set_tooltip_text(Some("Waiting for an unfinished work item"));
         chips.push((chip, width));
     }
-    if task.agent_session.holds() {
+    if let Some(run) = crate::runs::current(s, task) {
+        chips.push(crate::runs::chip(run));
+    } else if task.agent_session.holds() {
         let blocked = task.agent_session == AgentSession::Blocked;
         let icon = if blocked { "alert" } else { "spark" };
         let (chip, width) =
@@ -219,6 +223,7 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
             a.act_move(a.store.move_task(id.clone(), lane_id.clone(), end));
         }));
     }
+    items.extend(dialogs::people::menu_items(app, &s, task));
     if let Some(project) = s.projects.iter().find(|p| p.id == task.project_id) {
         let id = task_id(&project.key, task);
         let clipboard = app.win.clipboard();
@@ -227,6 +232,10 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
             items.push(ui::item("Start with Agent…", move || crate::dialogs::agents::start_with_agent(&a, &t)));
         }
         items.push(ui::item("Copy task ID", move || clipboard.set_text(&id)));
+    }
+    if let Some(run) = crate::runs::current(&s, task).filter(|run| run.state == AgentRunState::Review) {
+        let (a, id) = (app.clone(), run.id.clone());
+        items.push(ui::item("Review Agent’s Work…", move || dialogs::review::show(&a, &id)));
     }
     let pinned = s.pins.iter().any(|p| p.kind == PinKind::Task && p.item_id == task.id);
     let (a, id) = (app.clone(), task.id.clone());
@@ -285,11 +294,21 @@ fn card(app: &A, s: &State, key: &str, task: &TaskItem, row: Option<&SwimlaneMov
     if s.show[0] {
         top.append(&ui::lbl(&task_id(key, task), "dim small"));
     }
+    if let Some(person) = crate::people::assignee(s, task) {
+        top.append(&ui::spacer());
+        top.append(&crate::people::avatar(person, 20));
+    }
     card.append(&top);
     card.append(&ui::wrapped(&task.title, "card-title", 30));
     let chips = chips(s, task);
     if !chips.is_empty() {
         card.append(&ui::flow(chips, 264));
+    }
+    if let Some(said) = crate::runs::current(s, task).map(crate::runs::gist).filter(|said| !said.is_empty()) {
+        let said = ui::wrapped(&said, "dim small", 34);
+        said.set_lines(2);
+        said.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        card.append(&said);
     }
 
     let (a, id) = (app.clone(), task.id.clone());
@@ -528,9 +547,19 @@ fn menu_of(icon: &'static str, tip: &str, on: bool, list: &gtk::Box, apply: impl
     button
 }
 
-/// Filters: type, priority, labels, module.
+/// Filters: blocked, assignee, type, priority, labels, module.
 fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     let list = ui::vbox(2);
+    let blocked = check(&list, "Blocked only", s.filter.blocked);
+    let mut people = Vec::new();
+    if crate::people::in_use(s) {
+        list.append(&ui::lbl("Assignee", "section"));
+        for member in crate::people::active(&s.people, &s.pid) {
+            let name = if member.is_me { format!("{} (you)", member.name) } else { member.name.clone() };
+            people.push((member.id.clone(), check(&list, &name, s.filter.people.contains(&member.id))));
+        }
+        people.push((String::new(), check(&list, "Unassigned", s.filter.people.iter().any(String::is_empty))));
+    }
     list.append(&ui::lbl("Type", "section"));
     let kinds: Vec<_> =
         ui::KINDS.iter().map(|k| (*k, check(&list, ui::kind_title(*k), s.filter.kinds.contains(k)))).collect();
@@ -555,6 +584,8 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
         .map(|(_, c)| c.clone())
         .chain(priorities.iter().map(|(_, c)| c.clone()))
         .chain(labels.iter().map(|(_, c)| c.clone()))
+        .chain(people.iter().map(|(_, c)| c.clone()))
+        .chain([blocked.clone()])
         .collect();
     let any = module.clone();
     let clear = ui::text_button("Clear filters", "pill", move || {
@@ -571,6 +602,8 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
             priorities: priorities.iter().filter(|(_, c)| c.is_active()).map(|(p, _)| *p).collect(),
             labels: labels.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
             module: (module.selected() as usize).checked_sub(1).and_then(|i| ids.get(i)).cloned(),
+            people: people.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
+            blocked: blocked.is_active(),
         };
         if a.st.borrow().filter != filter {
             a.st.borrow_mut().filter = filter;
@@ -583,11 +616,12 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
 fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
     let list = ui::vbox(2);
     list.append(&ui::lbl("Show on cards", "section"));
-    let show: Vec<gtk::CheckButton> = ["ID", "Priority", "Due date", "Labels", "Module"]
+    let show: Vec<gtk::CheckButton> = ["ID", "Priority", "Due date", "Labels", "Module", "Assignee"]
         .iter()
         .zip(s.show)
         .map(|(title, on)| check(&list, title, on))
         .collect();
+    show[5].set_visible(crate::people::in_use(s));
     let backlog = check(&list, "Backlog column", s.backlog_column);
     backlog.set_margin_top(8);
     list.append(&ui::lbl("Swimlanes", "section"));
@@ -605,7 +639,7 @@ fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
     );
     let a = app.clone();
     menu_of("sliders", "Display options", false, &list, move || {
-        let mut flags = [true; 5];
+        let mut flags = [true; 6];
         show.iter().zip(flags.iter_mut()).for_each(|(c, on)| *on = c.is_active());
         let new = (
             flags,
@@ -834,6 +868,9 @@ fn line(app: &A, s: &State, key: &str, task: &TaskItem, extra: Option<&gtk::Widg
     for (chip, _) in chips(s, task) {
         row.append(&chip);
     }
+    if let Some(person) = crate::people::assignee(s, task) {
+        row.append(&crate::people::avatar(person, 20));
+    }
     if let Some(extra) = extra {
         row.append(extra);
     }
@@ -870,7 +907,7 @@ fn list(app: &A, s: &State, project: &Project) -> gtk::Widget {
     scrolled(app, "list", &body)
 }
 
-fn block(icon: &'static str, title: &str) -> gtk::Box {
+pub(crate) fn block(icon: &'static str, title: &str) -> gtk::Box {
     let block = ui::vbox(4);
     block.add_css_class("ob-block");
     block.set_hexpand(true);
@@ -900,6 +937,19 @@ fn home(app: &A, s: &State) -> gtk::Widget {
     let date = now.and_then(|n| n.format("%A, %B %-d, %Y").ok()).map(|d| d.to_string()).unwrap_or_default();
     title.append(&ui::lbl(&date, "dim"));
     body.append(&title);
+
+    // Only once something is theirs: a board of one person's looks as it always did.
+    let mine = app.store.my_tasks().unwrap_or_default();
+    if !mine.is_empty() {
+        let block = block("person", "My tasks");
+        for task in &mine {
+            let Some(project) = s.projects.iter().find(|p| p.id == task.project_id) else { continue };
+            let tile = ui::project_tile(project, 18);
+            tile.set_tooltip_text(Some(&project.name));
+            block.append(&line(app, s, &project.key, task, Some(&tile)));
+        }
+        body.append(&block);
+    }
 
     let (today, week) = (ui::today(), ui::day_from_today(7));
     let all: Vec<(Project, Vec<TaskItem>)> =

@@ -178,8 +178,17 @@ extension AppModel {
 
     /// Opens Settings on the Connectors pane.
     func showConnectors() {
-        defaults.set(SettingsTab.connectors.rawValue, forKey: SettingKey.settingsTab)
-        revealedSetting = SettingEntry.paneID(.connectors)
+        showSettings(.connectors, at: SettingEntry.paneID(.connectors))
+    }
+
+    /// The person at this Mac, in Settings › General.
+    func showYou() {
+        showSettings(.general, at: SettingEntry.you.id)
+    }
+
+    private func showSettings(_ pane: SettingsTab, at entry: String) {
+        defaults.set(pane.rawValue, forKey: SettingKey.settingsTab)
+        revealedSetting = entry
         // The app menu's Settings… item; SwiftUI offers no call to open the window from a model.
         let item = NSApp.mainMenu?.items.first?.submenu?.items.first { $0.keyEquivalent == "," }
         if let item, let action = item.action {

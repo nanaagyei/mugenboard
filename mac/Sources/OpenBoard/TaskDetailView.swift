@@ -2,7 +2,8 @@ import OpenBoardCore
 import SwiftUI
 
 /// The selected work item, in a panel on the right that sits on the window's themed background like the
-/// sidebar, with its parts on Liquid Glass. Details edits the task; History lists every change.
+/// sidebar, with its parts on Liquid Glass. Details edits the task; History lists every change; Runs, once
+/// an agent was started on it from here, every start.
 struct TaskPanel: View {
     let model: AppModel
     let task: TaskItem
@@ -13,6 +14,7 @@ struct TaskPanel: View {
     enum Tab: String, CaseIterable {
         case details = "Details"
         case history = "History"
+        case runs = "Runs"
     }
 
     static let defaultWidth = 330.0
@@ -27,9 +29,10 @@ struct TaskPanel: View {
     }
 
     var body: some View {
+        let hasRuns = model.agents.runs.contains { $0.taskId == task.id }
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                GlassTabs(selection: $tab, options: Tab.allCases.map { ($0, $0.rawValue) })
+                GlassTabs(selection: $tab, options: Tab.allCases.filter { $0 != .runs || hasRuns }.map { ($0, $0.rawValue) })
                 Button {
                     model.openInSheet(task)
                 } label: {
@@ -57,14 +60,24 @@ struct TaskPanel: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            switch tab {
+            switch tab == .runs && !hasRuns ? .details : tab {
             case .details:
                 // Kept across selections, not rebuilt per task: SwiftUI leaves a few observers behind
                 // each time a text field or scroll view joins the window.
                 TaskDetailView(model: model, task: task)
             case .history:
                 TaskHistoryView(model: model, task: task)
+            case .runs:
+                TaskRunsView(model: model, task: task)
             }
+        }
+        .onChange(of: model.agents.isAskedForRuns, initial: true) { _, isAsked in
+            guard isAsked else { return }
+            tab = .runs
+            model.agents.isAskedForRuns = false
+        }
+        .onChange(of: hasRuns) { _, hasRuns in
+            if tab == .runs, !hasRuns { tab = .details }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, model.spaceScheme(tint: tint) ?? systemScheme)
@@ -88,6 +101,7 @@ struct TaskDetailView: View {
     /// The panel's visible height and the notes editor's top within it, so the notes reach the bottom.
     @ViewState private var visibleHeight: CGFloat = 0
     @ViewState private var notesTop: CGFloat = 0
+    @ViewState private var notesEditor = MarkdownHandle()
 
     init(model: AppModel, task: TaskItem) {
         self.model = model
@@ -164,6 +178,9 @@ struct TaskDetailView: View {
                                 Text(draft.priority.title)
                             }
                         }
+                        if task.assigneeId != nil || model.showsPeople(inProject: task.projectId) {
+                            PropertyRow("Assignee", symbol: "person") { assigneeControl }
+                        }
                         PropertyRow("Labels", symbol: "tag", wraps: true) { labelEditor }
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
@@ -214,6 +231,7 @@ struct TaskDetailView: View {
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
                             if draft.notes != task.notes { SaveTextButton(action: saveText) }
+                            InsertMenu(editor: notesEditor)
                         }
                         .frame(minHeight: 24)
                         // Live Preview: the line being edited shows its Markdown, the rest shows formatted.
@@ -227,7 +245,9 @@ struct TaskDetailView: View {
                             onFocusChange: { isFocused in if !isFocused { saveText() } },
                             onPasteImage: { tempURL, filename in
                                 model.attachFile(at: tempURL, to: task.id, filename: filename)?.storageKey
-                            }
+                            },
+                            imagePath: model.noteImagePath,
+                            handle: notesEditor
                         )
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.content)).minY } action: { notesTop = $0 }
                     }
@@ -269,6 +289,22 @@ struct TaskDetailView: View {
             if draft.commitId != old.commitId,
                !(new.commitId?.hasPrefix(draft.commitId ?? "") ?? false) { next.commitId = draft.commitId }
             if next != draft { draft = next }
+        }
+    }
+
+    /// Saves at once, apart from the draft: it isn't a field of the task's own row.
+    private var assigneeControl: some View {
+        HStack(spacing: 8) {
+            // Beside the menu, since a menu's label drops shapes.
+            if let person = model.assignee(of: task) { PersonPicture(person, size: 20) }
+            GlassPicker("Assignee", selection: Binding(
+                get: { task.assigneeId }, set: { model.assign(task, to: $0) }
+            )) {
+                Text("No one").tag(String?.none)
+                ForEach(model.people(inProject: task.projectId), id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            } current: {
+                Text(model.assignee(of: task)?.name ?? "No one").lineLimit(1)
+            }
         }
     }
 
@@ -505,7 +541,7 @@ private struct ChangeRow: View {
 
     /// Who made the change, and what became of one that came from elsewhere.
     private var source: String? {
-        let who = change.actor.isEmpty ? nil : change.actor
+        let who = change.who.isEmpty ? nil : change.who
         let outcome: String? = switch change.outcome {
         case "applied": "synced"
         case "older": "not applied: a newer edit won"

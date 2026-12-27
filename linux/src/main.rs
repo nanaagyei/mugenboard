@@ -11,7 +11,9 @@ mod icons;
 mod markdown;
 mod pages;
 mod panel;
+mod people;
 mod pickers;
+mod runs;
 mod sidebar;
 mod ui;
 
@@ -24,18 +26,30 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRun;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::{
-    CoreError, Lane, Module, OutsideLink, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem,
-    TaskKind, TaskLabel, TaskStatus,
+    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
+    SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
 };
+
+/// What the task panel shows of the selected item.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Tab {
+    #[default]
+    Details,
+    History,
+    Runs,
+}
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum View {
     Home,
+    /// Every agent started on this computer, whatever the project.
+    Agents,
     Overview,
     #[default]
     Items,
@@ -51,6 +65,10 @@ pub struct Filter {
     pub priorities: Vec<Priority>,
     pub labels: Vec<String>,
     pub module: Option<String>,
+    /// Member ids; an empty one stands for unassigned items.
+    pub people: Vec<String>,
+    /// Only items that wait for another one.
+    pub blocked: bool,
 }
 
 impl Filter {
@@ -66,11 +84,19 @@ impl Filter {
         *self != Filter::default()
     }
 
-    pub fn matches(&self, task: &TaskItem) -> bool {
+    pub fn matches(&self, task: &TaskItem, blocked: &HashSet<String>) -> bool {
         (self.kinds.is_empty() || self.kinds.contains(&task.kind))
             && (self.priorities.is_empty() || self.priorities.contains(&task.priority))
             && (self.labels.is_empty() || self.labels.iter().any(|id| task.label_ids.contains(id)))
             && self.module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
+            && (self.people.is_empty() || self.people.contains(&task.assignee_id.clone().unwrap_or_default()))
+            && (!self.blocked || blocked.contains(&task.id))
+    }
+
+    /// Who a new work item goes to while the board shows one person's items.
+    pub fn assignee(&self, people: &[Member]) -> Option<String> {
+        let [id] = self.people.as_slice() else { return None };
+        people.iter().any(|m| &m.id == id && m.state == MemberState::Active).then(|| id.clone())
     }
 
     /// Module and label IDs to auto-assign to a new work item, intersected with the project's
@@ -93,8 +119,14 @@ pub struct State {
     pub lanes: Vec<Lane>,
     pub tasks: Vec<TaskItem>,
     pub blocked: HashSet<String>,
+    /// Items that stopped waiting in the last reload.
+    pub ready: Vec<TaskItem>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
+    /// Everyone who is or was in any project, since Home shows items of all of them.
+    pub people: Vec<Member>,
+    /// This computer's person, their name empty until it's set.
+    pub profile: Profile,
     /// The project's repository on GitHub, and why its last sync failed.
     pub github: Option<String>,
     pub github_problem: String,
@@ -103,15 +135,17 @@ pub struct State {
     /// By work item, for this project.
     pub issues: HashMap<String, OutsideLink>,
     pub pulls: HashMap<String, PullRequest>,
+    /// Of every project, as last looked at.
+    pub runs: Vec<AgentRun>,
     pub pins: Vec<Pin>,
     pub selected: Option<String>,
-    pub history_tab: bool,
+    pub tab: Tab,
     pub sidebar: bool,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
     pub accent: String,
-    /// What cards show: id, priority, due date, labels, module.
-    pub show: [bool; 5],
+    /// What cards show: id, priority, due date, labels, module, assignee.
+    pub show: [bool; 6],
     pub backlog_column: bool,
     pub swimlanes: usize,
     pub collapsed_rows: Vec<(String, SwimlaneMove)>,
@@ -168,9 +202,14 @@ pub struct App {
     pub synced: RefCell<HashMap<String, i64>>,
     /// Work items an issue is being made for.
     pub creating: RefCell<HashSet<String>>,
+    /// Finished runs whose checks were started from this window.
+    pub checking: RefCell<HashSet<(String, Option<i64>, String)>>,
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
+    /// The line at the bottom of the window, and how many it has shown.
+    notice: gtk::Box,
+    notices: Cell<u32>,
     system: Option<gio::Settings>,
 }
 
@@ -197,6 +236,12 @@ fn apply_filter_to_task(store: &ProjectStore, state: &State, mut current: TaskIt
     if !label_ids.is_empty() {
         match store.set_task_labels(current.id.clone(), label_ids) {
             Ok(labeled) => current = labeled,
+            Err(error) => errors.push(error),
+        }
+    }
+    if let Some(member) = state.filter.assignee(&state.people) {
+        match store.set_assignee(current.id.clone(), Some(member)) {
+            Ok(assigned) => current = assigned,
             Err(error) => errors.push(error),
         }
     }
@@ -311,9 +356,13 @@ impl App {
         s.lanes = self.store.lanes(pid.clone()).unwrap_or_default();
         s.tasks = self.store.tasks(pid.clone()).unwrap_or_default();
         // Home also displays tasks from other projects.
+        let before = std::mem::take(&mut s.blocked);
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
+        s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
+        s.people = self.store.members(None).unwrap_or_default();
+        s.profile = self.store.profile().unwrap_or_default();
         s.github = self.store.github_repository(&pid).ok().flatten();
         s.github_problem = sync::problem(&self.store, &pid).unwrap_or_default();
         s.folder = self.store.project_repository(pid.clone()).ok().flatten();
@@ -321,6 +370,7 @@ impl App {
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid).unwrap_or_default();
+        s.runs = runs::load(self);
         s.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &s.selected
             && !s.tasks.iter().any(|t| &t.id == id)
@@ -332,6 +382,9 @@ impl App {
     fn rebuild(self: &Rc<Self>) {
         self.pending.set(false);
         self.reload();
+        let runs = self.st.borrow().runs.clone();
+        runs::check_finished(self, &runs);
+        self.say_ready();
         self.restyle();
         self.sidebar.set_visible(self.st.borrow().sidebar_shown());
         if self.st.borrow().solid {
@@ -347,6 +400,43 @@ impl App {
         sidebar::build(self);
         pages::build(self);
         panel::build(self);
+    }
+
+    /// A line at the bottom of the window when finishing an item lets another one start.
+    fn say_ready(self: &Rc<Self>) {
+        let (text, first) = {
+            let s = self.st.borrow();
+            let Some(first) = s.ready.first() else { return };
+            let key = s.projects.iter().find(|p| p.id == first.project_id).map(|p| p.key.as_str()).unwrap_or_default();
+            let id = pages::task_id(key, first);
+            let text = match s.ready.len() {
+                1 => format!("{id} is ready to start"),
+                count => format!("{id} and {} more are ready to start", count - 1),
+            };
+            (text, first.clone())
+        };
+        ui::clear(&self.notice);
+        self.notice.append(&ui::icon("check"));
+        let label = ui::lbl(&text, "strong");
+        label.set_tooltip_text(Some(&first.title));
+        self.notice.append(&label);
+        let app = self.clone();
+        self.notice.append(&ui::text_button("Open", "pill", move || {
+            app.notice.set_visible(false);
+            app.open_task(&first);
+        }));
+        let notice = self.notice.clone();
+        self.notice.append(&ui::button(&ui::icon("close"), "bare", "Close", move || notice.set_visible(false)));
+        self.notice.set_visible(true);
+        // Only the newest line's own timer takes it away.
+        let shown = self.notices.get().wrapping_add(1);
+        self.notices.set(shown);
+        let app = self.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_secs(8), move || {
+            if app.notices.get() == shown {
+                app.notice.set_visible(false);
+            }
+        });
     }
 
     pub fn save_settings(&self) {
@@ -393,7 +483,7 @@ impl App {
                 s.selected = None;
                 s.filter = Filter::default();
             }
-            if matches!(s.view, View::Archived | View::Home) {
+            if matches!(s.view, View::Archived | View::Home | View::Agents) {
                 s.view = View::Items;
             }
         }
@@ -567,7 +657,7 @@ fn window_size_rejects_broken_settings() {
 fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
     state.sidebar = true;
     state.accent = "blue".into();
-    state.show = [true; 5];
+    state.show = [true; 6];
     state.backlog_column = true;
     state.done_days = 30;
     state.back_up_files = true;
@@ -693,7 +783,15 @@ fn build(application: &gtk::Application) {
     root.append(&sidebar);
     root.append(&page);
     root.append(&panel);
-    win.set_child(Some(&root));
+    let notice = ui::hbox(10);
+    notice.add_css_class("ob-notice");
+    notice.set_halign(gtk::Align::Center);
+    notice.set_valign(gtk::Align::End);
+    notice.set_visible(false);
+    let over = gtk::Overlay::new();
+    over.set_child(Some(&root));
+    over.add_overlay(&notice);
+    win.set_child(Some(&over));
 
     let css = gtk::CssProvider::new();
     if let Some(display) = gdk::Display::default() {
@@ -715,6 +813,7 @@ fn build(application: &gtk::Application) {
         watcher,
         synced: RefCell::default(),
         creating: RefCell::default(),
+        checking: RefCell::default(),
         store,
         store_path,
         win: win.clone(),
@@ -728,6 +827,8 @@ fn build(application: &gtk::Application) {
         css,
         last_css: RefCell::default(),
         pending: Cell::new(false),
+        notice,
+        notices: Cell::new(0),
         system,
     });
 
@@ -792,7 +893,11 @@ fn build(application: &gtk::Application) {
             ("n", true, true, false) => dialogs::edit_project(&a, None),
             ("n", true, false, false) => dialogs::new_task(&a, None),
             ("o", true, false, false) => dialogs::edit_selected(&a),
+            ("m", true, true, false) => dialogs::people::assign_selected_to_me(&a),
+            ("a", true, true, false) => dialogs::people::assign_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
+            ("j", true, true, false) => a.go(View::Agents),
+            ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
             ("e", true, true, false) => dialogs::export(&a, None),
@@ -819,7 +924,13 @@ fn build(application: &gtk::Application) {
     let a = app.clone();
     let ticks = Cell::new(0u32);
     glib::timeout_add_seconds_local(1, move || {
-        if a.store.data_version().unwrap_or(0) != a.st.borrow().version {
+        // An agent whose terminal was closed can't write that down, and the time it runs moves on.
+        let has_news = {
+            let s = a.st.borrow();
+            a.store.data_version().unwrap_or(0) != s.version
+                || runs::needs_watching(&s.runs) && (ticks.get().is_multiple_of(60) || runs::load(&a) != s.runs)
+        };
+        if has_news {
             a.refresh();
         }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {
@@ -939,7 +1050,22 @@ mod tests {
         assert_eq!(updated.module_id.as_deref(), Some(launch.id.as_str()));
         let expected_labels: HashSet<&str> = [bug.id.as_str(), design.id.as_str()].into_iter().collect();
         assert_eq!(updated.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);
-        assert!(combined.matches(&updated));
+        assert!(combined.matches(&updated, &HashSet::new()));
+        let only_blocked = Filter { blocked: true, ..Filter::default() };
+        assert!(only_blocked.active() && !only_blocked.matches(&updated, &HashSet::new()));
+        assert!(only_blocked.matches(&updated, &HashSet::from([updated.id.clone()])));
+
+        // One person's items, or no one's; a new item goes to the one person shown.
+        let ben = store.add_member(project.id.clone(), "Ben".into()).unwrap();
+        let bens = Filter { people: vec![ben.id.clone()], ..Filter::default() };
+        assert!(!bens.matches(&updated, &HashSet::new()));
+        assert!(Filter { people: vec![String::new()], ..Filter::default() }.matches(&updated, &HashSet::new()));
+        let everyone = store.members(Some(project.id.clone())).unwrap();
+        let state = State { pid: project.id.clone(), filter: bens.clone(), people: everyone, ..Default::default() };
+        let (assigned, errors) = apply_filter_to_task(&store, &state, updated.clone());
+        assert!(errors.is_empty() && bens.matches(&assigned, &HashSet::new()));
+        let both = Filter { people: vec![ben.id, String::new()], ..Filter::default() };
+        assert_eq!(both.assignee(&state.people), None);
         let stored = store.tasks(project.id).unwrap().into_iter().find(|t| t.id == updated.id).unwrap();
         assert_eq!(stored.module_id.as_deref(), Some(launch.id.as_str()));
         assert_eq!(stored.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);

@@ -114,6 +114,9 @@ struct AppCommands: Commands {
             Button("Home") { model?.destination = .home }
                 .keyboardShortcut("0")
                 .disabled(model == nil)
+            Button("Agents") { model?.destination = .agents }
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+                .disabled(model == nil)
             ForEach(Array(ProjectTab.allCases.enumerated()), id: \.element) { index, tab in
                 Button(tab.title) { model?.projectTab = tab }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
@@ -240,6 +243,10 @@ struct AppCommands: Commands {
             Button("Attach File…") { if let model, let selectedTask { model.chooseAttachments(for: selectedTask) } }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(selectedTask == nil)
+            Button("Assign to Me") { if let model, let selectedTask { model.assignToMe(selectedTask) } }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(selectedTask == nil || selectedTask.map { model?.isMine($0) == true } == true)
+            if let model, let selectedTask { AssignMenu(model: model, task: selectedTask) }
             Divider()
             Button("Move to Next Lane") { moveSelectedTask(by: 1) }
                 .keyboardShortcut("]")
@@ -259,6 +266,10 @@ struct AppCommands: Commands {
             Button("Start with Agent…") { if let model, let selectedTask { model.taskStartingAgent = selectedTask } }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(model?.canStartAgent(selectedTask) != true)
+            Button("Review Agent’s Work…") { if let model { model.runBeingReviewed = model.runToReview(selectedTask) } }
+                .keyboardShortcut("y", modifiers: [.command, .shift])
+                .disabled(model?.runToReview(selectedTask) == nil)
+            InsertCommands()
             Button("Create GitHub Issue…") { if let model, let selectedTask { model.taskBecomingIssue = selectedTask } }
                 .keyboardShortcut("g", modifiers: [.command, .control])
                 .disabled(model?.canCreateGitHubIssue(selectedTask) != true)

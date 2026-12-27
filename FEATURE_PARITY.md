@@ -22,24 +22,24 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (136 feature rows; a cell's first
+Counts generated mechanically from the tables below (147 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 111 | 12 | 13 | 136 |
-| Windows | 96 | 21 | 19 | 136 |
-| Linux | 49 | 54 | 33 | 136 |
+| macOS | 123 | 11 | 13 | 147 |
+| Windows | 95 | 23 | 29 | 147 |
+| Linux | 60 | 55 | 32 | 147 |
 
 Headline gaps:
 
 - **macOS** is the most complete GUI (only one with full connector management, commit details,
-  read-only outside-link chips), but like Linux it has **no internal task links in the
-  GUI** — Windows has them fully, and the core/UniFFI bridge exposes them unused. Board
+  read-only outside-link chips, notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features but is capped by its bridge:
-  `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI.
+  `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI. Its notes
+  don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -131,7 +131,9 @@ Headline gaps:
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
 | Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ✅ click the marker in the task panel or new-item editor |
 | Clickable links | ✅ in the editor (`.link` attribute, AppKit's own link click; no custom handler) | ◐ preview surface only; http/https/mailto only; notes Link uses an inline field (Ctrl+Shift+K) | ✅ Ctrl+click Markdown links and bare web addresses in the editor (HTTP and HTTPS only) |
-| Note images | ◐ paste inserts `attachments/…`; preview follows the editor | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ❌ |
+| Note images | ✅ drawn in the editor from local `attachments/` files; paste, or Insert › Image…; click the button to open the file | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ◐ drawn in the editor from local `attachments/` files; Insert › Image…; no paste from the clipboard |
+| Diagrams (Mermaid flowchart, sequence) and tables drawn in notes | ✅ in place of their text, below it while the caret is in it; opens larger in a popover | ❌ shows the text | ✅ in place of their text, below it while the caret is in it; opens larger in a window |
+| Insert menu for code, diagrams, tables, lists | ✅ beside the notes, and Task › Insert in Notes (⌃⌥⌘C, F, Q, T, X, L, H, U) | ◐ Link and Image buttons only | ✅ beside the notes (Ctrl+Alt+C, F, Q, T, X, L, H, U) |
 | Fenced code panel + language label + copy button | ✅ one rounded panel per fence | ◐ panel + copy in preview; no panel/copy in edit mode | ◐ shaded editable blocks, language in opening fence, Copy code at cursor (Ctrl+Shift+C) |
 | Syntax highlighting in fences | ✅ 14 grammars, 41 fence aliases | ✅ same 14 grammars, 44 fence aliases | ◐ line-based tokens for 14 language groups (41 aliases), no multiline syntax state |
 | ⌘B / ⌘I wrap selection | ✅ (⌘B bold, ⌘I italic) | ✅ Ctrl+B/I | ◐ Ctrl+B/I, toggles off when the selection includes the marks; does nothing without a selection (macOS/Windows insert an empty pair) |
@@ -145,6 +147,9 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ❌ CLI (`mugen tasks --assignee`) | ✅ same as macOS |
+| My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ❌ CLI (`mugen tasks --assignee me`) | ✅ a My tasks block |
+| Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid and swimlanes) |
@@ -171,8 +176,9 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links dialog (Ctrl+L), add, navigate and remove, evidence copy only |
+| Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
+| "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
 | Outside (connector) links shown on a task | ✅ read-only chips; click opens URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ❌ CLI (`mugen github login`, `status`, `logout`) | ✅ Settings › GitHub, with the code to copy |
@@ -183,13 +189,18 @@ Headline gaps:
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
 | Commit ID set/view/unlink in GUI | ✅ field with resolve, unlink, copy full hash; Show/Hide Commit Date ⌥⌘D | ✅ link, change, unlink, and copy full hash in the task panel | ❌ GUI; values preserved untouched through edits / CLI |
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |
-| History tab per task | ✅ actor + sync outcome (applied/older/refused) | ✅ actor, relative time, and sync outcome (applied/older/refused/renumbered) | ✅ actor and sync outcome when recorded |
+| History tab per task | ✅ who (“Ama”, “Claude for Ama”) + sync outcome (applied/older/refused) | ◐ the tool only, not the person; relative time, and sync outcome (applied/older/refused/renumbered) | ✅ who and sync outcome when recorded |
 | Restore a single history change in GUI | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ❌ CLI (`restore-change`) |
 | Archive/restore task + archived-items view | ✅ sheet per project | ✅ dialog per project | ✅ page per project (rows cannot be opened) |
 | Delete archived task for good | ✅ always confirms (ignores the delete setting) | ✅ inline confirm | ✅ confirms |
+| Your name, emoji picture, and color | ✅ Settings › General | ❌ CLI (`mugen me`) | ✅ Settings › You |
+| People of a project: add, rename, This Is Me, remove, bring back | ✅ Project Settings | ❌ CLI (`mugen people`, `person-add`, `person-edit`, `person-remove`) | ✅ Project settings › Manage…, Ctrl+K |
+| Assign a work item to a person, shown on its card | ✅ task panel, sheet, context and Task menus, ⇧⌘M for yourself, ⌘K | ❌ CLI (`--assignee`) | ✅ task panel, form, card menu, Ctrl+Shift+A, Ctrl+Shift+M for yourself |
 | See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ❌ CLI (`mugen agents`, `agents add`, `remove`) | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
 | Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ❌ CLI (`mugen agents default`) | ✅ Settings › Agents, Project settings |
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ❌ CLI (`mugen agents start`, `brief`) | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
+| Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ❌ CLI (`mugen agents runs`, `stop`, `resume`) | ✅ Ctrl+Shift+J |
+| Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ❌ CLI (`mugen agents review`, `check`, `accept`, `ask`, `discard`, `checks`) | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |

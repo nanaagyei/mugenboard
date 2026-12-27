@@ -27,5 +27,83 @@ extension SnapshotRunner {
         }
         model.agents.stopPretending()
     }
+
+    /// Made-up runs on the board, the Agents page, and the task panel. Saves `agent-runs-*.png` and
+    /// logs an `AGENTS` line.
+    static func captureAgentRuns(model: AppModel, window: NSWindow, output: URL) async {
+        guard let project = model.projects.first else { return }
+        model.destination = .project(project.id)
+        model.projectTab = .workItems
+        let tasks = model.tasks.filter { $0.status == .doing || $0.status == .todo }
+        guard tasks.count >= 4 else { return log("AGENTS skipped: too few open items") }
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000), minute: Int64 = 60_000
+        func run(_ index: Int, _ state: AgentRunState, _ minutes: Int64, ended: Int64? = nil, _ words: String) -> AgentRun {
+            AgentRun(id: "run-\(index)", taskId: tasks[index].id, agent: "claude", state: state,
+                     branch: "feat/\(index)-made-up-for-the-picture", folder: NSTemporaryDirectory(),
+                     startedAt: now - minutes * minute, endedAt: ended.map { now - $0 * minute },
+                     summary: ended == nil ? "" : words, note: ended == nil ? words : "",
+                     isRunning: state == .working || state == .waiting,
+                     needsYou: state != .working, canResume: state == .review || state == .lost,
+                     checks: state == .review ? .failed : .none)
+        }
+        model.agents.pretend(runs: [
+            run(0, .waiting, 8, "Should the button say Donate or Give? I need this before I go on."),
+            run(1, .review, 95, ended: 20, "Moved the colors to one file and checked both themes."),
+            run(2, .lost, 200, ended: 150, "Claude Code ended with exit code 1."),
+            run(3, .working, 12, "Read the header code. The menu wraps at 380 px; trying a smaller gap."),
+        ], files: [
+            AgentRunFile(path: "site/css/colors.css", change: .added),
+            AgentRunFile(path: "site/index.html", change: .changed),
+        ])
+        model.agents.pretend(review: AgentReview(
+            runId: "run-1", taskId: tasks[1].id, agent: "claude", branch: "feat/1-made-up-for-the-picture",
+            folder: NSTemporaryDirectory(), summary: "", files: [
+                AgentReviewFile(path: "site/css/colors.css", change: .added, added: 24, removed: 0, skipped: ""),
+                AgentReviewFile(path: "site/index.html", change: .changed, added: 2, removed: 1, skipped: ""),
+                AgentReviewFile(path: "site/logo.png", change: .changed, added: 0, removed: 0, skipped: "Picture"),
+            ], checks: [
+                AgentCheck(command: "npm test", state: .passed, output: "12 tests passed", seconds: 9),
+                AgentCheck(command: "npm run lint", state: .failed, output: "index.html: unused class", seconds: 2),
+            ], changedChecks: ["package.json"], uncommitted: 2, message: "Move the colors"
+        ), lines: [
+            AgentDiffLine(kind: .gap, number: 11, text: ""),
+            AgentDiffLine(kind: .same, number: 11, text: "<head>"),
+            AgentDiffLine(kind: .removed, number: 12, text: "    <link rel=\"stylesheet\" href=\"page.css\">"),
+            AgentDiffLine(kind: .added, number: 12, text: "    <link rel=\"stylesheet\" href=\"css/colors.css\">"),
+            AgentDiffLine(kind: .added, number: 13, text: "    <link rel=\"stylesheet\" href=\"css/page.css\">"),
+            AgentDiffLine(kind: .same, number: 14, text: "</head>"),
+        ])
+        press("j", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(600))
+        let opened = model.destination == .agents
+        if !opened { failures += 1 }
+        log("\(opened ? "" : "FAIL ")AGENTS ⇧⌘J opened the page \(opened)")
+        for (mode, appearance) in modes {
+            NSApp.appearance = NSAppearance(named: appearance)
+            model.destination = .agents
+            try? await Task.sleep(for: .milliseconds(600))
+            capture(window, to: output.appending(path: "agent-runs-page-\(mode).png"))
+            model.open(tasks[1])
+            model.agents.isAskedForRuns = true
+            try? await Task.sleep(for: .milliseconds(800))
+            capture(window, to: output.appending(path: "agent-runs-panel-\(mode).png"))
+        }
+        NSApp.appearance = nil
+        press("y", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(600))
+        let isReviewing = model.runBeingReviewed != nil
+        if !isReviewing { failures += 1 }
+        log("\(isReviewing ? "" : "FAIL ")AGENTS ⇧⌘Y opened the review \(isReviewing)")
+        model.runBeingReviewed = nil
+        try? await Task.sleep(for: .milliseconds(400))
+        let reviewed = model.runToReview(tasks[1])
+        await captureSheets(window: window, output: output) {
+            model.runBeingReviewed = reviewed
+        } dismiss: {
+            model.runBeingReviewed = nil
+        } name: { "agent-review-\($0)" }
+        model.selectedTaskID = nil
+        model.agents.stopPretendingRuns()
+    }
 }
 #endif

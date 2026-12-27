@@ -26,6 +26,8 @@ struct PaletteCommand: Identifiable {
             PaletteCommand(id: "new-project", title: "New Project…", symbol: "plus.square", shortcut: "⇧⌘N",
                            keywords: "create add space") { $0.beginNewProject() },
             PaletteCommand(id: "home", title: "Go to Home", symbol: "house", shortcut: "⌘0") { $0.destination = .home },
+            PaletteCommand(id: "agents", title: "Go to Agents", symbol: "sparkles", shortcut: "⇧⌘J",
+                           keywords: "runs claude codex waiting review") { $0.destination = .agents },
             PaletteCommand(id: "all-projects", title: "All Projects…", symbol: "list.bullet", shortcut: "⌘P",
                            keywords: "list switch go projects") { $0.showProjectList() },
             PaletteCommand(id: "manage", title: "Manage Projects…", symbol: "folder.badge.gearshape", shortcut: "⌥⌘P",
@@ -158,9 +160,27 @@ struct PaletteCommand: Identifiable {
                     $0.requestDelete(task)
                 },
             ]
+            if !model.isMine(task) {
+                commands.append(PaletteCommand(id: "task-assign-me", title: "Assign \(id) to Me", symbol: "person",
+                                               shortcut: "⇧⌘M", keywords: "assignee person take") { $0.assignToMe(task) })
+            }
+            for member in model.people(inProject: task.projectId) where !member.isMe && member.id != task.assigneeId {
+                commands.append(PaletteCommand(id: "task-assign-\(member.id)", title: "Assign \(id) to \(member.name)", symbol: "person",
+                                               keywords: "assignee person give") { $0.assign(task, to: member.id) })
+            }
+            if task.assigneeId != nil {
+                commands.append(PaletteCommand(id: "task-unassign", title: "Unassign \(id)", symbol: "person.slash",
+                                               keywords: "assignee person no one") { $0.assign(task, to: nil) })
+            }
             if model.canStartWork(task) {
                 commands.append(PaletteCommand(id: "task-start-work", title: "Start Work on \(id)…", symbol: "arrow.triangle.branch",
                                                shortcut: "⌃⌘B", keywords: "branch git worktree folder") { $0.taskStartingWork = task })
+            }
+            if let run = model.runToReview(task) {
+                commands.append(PaletteCommand(id: "task-review-agent", title: "Review the Agent’s Work on \(id)…", symbol: "checkmark.circle",
+                                               shortcut: "⇧⌘Y", keywords: "diff changes accept discard checks") {
+                    $0.runBeingReviewed = run
+                })
             }
             if model.canStartAgent(task) {
                 commands.append(PaletteCommand(id: "task-start-agent", title: "Start with Agent on \(id)…", symbol: "sparkles",

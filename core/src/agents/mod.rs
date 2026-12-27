@@ -3,26 +3,36 @@
 //! aren't exported, because a command that arrives from someone else is a way in.
 
 mod brief;
+mod checks;
 pub mod command;
 mod find;
 mod launch;
+mod review;
+pub(crate) mod runs;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::db;
 use crate::error::CoreError;
-use crate::model::{Project, TaskItem, normalize_agent};
+use crate::model::{Project, TaskItem, TaskStatus, normalize_agent};
 use crate::store::ProjectStore;
 use crate::worktree;
 use brief::Place;
+pub use checks::{AgentCheck, AgentCheckState, AgentCheckSummary};
 use find::Finder;
 use launch::{Launch, Terminal};
+pub use review::{AgentDiffKind, AgentDiffLine, AgentReview, AgentReviewFile};
+use runs::Kept;
+pub use runs::{AgentFileChange, AgentRun, AgentRunFile, AgentRunState};
 
-/// Where the brief and the session id go in a profile's arguments.
+/// Where the brief and the session id go in a profile's arguments. Mugen makes the id up, a UUID, and
+/// gives it to the agent as it opens; a tool that doesn't take one goes on with the last session of
+/// its folder, and each task has a folder of its own.
 pub const BRIEF: &str = "{brief}";
 pub const SESSION: &str = "{session}";
 
@@ -40,7 +50,8 @@ pub struct AgentProfile {
     pub open: Vec<String>,
     /// Works on a brief without a window; empty when it can't.
     pub headless: Vec<String>,
-    /// Goes on with an earlier session; empty when it can't.
+    /// Goes on with an earlier session; empty when it can't. A word with the brief in it is left out when
+    /// there is nothing to say, so it holds its option too: `--prompt={brief}`.
     pub resume: Vec<String>,
 }
 
@@ -85,10 +96,22 @@ fn built_in() -> Vec<AgentProfile> {
         }
     };
     vec![
-        profile("claude", "Claude Code", &[BRIEF], &["-p", BRIEF], &["--resume", SESSION]),
-        profile("codex", "Codex", &[BRIEF], &["exec", BRIEF], &["resume", SESSION]),
-        profile("opencode", "OpenCode", &["--prompt", BRIEF], &["run", BRIEF], &["--session", SESSION]),
-        profile("gemini", "Gemini CLI", &["-i", BRIEF], &["-p", BRIEF], &["--resume", SESSION]),
+        profile(
+            "claude",
+            "Claude Code",
+            &["--session-id", SESSION, BRIEF],
+            &["-p", BRIEF],
+            &["--resume", SESSION, BRIEF],
+        ),
+        profile("codex", "Codex", &[BRIEF], &["exec", BRIEF], &["resume", "--last", BRIEF]),
+        profile("opencode", "OpenCode", &["--prompt", BRIEF], &["run", BRIEF], &["--continue", "--prompt={brief}"]),
+        profile(
+            "gemini",
+            "Gemini CLI",
+            &["-i", BRIEF],
+            &["-p", BRIEF],
+            &["--resume", "latest", "--prompt-interactive={brief}"],
+        ),
     ]
 }
 
@@ -222,6 +245,32 @@ impl AgentHub {
             return Err(CoreError::invalid("The brief is empty."));
         }
         let work = worktree::start(&self.store, &project, &task, Some(&start.branch), start.offline)?;
+        let run = Kept {
+            id: db::new_id(),
+            task_id: task.id,
+            agent: profile.id.clone(),
+            session: uuid::Uuid::new_v4().to_string(),
+            branch: work.branch,
+            base: worktree::began_at(&work.folder)?,
+            folder: work.folder,
+            ..Kept::default()
+        };
+        let launch = self.launch(&profile, program, &profile.open, &start.brief, &run, finder, shell)?;
+        runs::add(&self.store, &run)?;
+        Ok(launch)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn launch(
+        &self,
+        profile: &AgentProfile,
+        program: String,
+        words: &[String],
+        brief: &str,
+        run: &Kept,
+        finder: &Finder,
+        shell: Option<&str>,
+    ) -> Result<Launch, CoreError> {
         let mut path: Vec<_> = std::env::split_paths(&finder.search_path(shell)).collect();
         // The agent reports with `mugen`, which an app that was only downloaded has inside itself.
         path.extend(crate::connector::runner::helper_path().parent().map(Into::into));
@@ -230,14 +279,117 @@ impl AgentHub {
             ("PATH".to_string(), path.to_string_lossy().into_owned()),
             ("OPENBOARD_ACTOR".to_string(), profile.id.clone()),
         ];
-        env.extend(self.store.connection().path().map(|path| ("OPENBOARD_STORE".to_string(), path.to_string())));
+        let store = self.store.connection().path().filter(|path| !path.is_empty()).map(str::to_string);
+        env.extend(store.clone().map(|path| ("OPENBOARD_STORE".to_string(), path)));
         Ok(Launch {
-            name: profile.name,
+            name: profile.name.clone(),
             program,
-            args: profile.open.iter().map(|word| word.replace(BRIEF, &start.brief)).collect(),
-            folder: work.folder,
+            // The id first: a brief may have "{session}" in it.
+            args: words
+                .iter()
+                .filter(|word| !brief.is_empty() || !word.contains(BRIEF))
+                .map(|word| word.replace(SESSION, &run.session).replace(BRIEF, brief))
+                .collect(),
+            folder: run.folder.clone(),
             env,
+            run: run.id.clone(),
+            store,
         })
+    }
+
+    /// `message` is what the agent reads as it goes on, or empty.
+    fn prepare_again(
+        &self,
+        run: &Kept,
+        message: &str,
+        finder: &Finder,
+        shell: Option<&str>,
+    ) -> Result<Launch, CoreError> {
+        let seen = self.runs(Some(run.task_id.clone()))?.into_iter().find(|seen| seen.id == run.id);
+        if !seen.is_some_and(|seen| seen.can_resume) {
+            return Err(CoreError::invalid("This run can't be resumed. It is still open, or another one followed it."));
+        }
+        if !std::path::Path::new(&run.folder).is_dir() {
+            return Err(CoreError::invalid(format!("The folder {} is gone, and the session with it.", run.folder)));
+        }
+        let (profile, program) = self.ready(&run.agent, finder, shell)?;
+        let launch = self.launch(&profile, program, &profile.resume, message, run, finder, shell)?;
+        runs::asked_again(&self.store, &run.id)?;
+        Ok(launch)
+    }
+
+    /// `finish`, which the agent calls: releases its claim and leaves its run for the person to look at.
+    fn finish(&self, task: &TaskItem, agent: &str, claim: &str, summary: &str) -> Result<bool, CoreError> {
+        if !task.agent_session.holds() {
+            return Err(CoreError::invalid("No agent holds this item. Claim it first."));
+        }
+        self.store.release_task(task.id.clone(), Some(agent.into()), Some(claim.into()))?;
+        runs::finished(&self.store, &task.id, claim, summary)
+    }
+
+    /// `resume` in the terminal the person is in.
+    fn resume_here(&self, run_id: &str) -> Result<(), CoreError> {
+        let run = runs::get(&self.store, run_id)?;
+        self.prepare_again(&run, "", &Finder::here(), self.setting(SHELL_PATH)?.as_deref())?.run_here()
+    }
+
+    /// `ask_for_changes` in the terminal the person is in.
+    fn ask_here(&self, run_id: &str, comment: &str) -> Result<(), CoreError> {
+        let run = runs::get(&self.store, run_id)?;
+        self.prepare_changes(&run, comment, &Finder::here(), self.setting(SHELL_PATH)?.as_deref())?.run_here()
+    }
+
+    /// The run, its item, and the project, while it waits for the person's answer.
+    fn in_review(&self, run_id: &str) -> Result<(Kept, TaskItem, Project), CoreError> {
+        let run = runs::get(&self.store, run_id)?;
+        let seen = self.runs(Some(run.task_id.clone()))?.into_iter().find(|seen| seen.id == run.id);
+        if seen.is_none_or(|seen| seen.state != AgentRunState::Review) {
+            return Err(CoreError::invalid("This run isn't waiting for a review any more."));
+        }
+        let (task, project) = self.task(run.task_id.clone())?;
+        if task.agent_session.holds() {
+            return Err(CoreError::invalid(format!("{} works on this item now.", task.agent)));
+        }
+        Ok((run, task, project))
+    }
+
+    /// Ends the session that is still open, writes the comment in the notes, and says how to go on.
+    fn prepare_changes(
+        &self,
+        run: &Kept,
+        comment: &str,
+        finder: &Finder,
+        shell: Option<&str>,
+    ) -> Result<Launch, CoreError> {
+        let (_, task, project) = self.in_review(&run.id)?;
+        let comment = comment.trim();
+        if comment.is_empty() {
+            return Err(CoreError::invalid("Write what should change."));
+        }
+        let (profile, _) = self.ready(&run.agent, finder, shell)?;
+        if profile.resume.is_empty() {
+            return Err(CoreError::invalid(format!("{} can't go on with an earlier session.", profile.name)));
+        }
+        if runs::ask_to_stop(&self.store, &run.id)? {
+            let until = Instant::now() + Duration::from_secs(10);
+            while runs::is_running(&self.store, &run.id) {
+                if Instant::now() > until {
+                    return Err(CoreError::invalid(format!("{} didn't end. Close its terminal first.", profile.name)));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let message = brief::changes(&format!("{}-{}", project.key, task.number), &run.agent, comment);
+        let launch = self.prepare_again(run, &message, finder, shell)?;
+        let notes = format!("{}\n\nChanges asked for: {comment}", task.notes);
+        self.store.update_task(TaskItem { notes: notes.trim_start().into(), ..task })?;
+        Ok(launch)
+    }
+
+    /// The PATH the project's checks get: the one agents get.
+    fn check_path(&self) -> Result<String, CoreError> {
+        let shell = self.setting(SHELL_PATH)?;
+        Ok(Finder::here().search_path(shell.as_deref()).to_string_lossy().into_owned())
     }
 
     /// `start` in the terminal the person is in.
@@ -329,8 +481,11 @@ impl AgentHub {
         if !profile.open.iter().any(|word| word.contains(BRIEF)) {
             return Err(CoreError::invalid(format!("Say where the brief goes in the agent's words, with {BRIEF}.")));
         }
-        if !profile.resume.is_empty() && !profile.resume.iter().any(|word| word.contains(SESSION)) {
-            return Err(CoreError::invalid(format!("Say where the session id goes, with {SESSION}.")));
+        let has_session = |words: &[String]| words.iter().any(|word| word.contains(SESSION));
+        if has_session(&profile.resume) && !has_session(&profile.open) {
+            return Err(CoreError::invalid(format!(
+                "To resume {SESSION}, the agent has to be given that id as it opens: put {SESSION} in its first words too."
+            )));
         }
         let words = |words: &[String]| serde_json::to_string(words).unwrap_or_default();
         let connection = self.store.connection();
@@ -417,7 +572,146 @@ impl AgentHub {
     pub fn start(&self, start: AgentStart) -> Result<(), CoreError> {
         let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
         let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
-        self.prepare(&start, &finder, shell.as_deref())?.open(&terminal)
+        let launch = self.prepare(&start, &finder, shell.as_deref())?;
+        let opened = launch.open(&terminal);
+        if opened.is_err() {
+            runs::remove(&self.store, &launch.run)?;
+        }
+        opened
+    }
+
+    /// Each start of an agent: one task's, newest first, or every task's with those that wait for the
+    /// person on top. Quick, but it looks at files, so not for every redraw.
+    pub fn runs(&self, task_id: Option<String>) -> Result<Vec<AgentRun>, CoreError> {
+        let mut runs = runs::list(&self.store, task_id.as_deref())?;
+        let profiles = self.profiles()?;
+        for run in &mut runs {
+            run.can_resume &= profiles.iter().any(|one| one.id == run.agent && !one.resume.is_empty())
+                && std::path::Path::new(&run.folder).is_dir();
+        }
+        Ok(runs)
+    }
+
+    /// The files a run changed since its branch began. It asks Git, so call it off an app's main thread.
+    pub fn run_files(&self, run_id: String) -> Result<Vec<AgentRunFile>, CoreError> {
+        runs::files(&runs::get(&self.store, &run_id)?)
+    }
+
+    /// Opens a terminal where the agent goes on with the same session. Like `start`, only for what the
+    /// person just did.
+    pub fn resume(&self, run_id: String) -> Result<(), CoreError> {
+        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
+        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
+        let run = runs::get(&self.store, &run_id)?;
+        let launch = self.prepare_again(&run, "", &finder, shell.as_deref())?;
+        let opened = launch.open(&terminal);
+        if opened.is_err() {
+            runs::put_back(&self.store, &run)?;
+        }
+        opened
+    }
+
+    /// Ends the agent and hands its task back. What it did stays in the branch's folder.
+    pub fn stop(&self, run_id: String) -> Result<(), CoreError> {
+        let run = runs::get(&self.store, &run_id)?;
+        runs::ask_to_stop(&self.store, &run.id)?;
+        runs::stopped(&self.store, &run.id)?;
+        let (task, _) = self.task(run.task_id)?;
+        if task.agent_session.holds() && !run.claim.is_empty() && task.agent_claim == run.claim {
+            self.store.release_task(task.id, Some(run.agent), Some(run.claim))?;
+        }
+        Ok(())
+    }
+
+    /// The commands that check an agent's work in this project, one per line.
+    pub fn project_checks(&self, project_id: String) -> Result<String, CoreError> {
+        Ok(checks::commands(&self.store.connection(), &project_id)?.join("\n"))
+    }
+
+    pub fn set_project_checks(&self, project_id: String, lines: String) -> Result<(), CoreError> {
+        checks::set_commands(&self.store, &project_id, &lines)
+    }
+
+    /// Runs the project's checks in the run's folder, which can take minutes: call it off an app's main
+    /// thread. The app does this on its own once an agent finished (`AgentCheckSummary::Due`); then they
+    /// wait for the person if the agent changed what they are made of. `by_hand` is the person's word.
+    pub fn run_checks(&self, run_id: String, by_hand: bool) -> Result<(), CoreError> {
+        let (run, _, project) = self.in_review(&run_id)?;
+        let changed: Vec<String> = runs::files(&run)?.into_iter().map(|file| file.path).collect();
+        checks::run(&self.store, &run, &project.id, &changed, &self.check_path()?, by_hand)
+    }
+
+    /// What an agent that says it's finished did. It asks Git, so call it off an app's main thread.
+    pub fn review(&self, run_id: String) -> Result<AgentReview, CoreError> {
+        let (run, task, project) = self.in_review(&run_id)?;
+        let files = review::files(&run)?;
+        let changed: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+        let (commands, mut results) = {
+            let connection = self.store.connection();
+            (checks::commands(&connection, &project.id)?, checks::results(&connection, &run.id)?)
+        };
+        let changed_checks = checks::made_of(&commands, &changed);
+        if results.is_empty() {
+            let waiting =
+                |command| AgentCheck { command, state: AgentCheckState::Waiting, output: String::new(), seconds: None };
+            results = commands.into_iter().map(waiting).collect();
+        }
+        Ok(AgentReview {
+            uncommitted: review::uncommitted(&run.folder)?,
+            message: format!("{}\n\n{}", task.title, run.summary).trim().to_string(),
+            run_id: run.id,
+            task_id: task.id,
+            agent: run.agent,
+            branch: run.branch,
+            folder: run.folder,
+            summary: run.summary,
+            files,
+            checks: results,
+            changed_checks,
+        })
+    }
+
+    /// The changed lines of one file of a review.
+    pub fn review_file(&self, run_id: String, path: String) -> Result<Vec<AgentDiffLine>, CoreError> {
+        review::diff(&runs::get(&self.store, &run_id)?, &path)
+    }
+
+    /// Moves the item to Done, after committing what isn't yet when `message` is given. The branch and
+    /// its folder stay for the person to push. Call it off an app's main thread.
+    pub fn accept(&self, run_id: String, message: Option<String>) -> Result<TaskItem, CoreError> {
+        let (run, task, _) = self.in_review(&run_id)?;
+        if let Some(message) = message
+            && review::uncommitted(&run.folder)? > 0
+        {
+            review::commit(&run.folder, &message)?;
+        }
+        self.store.set_task_status(task.id, TaskStatus::Done)
+    }
+
+    /// Sends the comment to the same session, in a new terminal, and keeps it in the item's notes. A
+    /// session that is still open is ended first. Only for what the person just did; it waits, so call
+    /// it off an app's main thread.
+    pub fn ask_for_changes(&self, run_id: String, comment: String) -> Result<(), CoreError> {
+        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
+        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
+        let run = runs::get(&self.store, &run_id)?;
+        let launch = self.prepare_changes(&run, &comment, &finder, shell.as_deref())?;
+        let opened = launch.open(&terminal);
+        if opened.is_err() {
+            runs::put_back(&self.store, &run)?;
+        }
+        opened
+    }
+
+    /// Removes the run's folder with everything in it that isn't committed. The branch stays with its
+    /// commits, and the item stays where it is. Ask the person first.
+    pub fn discard(&self, run_id: String) -> Result<(), CoreError> {
+        let (run, task, project) = self.in_review(&run_id)?;
+        if runs::is_running(&self.store, &run.id) {
+            return Err(CoreError::invalid("The agent is still open in that folder. Close its terminal first."));
+        }
+        worktree::discard(&self.store, &project, &task, &run.folder)?;
+        runs::stopped(&self.store, &run.id)
     }
 
     /// The person's lines at the end of every brief of a project.
@@ -535,7 +829,7 @@ mod tests {
             (own("mine", " "), "no program"),
             (own("mine", "./agent"), "depends on the folder"),
             (AgentProfile { open: vec!["--go".into()], ..own("mine", "x") }, "nowhere for the brief"),
-            (AgentProfile { resume: vec!["--resume".into()], ..own("mine", "x") }, "nowhere for the session"),
+            (AgentProfile { resume: vec![SESSION.into()], ..own("mine", "x") }, "an id it was never given"),
         ] {
             assert!(hub.save_profile(wrong).is_err(), "{why}");
         }
@@ -701,7 +995,9 @@ mod tests {
 
             let start = AgentStart { agent: "claude".into(), ..start };
             let launch = hub.prepare(&start, &finder, None).unwrap();
-            assert_eq!(launch.args, std::slice::from_ref(&brief));
+            assert_eq!((launch.args[0].as_str(), launch.args[1].len(), &launch.args[2]), ("--session-id", 36, &brief));
+            let run = hub.runs(Some(task.id.clone())).unwrap().remove(0);
+            assert_eq!((run.id, run.state, run.branch.as_str()), (launch.run, AgentRunState::Starting, "feat/1-say"));
             assert_eq!(launch.program, folder.0.join("bin/claude").to_string_lossy());
             assert!(Path::new(&launch.folder).is_dir() && brief.contains(&launch.folder));
             assert_eq!(now().status, crate::TaskStatus::Doing);

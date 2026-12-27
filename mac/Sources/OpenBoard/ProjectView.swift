@@ -302,7 +302,7 @@ private struct BoardOptionsMenu: View {
     }
 }
 
-/// The board's four filters: a row of icons, one menu when there is no room for them, or the items of
+/// The board's filters: a row of icons, one menu when there is no room for them, or the items of
 /// another menu.
 private struct FilterControls: View {
     enum Style { case row, menu, menuItems }
@@ -322,7 +322,13 @@ private struct FilterControls: View {
                 separator
                 labels
                 separator
+                if showsPeople {
+                    people
+                    separator
+                }
                 modules
+                separator
+                blocked
             }
             .padding(.horizontal, 3)
             .liquidGlass(in: Capsule(), interactive: true)
@@ -348,7 +354,9 @@ private struct FilterControls: View {
         kinds
         priorities
         labels
+        if showsPeople { people }
         modules
+        blocked
     }
 
     private var kinds: some View {
@@ -382,6 +390,21 @@ private struct FilterControls: View {
         .disabled(model.labels.isEmpty)
     }
 
+    private var showsPeople: Bool {
+        model.selectedProject.map { model.showsPeople(inProject: $0.id) } ?? false
+    }
+
+    private var people: some View {
+        filter("Assignee", symbol: "person", isActive: !model.personFilter.isEmpty, clear: {
+            model.personFilter = []
+        }) {
+            ForEach(model.people(inProject: model.selectedProject?.id ?? ""), id: \.id) { member in
+                Toggle(member.isMe ? "\(member.name) (you)" : member.name, isOn: membership(\.personFilter, member.id))
+            }
+            Toggle("Unassigned", isOn: membership(\.personFilter, ""))
+        }
+    }
+
     private var modules: some View {
         filter("Module", symbol: "shippingbox", isActive: model.moduleFilter != nil, clear: {
             model.moduleFilter = nil
@@ -393,6 +416,14 @@ private struct FilterControls: View {
             .pickerStyle(.inline)
         }
         .disabled(model.modules.isEmpty)
+    }
+
+    private var blocked: some View {
+        filter("Blocked", symbol: "exclamationmark.octagon", isActive: model.showsOnlyBlocked, clear: {
+            model.showsOnlyBlocked = false
+        }) {
+            Toggle("Only Blocked", isOn: $model.showsOnlyBlocked)
+        }
     }
 
     private var separator: some View {
@@ -612,6 +643,7 @@ struct WorkItemRow: View {
             if task.priority != .noPriority {
                 Chip { PriorityIcon(priority: task.priority) }
             }
+            if let person = model.assignee(of: task) { AssigneePicture(member: person) }
         }
         .padding(.vertical, 3)
     }

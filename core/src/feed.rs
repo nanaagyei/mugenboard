@@ -11,9 +11,11 @@ use serde_json::{Map, Value, json};
 
 use crate::db;
 use crate::error::CoreError;
+use crate::people;
 
-/// Fields that belong to one device and never sync: who holds a task right now.
-const LOCAL_FIELDS: [&str; 3] = ["agent", "agent_session", "agent_claim"];
+/// Fields that never go out with their row: who holds a task right now belongs to one device, and
+/// the assignee is a change of its own (`assignee`), so older versions can refuse just that.
+const LOCAL_FIELDS: [&str; 4] = ["agent", "agent_session", "agent_claim", "assignee_id"];
 
 pub(crate) fn create_table(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
@@ -75,6 +77,8 @@ fn insert(
     new: &Value,
 ) -> Result<(), CoreError> {
     let Some(actor) = actor(conn) else { return Ok(()) };
+    // First, since a person can join the project with this change.
+    let author = people::author(conn, target.project_id, &actor)?;
     let device = db::device_id(conn)?;
     let clock = db::next_clock(conn)?;
     conn.prepare_cached(
@@ -94,6 +98,9 @@ fn insert(
         old.to_string(),
         new.to_string()
     ])?;
+    if let Some(author) = author {
+        people::sign_last(conn, "feed", &author)?;
+    }
     bump_clock(conn, target.entity, target.id, &clock_key(op, field), &clock)
 }
 
@@ -147,6 +154,7 @@ pub(crate) fn insert_line(conn: &Connection, line: &crate::apply::Line) -> Resul
         line.old.to_string(),
         line.new.to_string()
     ])?;
+    people::sign_last(conn, "feed", &line.member)?;
     bump_clock(conn, &line.entity, &line.entity_id, &clock_key(&line.op, &line.field), &line.clock)
 }
 
@@ -210,6 +218,17 @@ pub(crate) fn record_row<T: Serialize>(
     Ok(())
 }
 
+/// One field of a row that has no struct of its own.
+pub(crate) fn record_set(
+    conn: &Connection,
+    target: &Target,
+    field: &str,
+    old: &Value,
+    new: &Value,
+) -> Result<(), CoreError> {
+    if old == new { Ok(()) } else { insert(conn, target, "set", field, old, new) }
+}
+
 pub(crate) fn record_delete(conn: &Connection, target: &Target) -> Result<(), CoreError> {
     insert(conn, target, "delete", "", &Value::Null, &Value::Null)
 }
@@ -253,6 +272,8 @@ pub(crate) struct TaskRow {
     pub field: String,
     pub old: Value,
     pub new: Value,
+    /// The name of the person who made it, empty when that isn't known.
+    pub person: String,
 }
 
 /// Changes to the task fields people see, oldest first: not their order, nor what follows from
@@ -260,10 +281,14 @@ pub(crate) struct TaskRow {
 pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Vec<TaskRow>, CoreError> {
     let order = if wanted.since.is_some() { "ASC" } else { "DESC" };
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT seq, at, actor, entity_id, project_id, op, field, old, new FROM change_feed
-         WHERE entity = 'task' AND seq > ?1
+        "SELECT seq, at, actor, entity_id, project_id, op, field, old, new,
+                COALESCE((SELECT m.name FROM change_member c JOIN member m ON m.id = c.member_id
+                          WHERE c.kind = 'feed' AND c.seq = change_feed.seq), '')
+         FROM change_feed
+         WHERE seq > ?1
+           AND (entity = 'assignee' OR (entity = 'task'
            AND (op IN ('create', 'archive', 'restore', 'delete') OR (op = 'set' AND field IN
-               ('title', 'notes', 'priority', 'kind', 'due_date', 'lane_id', 'module_id', 'label_ids')))
+               ('title', 'notes', 'priority', 'kind', 'due_date', 'lane_id', 'module_id', 'label_ids')))))
            AND (?2 = '' OR project_id = ?2)
            AND (?3 = '' OR lower(actor) = lower(?3))
            AND (?4 = '' OR lower(actor) != lower(?4))
@@ -283,6 +308,7 @@ pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Ve
                 field: row.get(6)?,
                 old: value(row.get(7)?),
                 new: value(row.get(8)?),
+                person: row.get(9)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -343,7 +369,8 @@ pub(crate) fn since(
     skip_actor: &str,
 ) -> Result<Vec<Value>, CoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new
+        "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new,
+                COALESCE((SELECT member_id FROM change_member WHERE kind = 'feed' AND change_member.seq = change_feed.seq), '')
          FROM change_feed WHERE seq > ?1 AND device != ?3 AND (?4 = '' OR lower(actor) != ?4) ORDER BY seq LIMIT ?2",
     )?;
     let rows = statement.query_map(params![since, limit, skip_device, skip_actor], |row| {
@@ -367,6 +394,10 @@ pub(crate) fn since(
         let field: String = row.get(10)?;
         if !field.is_empty() {
             line["field"] = json!(field);
+        }
+        let member: String = row.get(13)?;
+        if !member.is_empty() {
+            line["member"] = json!(member);
         }
         let (old, new) = (value(row.get(11)?), value(row.get(12)?));
         let op = line["op"].as_str().unwrap_or_default().to_string();

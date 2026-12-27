@@ -50,8 +50,13 @@ How to report, with the `mugen` command
 - When something is decided or found out: mugen edit {id} --append-notes \"…\"
 - When you need an answer from me, add the question to the notes, then:
   mugen edit {id} --agent-session blocked --agent {agent} --claim KEY
-- When you stop, finished or not: commit your work on this branch, add what you did and what is left to \
-the notes, then: mugen release {id} --agent {agent} --claim KEY
+  Once I answered, the same with working instead of blocked.
+- When you're finished: commit your work on this branch, then:
+  mugen agents finish {id} --agent {agent} --claim KEY --summary \"What you did, in a few sentences\"
+- Notes and the summary are Markdown, and I see them formatted. Where it explains something better, use a code
+  block, a table, or a ```mermaid flowchart or sequenceDiagram.
+- When you stop without finishing: commit what is worth keeping, add what is left to the notes, then:
+  mugen release {id} --agent {agent} --claim KEY
 - The whole task, with its links and attached files: mugen show {id}
 
 Off limits
@@ -128,6 +133,15 @@ fn mark(text: &str) -> String {
         }
     }
     mark
+}
+
+/// What an agent reads when the person asks for changes. Its claim ended when it finished.
+pub(super) fn changes(id: &str, agent: &str, comment: &str) -> String {
+    format!(
+        "I looked at your work on {id} and ask for changes:\n\n{comment}\n\n\
+         Claim it again first, which gives you a new KEY: mugen claim {id} --agent {agent}\n\
+         The rules from before still hold. Finish the same way."
+    )
 }
 
 #[cfg(test)]

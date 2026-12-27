@@ -5,6 +5,8 @@ pub(crate) mod agents;
 mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
+pub(crate) mod people;
+pub(crate) mod review;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -106,7 +108,23 @@ fn ask(window: &impl IsA<gtk::Window>, message: &str, detail: &str, action: &str
 
 /// Asks for one line of text; empty answers are dropped.
 pub fn prompt(app: &A, title: &str, initial: &str, f: impl Fn(String) + 'static) {
+    prompt_over(app, &app.win, title, "", initial, f);
+}
+
+/// `prompt`, over another window than the main one, with a line that says what it's for.
+fn prompt_over(
+    app: &A,
+    parent: &impl IsA<gtk::Window>,
+    title: &str,
+    detail: &str,
+    initial: &str,
+    f: impl Fn(String) + 'static,
+) {
     let (window, body) = modal(app, title, 360);
+    window.set_transient_for(Some(parent));
+    if !detail.is_empty() {
+        body.append(&ui::wrapped(detail, "dim", 46));
+    }
     let entry = gtk::Entry::new();
     entry.set_text(initial);
     body.append(&entry);
@@ -158,13 +176,19 @@ fn edited_labels(now: &[String], base: &[String], chosen: &[String]) -> Vec<Stri
 }
 
 fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
-    let (lanes, modules, labels, seed_module, seed_labels) = {
+    let (lanes, modules, labels, people, seed_module, seed_labels, seed_person) = {
         let s = app.st.borrow();
         let (seed_module, seed_labels) = match &editing {
             Some(task) => (task.module_id.clone(), task.label_ids.clone()),
             None => s.filter.assign_context(&s.modules, &s.labels),
         };
-        (s.lanes.clone(), s.modules.clone(), s.labels.clone(), seed_module, seed_labels)
+        let project = editing.as_ref().map_or(&s.pid, |task| &task.project_id);
+        let people: Vec<_> = crate::people::active(&s.people, project).cloned().collect();
+        let seed_person = match &editing {
+            Some(task) => task.assignee_id.clone(),
+            None => s.filter.assignee(&people),
+        };
+        (s.lanes.clone(), s.modules.clone(), s.labels.clone(), people, seed_module, seed_labels, seed_person)
     };
     if lanes.is_empty() {
         app.error("Create a project first.");
@@ -176,9 +200,9 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     title.set_placeholder_text(Some("Title"));
     body.append(&title);
     let notes = gtk::TextView::new();
-    let copy_code = crate::markdown::attach(&notes);
-    copy_code.set_halign(gtk::Align::End);
-    body.append(&copy_code);
+    let tools = crate::markdown::attach(app, &notes, editing.as_ref().map(|task| task.id.as_str()));
+    tools.set_halign(gtk::Align::End);
+    body.append(&tools);
     notes.set_wrap_mode(gtk::WrapMode::WordChar);
     notes.add_css_class("ob-notes");
     let scroller = gtk::ScrolledWindow::builder()
@@ -206,6 +230,15 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     let prio_menu = gtk::DropDown::from_strings(&prios);
     prio_menu.set_selected(ui::PRIOS.len() as u32 - 1);
     body.append(&field("Priority", &prio_menu));
+    let mut person_names = vec!["Unassigned"];
+    person_names.extend(people.iter().map(|m| m.name.as_str()));
+    let person_menu = gtk::DropDown::from_strings(&person_names);
+    let person_at =
+        seed_person.as_ref().and_then(|id| people.iter().position(|m| &m.id == id)).map_or(0, |at| at as u32 + 1);
+    person_menu.set_selected(person_at);
+    if people.len() > 1 || seed_person.is_some() {
+        body.append(&field("Assignee", &person_menu));
+    }
     let mut module_names = vec!["None"];
     module_names.extend(modules.iter().map(|m| m.name.as_str()));
     let module_menu = gtk::DropDown::from_strings(&module_names);
@@ -287,7 +320,17 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
         {
             task = labeled;
         }
-        let keep_filter = a.st.borrow().filter.matches(&task);
+        let person = (person_menu.selected() as usize).checked_sub(1).and_then(|i| people.get(i)).map(|m| m.id.clone());
+        if (editing.is_none() || person_menu.selected() != person_at)
+            && person != task.assignee_id
+            && let Some(assigned) = a.act(a.store.set_assignee(task.id.clone(), person))
+        {
+            task = assigned;
+        }
+        let keep_filter = {
+            let s = a.st.borrow();
+            s.filter.matches(&task, &s.blocked)
+        };
         if keep_filter {
             a.select(Some(task.id));
         } else {
@@ -475,6 +518,7 @@ pub fn edit_project(app: &A, project: Option<Project>) {
     body.append(&field("Look", &looks));
 
     if !is_new {
+        body.append(&field("People", &people::project_row(app, &window, &draft.borrow())));
         repositories(app, &window, &body, &draft.borrow());
     }
 
@@ -551,6 +595,12 @@ fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Projec
             }
         },
     ));
+    let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+    agent.append(&ui::button(&ui::lbl("Checks…", ""), "pill", "Commands that check an agent’s work", move || {
+        if let Some(parent) = weak.upgrade() {
+            agents::project_checks(&a, &parent, &p);
+        }
+    }));
     body.append(&field("Agent", &agent));
     let (a, pid) = (app.clone(), project.id.clone());
     let read = move || {
@@ -704,6 +754,7 @@ pub fn settings(app: &A) {
         let s = app.st.borrow();
         (s.appearance, s.accent.clone())
     };
+    body.append(&field("You", &people::me_row(app, &window)));
     let look = gtk::DropDown::from_strings(&["System", "Light", "Dark"]);
     look.set_selected(appearance.min(2) as u32);
     let a = app.clone();
@@ -973,12 +1024,17 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 13] = [
+            let commands: [Command; 18] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
+                ("Assign to me", "Ctrl Shift M", people::assign_selected_to_me),
+                ("Assign…", "Ctrl Shift A", people::assign_selected),
+                ("People in this project…", "", people::manage_current),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
+                ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
+                ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),

@@ -184,7 +184,7 @@ fn branch_value(app: &A, task: &TaskItem, work: &Work) -> gtk::Box {
     row
 }
 
-fn open_folder(app: &A, folder: &str) {
+pub(crate) fn open_folder(app: &A, folder: &str) {
     let (a, folder) = (app.clone(), folder.to_string());
     glib::spawn_future_local(async move {
         let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&folder)));

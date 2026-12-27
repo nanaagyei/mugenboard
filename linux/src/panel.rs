@@ -1,18 +1,20 @@
 //! The selected work item beside the page: Details and History.
 
-mod github;
+pub(crate) mod github;
+mod related;
 
 use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRun;
 use openboard_core::github::import::CONNECTOR;
-use openboard_core::{AgentSession, Attachment, Lane, Module, OutsideLink, TaskItem, TaskLabel};
+use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel};
 
 use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Rgb};
-use crate::{A, dialogs};
+use crate::{A, Tab, dialogs};
 
 const THUMB_SIZE: i32 = 32;
 
@@ -23,8 +25,13 @@ struct What {
     lanes: Vec<Lane>,
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
+    people: Vec<Member>,
     key: String,
-    history: bool,
+    tab: Tab,
+    /// There is a Runs tab.
+    has_runs: bool,
+    /// Only while that tab shows.
+    runs: Vec<AgentRun>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -49,6 +56,8 @@ pub struct Key {
     /// Issue, pull request, and branch, redrawn in place as a sync or Start Work changes them.
     github: github::Shown,
     github_slot: gtk::Box,
+    related: Vec<related::Related>,
+    related_slot: gtk::Box,
 }
 
 /// The Agent row, or nothing when no agent ever held the item.
@@ -418,7 +427,7 @@ fn dropdown(options: &[&str], selected: usize, f: impl Fn(usize) + 'static) -> g
     menu
 }
 
-fn history_source(actor: &str, outcome: &str) -> String {
+fn history_source(who: &str, outcome: &str) -> String {
     let result = match outcome {
         "applied" => "synced",
         "older" => "not applied (a newer edit won)",
@@ -426,7 +435,7 @@ fn history_source(actor: &str, outcome: &str) -> String {
         "renumbered" => "renumbered",
         _ => "",
     };
-    [actor.trim(), result].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ")
+    [who.trim(), result].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
 #[test]
@@ -495,6 +504,13 @@ pub fn build(app: &A) {
         };
         let (title, notes) = (task.title.clone(), task.notes.clone());
         let agent = (task.agent.clone(), task.agent_session);
+        let mut runs: Vec<_> = s.runs.iter().filter(|run| run.task_id == task.id).cloned().collect();
+        runs.sort_by_key(|run| std::cmp::Reverse(run.started_at));
+        let has_runs = !runs.is_empty();
+        let tab = if s.tab == Tab::Runs && !has_runs { Tab::Details } else { s.tab };
+        if tab != Tab::Runs {
+            runs.clear();
+        }
         let what = What {
             task: TaskItem {
                 title: String::new(),
@@ -506,16 +522,20 @@ pub fn build(app: &A) {
             lanes: s.lanes.clone(),
             labels: s.labels.clone(),
             modules: s.modules.clone(),
+            people: s.people.iter().filter(|m| m.project_id == task.project_id).cloned().collect(),
             key: s.projects.iter().find(|p| p.id == s.pid).map(|p| p.key.clone()).unwrap_or_default(),
-            history: s.history_tab,
+            tab,
+            has_runs,
+            runs,
         };
         (what, title, notes, agent)
     };
 
-    let attachments = if what.history { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
+    let attachments = if what.tab != Tab::Details { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
     let github = github::Shown::read(app, &what.task, agent.1.holds());
     let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
     links.retain(|link| link.connector != CONNECTOR);
+    let related = if what.tab == Tab::Details { related::read(&app.store, &what.task.id) } else { Vec::new() };
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
     // only take in a title or notes that changed elsewhere (an agent) while the field is idle.
     let same = match app.panel_key.borrow().as_ref() {
@@ -528,7 +548,7 @@ pub fn build(app: &A) {
             }
             Some((
                 (shown.agent != agent).then(|| shown.agent_slot.clone()),
-                (!what.history && shown.attachments != attachments).then(|| shown.attachments_slot.clone()),
+                (what.tab == Tab::Details && shown.attachments != attachments).then(|| shown.attachments_slot.clone()),
             ))
         }
         _ => None,
@@ -546,6 +566,12 @@ pub fn build(app: &A) {
         {
             github::fill(app, &shown.github_slot, &what.task, &github);
             shown.github = github;
+        }
+        if let Some(shown) = app.panel_key.borrow_mut().as_mut()
+            && shown.related != related
+        {
+            related::fill(app, &shown.related_slot, &related);
+            shown.related = related;
         }
         if let Some(slot) = agent_changed {
             if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
@@ -580,6 +606,8 @@ pub fn build(app: &A) {
     attachments_slot.add_css_class("ob-attachments");
     attachments_slot.set_margin_top(6);
     let link_slot = ui::vbox(4);
+    let related_slot = ui::vbox(4);
+    related_slot.set_margin_top(6);
     let github_slot = ui::vbox(0);
     body.set_size_request(360, -1);
     body.set_margin_top(12);
@@ -588,11 +616,14 @@ pub fn build(app: &A) {
     body.set_margin_end(16);
 
     let tabs = ui::hbox(6);
-    for (history, name) in [(false, "Details"), (true, "History")] {
+    for (which, name) in [(Tab::Details, "Details"), (Tab::History, "History"), (Tab::Runs, "Runs")] {
+        if which == Tab::Runs && !what.has_runs {
+            continue;
+        }
         let a = app.clone();
-        let class = if what.history == history { "pill on" } else { "pill" };
+        let class = if what.tab == which { "pill on" } else { "pill" };
         let tab = ui::text_button(name, class, move || {
-            a.st.borrow_mut().history_tab = history;
+            a.st.borrow_mut().tab = which;
             a.refresh();
         });
         tab.set_hexpand(true);
@@ -649,9 +680,11 @@ pub fn build(app: &A) {
 
     let notes_view = gtk::TextView::new();
     notes_view.buffer().set_text(&notes);
-    let copy_code = crate::markdown::attach(&notes_view);
+    let note_tools = crate::markdown::attach(app, &notes_view, Some(&id));
 
-    if what.history {
+    if what.tab == Tab::Runs {
+        body.append(&crate::runs::tab(app, &what.runs));
+    } else if what.tab == Tab::History {
         let list = ui::vbox(10);
         for change in app.store.task_history(id.clone()).unwrap_or_default() {
             let entry = ui::vbox(2);
@@ -668,7 +701,7 @@ pub fn build(app: &A) {
             if !text.is_empty() {
                 entry.append(&ui::wrapped(&text, "", 44));
             }
-            let source = history_source(&change.actor, &change.outcome);
+            let source = history_source(&change.who, &change.outcome);
             if !source.is_empty() {
                 entry.append(&ui::wrapped(&source, "dim small", 44));
             }
@@ -709,6 +742,10 @@ pub fn build(app: &A) {
             "Priority",
             &dropdown(&prios, prio_at, move |i| a.edit_task(&tid, |t| t.priority = ui::PRIOS[i.min(4)])),
         ));
+
+        if crate::people::show_assignee(&what.people, &task) {
+            body.append(&prop("person", "Assignee", &crate::people::picker(app, &what.people, &task)));
+        }
 
         // Labels: the ones set as chips, and a "+" that lists them all with checkboxes.
         let labels = ui::hbox(5);
@@ -775,6 +812,8 @@ pub fn build(app: &A) {
         body.append(&github_slot);
         fill_links(&link_slot, &links);
         body.append(&link_slot);
+        related::fill(app, &related_slot, &related);
+        body.append(&related_slot);
 
         setup_attachments_drop(app, &attachments_slot, &id);
         fill_attachments(app, &attachments_slot, &id, &attachments);
@@ -785,7 +824,7 @@ pub fn build(app: &A) {
         let heading = ui::hbox(6);
         heading.append(&notes_title);
         heading.append(&ui::spacer());
-        heading.append(&copy_code);
+        heading.append(&note_tools);
         body.append(&heading);
         notes_view.set_wrap_mode(gtk::WrapMode::WordChar);
         notes_view.add_css_class("ob-plain");
@@ -800,13 +839,17 @@ pub fn build(app: &A) {
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
+            .min_content_height(150)
             .child(&notes_view)
             .build();
         body.append(&scroller);
         body.append(&ui::lbl(&format!("Created  {}", ui::stamp(task.created_at)), "dim small"));
     }
 
-    app.panel.append(&body);
+    // With less room than the notes need, the panel scrolls.
+    let whole =
+        gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&body).build();
+    app.panel.append(&whole);
     app.panel_key.replace(Some(Key {
         what,
         title: title_field,
@@ -819,6 +862,8 @@ pub fn build(app: &A) {
         link_slot,
         github,
         github_slot,
+        related,
+        related_slot,
     }));
 }
 

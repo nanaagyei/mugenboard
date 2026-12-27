@@ -78,6 +78,8 @@ pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreEr
             for row in statement.query_map([task], |row| Ok((row.get(0)?, row.get(1)?)))? {
                 items.insert(row?);
             }
+            // Who it was assigned to is kept apart from the task.
+            items.insert(("assignee".into(), task.clone()));
         }
         for project in &projects {
             if let Some(name) = older_than_feed(conn, project)? {
@@ -181,7 +183,7 @@ pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreEr
             for project in &projects {
                 tally(conn, "project", project, &mut result)?;
             }
-            for (entity, id) in &items {
+            for (entity, id) in items.iter().filter(|(entity, _)| entity != "assignee") {
                 tally(conn, entity, id, &mut result)?;
             }
         }
@@ -270,6 +272,7 @@ fn older_than_feed(conn: &Connection, project: &str) -> Result<Option<String>, C
         ("label", "SELECT id, name FROM label WHERE project_id = ?1"),
         ("module", "SELECT id, name FROM module WHERE project_id = ?1"),
         ("cycle", "SELECT id, name FROM cycle WHERE project_id = ?1"),
+        ("member", "SELECT id, name FROM member WHERE project_id = ?1"),
         ("task", "SELECT id, title FROM task WHERE project_id = ?1"),
     ] {
         let mut statement = conn.prepare(sql)?;
@@ -287,7 +290,8 @@ fn older_than_feed(conn: &Connection, project: &str) -> Result<Option<String>, C
 /// Feed rows as change lines, with their `seq`.
 fn lines(conn: &Connection, filter: &str, values: impl rusqlite::Params) -> Result<Vec<(i64, Line)>, CoreError> {
     let sql = format!(
-        "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new
+        "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new,
+                COALESCE((SELECT member_id FROM change_member WHERE kind = 'feed' AND change_member.seq = change_feed.seq), '')
          FROM change_feed WHERE {filter}"
     );
     let mut statement = conn.prepare(&sql)?;
@@ -311,6 +315,7 @@ fn lines(conn: &Connection, filter: &str, values: impl rusqlite::Params) -> Resu
                 field: row.get(10)?,
                 old: value(row.get(11)?),
                 new: value(row.get(12)?),
+                member: row.get(13)?,
             },
         ))
     })?;

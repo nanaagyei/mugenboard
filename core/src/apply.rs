@@ -5,6 +5,9 @@
 //! rule (a lane of another project, an empty title) is `refused` and kept with the reason. Every
 //! line that isn't refused goes into this store's feed unchanged, so it travels on to the next
 //! device. Each line is applied on its own savepoint: a refused line leaves nothing half done.
+//!
+//! A line about something this version doesn't know (a newer one made it) is refused too, but kept
+//! as it came in `waiting_line`. Once this version is updated it's applied with the next batch.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -20,6 +23,7 @@ use crate::model::{
     Cycle, ItemLink, Lane, Module, OutsideLink, Pin, PinKind, Priority, Project, TaskItem, TaskKind, TaskLabel,
     TaskStatus, normalize_agent,
 };
+use crate::people::{self, Member, MemberState};
 
 thread_local! {
     /// While `discard` undoes and rebuilds, the writes it borrows from here keep no History of their own.
@@ -57,10 +61,29 @@ pub(crate) struct Line {
     pub field: String,
     pub old: Value,
     pub new: Value,
+    /// The member who made it, empty when the sender didn't say.
+    pub member: String,
 }
 
+/// Why a line can't be read.
+pub(crate) enum Unreadable {
+    Broken(String),
+    /// Well formed, about something only a newer version knows.
+    Newer(String),
+}
+
+impl From<String> for Unreadable {
+    fn from(reason: String) -> Self {
+        Self::Broken(reason)
+    }
+}
+
+/// Unknown lines kept for later: enough for a busy project, not enough to fill a disk.
+const MAX_WAITING: i64 = 20_000;
+const MAX_WAITING_LENGTH: usize = 256 * 1024;
+
 impl Line {
-    pub fn parse(value: &Value) -> Result<Self, String> {
+    pub fn parse(value: &Value) -> Result<Self, Unreadable> {
         let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let line = Self {
             id: text("id"),
@@ -75,30 +98,65 @@ impl Line {
             field: text("field"),
             old: value.get("old").cloned().unwrap_or(Value::Null),
             new: value.get("new").cloned().unwrap_or(Value::Null),
+            member: text("member"),
         };
         if line.id.is_empty() {
-            return Err("The change has no id.".into());
+            return Err("The change has no id.".to_string().into());
         }
         if !is_device_id(&line.device) {
-            return Err(format!("'{}' is not a device id.", line.device));
+            return Err(format!("'{}' is not a device id.", line.device).into());
         }
         match Clock::parse(&line.clock) {
             Some(clock) if clock.device == line.device => {}
-            _ => return Err(format!("'{}' is not a clock of device {}.", line.clock, line.device)),
+            _ => return Err(format!("'{}' is not a clock of device {}.", line.clock, line.device).into()),
         }
-        if !["project", "lane", "label", "cycle", "module", "task", "pin", "link", "outside"]
-            .contains(&line.entity.as_str())
-        {
-            return Err(format!("Unknown kind of item '{}'.", line.entity));
+        if !KINDS.contains(&line.entity.as_str()) {
+            return Err(Unreadable::Newer(format!("Unknown kind of item '{}'.", line.entity)));
         }
         if !["create", "set", "archive", "restore", "delete", "order"].contains(&line.op.as_str()) {
-            return Err(format!("Unknown change '{}'.", line.op));
+            return Err(Unreadable::Newer(format!("Unknown change '{}'.", line.op)));
         }
         if line.entity_id.is_empty() && !(line.op == "order" && line.field == "projects") {
-            return Err("The change names no item.".into());
+            return Err("The change names no item.".to_string().into());
         }
         Ok(line)
     }
+}
+
+/// Every kind of item a change can be about.
+pub(crate) const KINDS: [&str; 11] =
+    ["project", "lane", "label", "cycle", "module", "member", "task", "assignee", "pin", "link", "outside"];
+
+/// Keeps a line for after an update. Sent again, it's the same line.
+fn keep_waiting(conn: &Connection, id: &str, value: &Value) -> Result<(), CoreError> {
+    let text = value.to_string();
+    if text.len() <= MAX_WAITING_LENGTH {
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO waiting_line (id, line)
+             SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM waiting_line) < ?3",
+        )?
+        .execute(params![id, text, MAX_WAITING])?;
+    }
+    Ok(())
+}
+
+/// Lines kept by an earlier version that this one can read. They leave the shelf here: from now on
+/// they are applied, or refused, like any other.
+fn take_waiting(conn: &Connection) -> Result<Vec<Value>, CoreError> {
+    let kept: Vec<(String, String)> = conn
+        .prepare_cached("SELECT id, line FROM waiting_line ORDER BY rowid")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut ready = Vec::new();
+    for (id, text) in kept {
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if matches!(Line::parse(&value), Err(Unreadable::Newer(_))) {
+            continue;
+        }
+        conn.prepare_cached("DELETE FROM waiting_line WHERE id = ?1")?.execute([id])?;
+        ready.push(value);
+    }
+    Ok(ready)
 }
 
 /// What `apply` did with a batch of lines.
@@ -131,11 +189,19 @@ pub(crate) fn apply(conn: &Connection, lines: &[Value]) -> Result<Summary, CoreE
     db::in_write(conn, || {
         let device = db::device_id(conn)?;
         let mut summary = Summary::default();
-        for value in lines {
+        let waiting = take_waiting(conn)?;
+        for value in waiting.iter().chain(lines) {
             let line = match Line::parse(value) {
                 Ok(line) => line,
-                Err(reason) => {
+                Err(problem) => {
                     let id = value.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let reason = match problem {
+                        Unreadable::Broken(reason) => reason,
+                        Unreadable::Newer(reason) => {
+                            keep_waiting(conn, &id, value)?;
+                            format!("{reason} It's kept until Mugen is updated here.")
+                        }
+                    };
                     summary.refused += 1;
                     summary.refusals.push(Refusal { id, reason });
                     continue;
@@ -168,7 +234,8 @@ pub(crate) fn apply(conn: &Connection, lines: &[Value]) -> Result<Summary, CoreE
                 }
                 Outcome::Refused(reason) => {
                     conn.execute_batch("ROLLBACK TO apply_line; RELEASE apply_line")?;
-                    record(conn, &line, "refused", Shown::raw(&line), &reason)?;
+                    let shown = if line.entity == "assignee" { shown(conn, &line).ok() } else { None };
+                    record(conn, &line, "refused", shown.unwrap_or_else(|| Shown::raw(&line)), &reason)?;
                     summary.refused += 1;
                     summary.refusals.push(Refusal { id: line.id.clone(), reason });
                 }
@@ -184,6 +251,9 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
     let key = feed::clock_key(&line.op, &line.field);
     let current = feed::current_clock(conn, &line.entity, &line.entity_id, &key)?;
     let newer = line.clock > current;
+    if line.entity == "assignee" && (line.op.as_str(), line.field.as_str()) != ("set", "member_id") {
+        return Err(CoreError::invalid("Who a task is assigned to is only ever set."));
+    }
     match line.op.as_str() {
         "create" if !exists(conn, &line.entity, &line.entity_id)? => {
             create(conn, line, summary)?;
@@ -252,7 +322,9 @@ pub(crate) fn table(entity: &str) -> Result<&'static str, CoreError> {
         "label" => "label",
         "cycle" => "cycle",
         "module" => "module",
-        "task" => "task",
+        "member" => "member",
+        // Whether a task has an assignee or not, there is something to set as long as it's here.
+        "task" | "assignee" => "task",
         "pin" => "pin",
         "link" => "item_link",
         "outside" => "outside_link",
@@ -357,6 +429,13 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
             require_project(conn, &module.project_id)?;
             db::write_module(conn, &module)?;
         }
+        "member" => {
+            let member: Member = from_value(Value::Object(row), "person")?;
+            let member = checked_member(member)?;
+            require_project(conn, &member.project_id)?;
+            people::write_member(conn, &member)?;
+            people::recognize_me(conn, &member)?;
+        }
         "link" => {
             let link: ItemLink = from_value(Value::Object(row), "link")?;
             crate::store::check_new_link(conn, &link)?;
@@ -383,8 +462,8 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
             db::write_pin(conn, &pin)?;
         }
         "task" => {
-            // Claims stay on the device that made them; labels come as their own change.
-            for field in ["agent", "agent_session", "agent_claim", "label_ids"] {
+            // Claims stay on the device that made them; labels and the assignee come as their own change.
+            for field in ["agent", "agent_session", "agent_claim", "label_ids", "assignee_id"] {
                 row.remove(field);
             }
             let task: TaskItem = from_value(Value::Object(row), "task")?;
@@ -410,6 +489,12 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
         other => return Err(CoreError::invalid(format!("Unknown kind of item '{other}'."))),
     }
     record(conn, line, "applied", Shown::text("created", "", &line.entity_id), "")
+}
+
+/// A person as another device sent them, held to the rules for one made here.
+fn checked_member(member: Member) -> Result<Member, CoreError> {
+    let (name, icon) = (people::checked_name(&member.name)?, people::checked_icon(&member.icon)?);
+    Ok(Member { name, icon, is_me: false, ..member })
 }
 
 fn require_project(conn: &Connection, id: &str) -> Result<(), CoreError> {
@@ -502,6 +587,23 @@ pub(crate) fn set(conn: &Connection, line: &Line, summary: &mut Summary) -> Resu
             required_name(&module.name, "A module name")?;
             db::write_module(conn, &module)?;
         }
+        "member" => {
+            if NOT_SET.contains(&line.field.as_str()) {
+                return Err(CoreError::invalid(format!("A person's {} isn't changed this way.", line.field)));
+            }
+            let member: Member = with_field(&people::member(conn, &line.entity_id)?, &line.field, &line.new, "person")?;
+            people::write_member(conn, &checked_member(member)?)?;
+        }
+        "assignee" => {
+            let task = db::task(conn, &line.entity_id)?;
+            let member: Option<String> = from_value(line.new.clone(), "person")?;
+            if let Some(id) = &member {
+                in_project(conn, "member", id, &task.project_id)?;
+            }
+            // Someone removed meanwhile is written all the same, so every device holds the same row;
+            // an open task just doesn't show them (`TASK_COLUMNS`).
+            people::write_assignee(conn, &task.id, member.as_deref())?;
+        }
         "pin" => return Err(CoreError::invalid("A pin changes only by its order.")),
         "link" => return Err(CoreError::invalid("A link is removed and added, never changed.")),
         "outside" => {
@@ -521,7 +623,7 @@ pub(crate) fn set(conn: &Connection, line: &Line, summary: &mut Summary) -> Resu
 fn set_task(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), CoreError> {
     let saved = db::task(conn, &line.entity_id)?;
     if NOT_SET.contains(&line.field.as_str())
-        || ["agent", "agent_session", "agent_claim"].contains(&line.field.as_str())
+        || ["agent", "agent_session", "agent_claim", "assignee_id"].contains(&line.field.as_str())
     {
         return Err(CoreError::invalid(format!("A task's {} isn't changed this way.", line.field)));
     }
@@ -605,6 +707,13 @@ fn delete(conn: &Connection, line: &Line) -> Result<Outcome, CoreError> {
             record(conn, line, "applied", Shown::text("deleted", "", ""), "Kept here as archived.")?;
             return Ok(Outcome::Applied);
         }
+        // Their name stays in History.
+        "member" => {
+            let member = Member { state: MemberState::Removed, ..people::member(conn, &line.entity_id)? };
+            people::write_member(conn, &member)?;
+            record(conn, line, "applied", Shown::text("removed", &member.name, ""), "")?;
+            return Ok(Outcome::Applied);
+        }
         "lane" if !db::task_ids_in_lane(conn, &line.entity_id)?.is_empty() => {
             return Err(CoreError::invalid("The lane still has tasks here."));
         }
@@ -679,6 +788,16 @@ impl Shown {
 
 /// How History shows `line`'s change on this device, before it's applied.
 pub(crate) fn shown(conn: &Connection, line: &Line) -> Result<Shown, CoreError> {
+    if line.entity == "assignee" {
+        let old = current_value(conn, line).unwrap_or(Value::Null);
+        return Ok(Shown {
+            field: "assignee".into(),
+            old: people::name_of(conn, &old),
+            new: people::name_of(conn, &line.new),
+            old_raw: old.to_string(),
+            new_raw: line.new.to_string(),
+        });
+    }
     if line.entity != "task" || line.op != "set" {
         let mut shown = Shown::raw(line);
         if line.op == "set" {
@@ -751,6 +870,13 @@ fn row_map(conn: &Connection, entity: &str, id: &str) -> Result<Map<String, Valu
         "cycle" => to_map(&db::cycle(conn, id)?),
         "module" => to_map(&db::module(conn, id)?),
         "task" => to_map(&db::task(conn, id)?),
+        "member" => to_map(&people::member(conn, id)?),
+        "assignee" => {
+            let held: Option<String> = conn
+                .query_row("SELECT member_id FROM task_assignee WHERE task_id = ?1", [id], |row| row.get(0))
+                .optional()?;
+            Map::from_iter([("member_id".to_string(), json!(held))])
+        }
         "link" => to_map(&db::item_link(conn, id)?),
         "outside" => to_map(&db::outside_link(conn, id)?),
         _ => Map::new(),
@@ -772,7 +898,7 @@ pub(crate) fn record(
     if line.entity == "task" && line.op == "set" && ["status", "completed_at"].contains(&line.field.as_str()) {
         return Ok(());
     }
-    let task_here = line.entity == "task" && exists(conn, "task", &line.entity_id)?;
+    let task_here = ["task", "assignee"].contains(&line.entity.as_str()) && exists(conn, "task", &line.entity_id)?;
     if task_here {
         conn.prepare_cached(
             "INSERT INTO task_change (task_id, at, field, old_value, new_value, actor, device, clock, origin, outcome,
@@ -794,7 +920,7 @@ pub(crate) fn record(
             shown.new_raw,
             reason
         ])?;
-        return Ok(());
+        return people::sign_last(conn, "task", &line.member);
     }
     conn.prepare_cached(
         "INSERT INTO entity_change (entity, entity_id, project_id, at, field, old_value, new_value, actor, device, clock,
@@ -818,7 +944,7 @@ pub(crate) fn record(
         shown.new_raw,
         reason
     ])?;
-    Ok(())
+    people::sign_last(conn, "item", &line.member)
 }
 
 #[cfg(test)]

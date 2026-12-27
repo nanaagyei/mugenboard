@@ -16,6 +16,7 @@ use crate::model::{
     AgentSession, Attachment, ItemLink, Lane, LinkKind, Module, OutsideLink, Priority, Project, TaskItem, TaskKind,
     TaskLabel, TaskStatus, normalize_agent,
 };
+use crate::people::{Member, MemberState, Profile};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 use crate::worktree;
@@ -67,6 +68,7 @@ pub const TOOLS: &[Tool] = &[
                     "status": { "type": "string", "description": "Lane name or status: backlog, todo, doing, done" },
                     "label": { "type": "string" },
                     "module": { "type": "string" },
+                    "assignee": { "type": "string", "description": "Only items assigned to this person: a name from list_projects, me for the user, or none for unassigned items" },
                     "agent": { "type": "string", "description": "Only items this agent holds or held last, like claude" },
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
                     "include_done": { "type": "boolean" },
@@ -86,7 +88,8 @@ pub const TOOLS: &[Tool] = &[
                 "properties": {
                     "project": { "type": "string", "description": "Optional project key, like WEB" },
                     "label": { "type": "string" },
-                    "module": { "type": "string" }
+                    "module": { "type": "string" },
+                    "assignee": { "type": "string", "description": "Only items assigned to this person: a name, me for the user, or none for unassigned items" }
                 }
             })
         },
@@ -128,6 +131,7 @@ pub const TOOLS: &[Tool] = &[
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
+                    "assignee": { "type": "string", "description": "A person of the project by name, or me for the user" },
                     "top": { "type": "boolean", "description": "Put it at the top of the lane" }
                 },
                 "required": ["project", "title"]
@@ -155,6 +159,7 @@ pub const TOOLS: &[Tool] = &[
                                 "due": { "type": "string" },
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
+                                "assignee": { "type": "string" },
                                 "top": { "type": "boolean" }
                             },
                             "required": ["title"]
@@ -219,6 +224,7 @@ pub const TOOLS: &[Tool] = &[
                     "add_labels": { "type": "array", "items": { "type": "string" } },
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string", "description": "Module name, or empty to clear" },
+                    "assignee": { "type": "string", "description": "A person of the project by name, me for the user, or empty to clear" },
                     "agent_session": { "type": "string", "enum": ["working", "blocked"], "description": "For an item you hold: blocked when you're stuck, working when you go on. Needs agent" },
                     "agent": { "type": "string", "description": "Your agent name, with agent_session" },
                     "claim": { "type": "string", "description": "The claim key claim_task gave you, with agent_session: refused for another agent's claim or another session's" }
@@ -507,6 +513,29 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "update_lane" => update_lane(store, &args),
         "update_label" => update_label(store, &args),
         "update_module" => update_module(store, &args),
+        // The person at this computer and the people of a project: for the user, on the command only.
+        "profile" => set_profile(store, &args),
+        "list_people" => {
+            let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+            Ok(json!(context.members.iter().map(person_json).collect::<Vec<_>>()))
+        }
+        "create_person" => {
+            let project = project_by_key(store, &args.required("project")?)?;
+            let added = store.add_member(project.id, args.required("name")?)?;
+            edit_person(store, added, &args)
+        }
+        "update_person" => {
+            let project = project_by_key(store, &args.required("project")?)?;
+            let person = find_person(store, &project, &args.required("person")?, args.flag("back"))?;
+            let person = if args.flag("back") { store.return_member(person.id)? } else { person };
+            let person = if args.flag("me") { store.set_me(person.id)? } else { person };
+            edit_person(store, person, &args)
+        }
+        "remove_person" => {
+            let project = project_by_key(store, &args.required("project")?)?;
+            let person = find_person(store, &project, &args.required("person")?, false)?;
+            Ok(person_json(&store.remove_member(person.id)?))
+        }
         "list_connections" => list_connections(store, &args),
         "set_connection_state" => set_connection_state(store, &args),
         "disconnect_task" => {
@@ -601,6 +630,8 @@ struct Context {
     lanes: Vec<Lane>,
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
+    /// Everyone who is or was in the project.
+    members: Vec<Member>,
 }
 
 impl Context {
@@ -609,6 +640,7 @@ impl Context {
             lanes: store.lanes(project.id.clone())?,
             labels: store.labels(project.id.clone())?,
             modules: store.modules(project.id.clone())?,
+            members: store.members(Some(project.id.clone()))?,
             project,
         })
     }
@@ -634,6 +666,9 @@ impl Context {
         if task.archived_at.is_some() {
             value["archived"] = json!(true);
         }
+        if let Some(member) = self.members.iter().find(|member| Some(&member.id) == task.assignee_id.as_ref()) {
+            value["assignee"] = json!(member.name);
+        }
         if !task.agent.is_empty() {
             value["agent"] = json!(task.agent);
         }
@@ -656,6 +691,7 @@ impl Context {
         let id = value.as_str().unwrap_or_default();
         match field {
             "lane_id" => json!(self.lanes.iter().find(|lane| lane.id == id).map(|lane| &lane.name)),
+            "member_id" => json!(self.members.iter().find(|member| member.id == id).map(|member| &member.name)),
             "module_id" => json!(self.modules.iter().find(|module| module.id == id).map(|module| &module.name)),
             "label_ids" => {
                 let ids: Vec<&str> = value.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -796,7 +832,63 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
         "lanes": context.lanes.iter().map(|lane| json!({ "name": lane.name, "status": lane.status.as_str() })).collect::<Vec<_>>(),
         "labels": context.labels.iter().map(|label| label.name.clone()).collect::<Vec<_>>(),
         "modules": context.modules.iter().map(|module| module.name.clone()).collect::<Vec<_>>(),
+        "people": context.members.iter().filter(|member| member.active()).map(|member| member.name.clone()).collect::<Vec<_>>(),
     }))
+}
+
+fn person_json(member: &Member) -> Value {
+    let mut value = json!({ "name": member.name, "color": member.color });
+    if !member.icon.is_empty() {
+        value["icon"] = json!(member.icon);
+    }
+    if member.is_me {
+        value["me"] = json!(true);
+    }
+    if member.state == MemberState::Removed {
+        value["removed"] = json!(true);
+    }
+    value
+}
+
+/// Shows who the person at this computer is, changed first by what was given.
+fn set_profile(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let saved = store.profile()?;
+    let wanted = Profile {
+        name: args.text("name").unwrap_or_else(|| saved.name.clone()),
+        color: args.text("color").unwrap_or_else(|| saved.color.clone()),
+        icon: args.text("icon").unwrap_or_else(|| saved.icon.clone()),
+    };
+    if wanted.name.trim().is_empty() && args.text("name").is_none() {
+        if wanted != saved {
+            return Err(CoreError::invalid("Give your name too: mugen me --name \"Your name\"."));
+        }
+        return Ok(json!({ "name": "", "next": "Set your name with: mugen me --name \"Your name\"" }));
+    }
+    let profile = if wanted == saved { saved } else { store.set_profile(wanted)? };
+    Ok(json!({ "name": profile.name, "color": profile.color, "icon": profile.icon }))
+}
+
+/// Someone in the project by name; with `gone`, someone who was removed.
+fn find_person(store: &ProjectStore, project: &Project, name: &str, gone: bool) -> Result<Member, CoreError> {
+    if !gone {
+        return crate::people::named(&store.connection(), &project.id, name);
+    }
+    store
+        .members(Some(project.id.clone()))?
+        .into_iter()
+        .find(|member| member.state == MemberState::Removed && member.name.to_lowercase() == name.trim().to_lowercase())
+        .ok_or_else(|| CoreError::invalid(format!("No one called '{name}' was removed from {}.", project.key)))
+}
+
+/// Saves the name, color, and picture that were given, if any.
+fn edit_person(store: &ProjectStore, person: Member, args: &Args) -> Result<Value, CoreError> {
+    let wanted = Member {
+        name: args.text("name").unwrap_or_else(|| person.name.clone()),
+        color: args.text("color").unwrap_or_else(|| person.color.clone()),
+        icon: args.text("icon").unwrap_or_else(|| person.icon.clone()),
+        ..person.clone()
+    };
+    Ok(person_json(&if wanted == person { person } else { store.update_member(wanted)? }))
 }
 
 /// Runs `write` as one transaction (or inside the batch's), so an edit of several fields saves all
@@ -982,6 +1074,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let label = label_names.filter(|names| !names.is_empty()).map(|names| context.label_ids(&names)).transpose()?;
     let module = args.text("module").filter(|s| !s.is_empty()).map(|s| context.module_id(&s)).transpose()?.flatten();
     let agent = args.name("agent")?.map(|s| normalize_agent(&s)).transpose()?;
+    let assignee = args.text("assignee").map(|name| Wanted::parse(store, &context, &name)).transpose()?;
     let session = args
         .text("session")
         .or_else(|| args.text("agent_session"))
@@ -993,6 +1086,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         lanes.as_ref().is_none_or(|ids| ids.contains(&task.lane_id))
             && label.as_ref().is_none_or(|ids| ids.iter().all(|id| task.label_ids.contains(id)))
             && module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
+            && assignee.as_ref().is_none_or(|wanted| wanted.matches(task))
             && agent.as_ref().is_none_or(|agent| &task.agent == agent)
             && session.is_none_or(|session| task.agent_session == session)
     };
@@ -1084,6 +1178,7 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 
 /// A task's History as agents see it. `change` (`t12`) is what `restore_change` takes.
 fn task_history(store: &ProjectStore, task: &TaskItem, actor: Option<&str>) -> Result<Vec<Value>, CoreError> {
+    let members = store.members(Some(task.project_id.clone()))?;
     Ok(store
         .task_history(task.id.clone())?
         .into_iter()
@@ -1097,6 +1192,9 @@ fn task_history(store: &ProjectStore, task: &TaskItem, actor: Option<&str>) -> R
                 "to": change.new_value,
                 "actor": change.actor,
             });
+            if let Some(member) = members.iter().find(|member| member.id == change.member_id) {
+                entry["person"] = json!(member.name);
+            }
             // Only changes from another device have one: `older` ones weren't applied.
             if !change.outcome.is_empty() {
                 entry["outcome"] = json!(change.outcome);
@@ -1180,6 +1278,9 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         };
         let id = context.zip(number).map(|(context, number)| format!("{}-{number}", context.project.key));
         let mut change = json!({ "seq": row.seq, "at": row.at, "actor": row.actor, "id": id, "title": title });
+        if !row.person.is_empty() {
+            change["person"] = json!(row.person);
+        }
         if row.op == "set" {
             let shown = |value: &Value| context.map_or(Value::Null, |context| context.shown(&row.field, value));
             change["field"] = json!(match row.field.as_str() {
@@ -1187,6 +1288,7 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
                 "due_date" => "due",
                 "lane_id" => "lane",
                 "module_id" => "module",
+                "member_id" => "assignee",
                 "label_ids" => "labels",
                 field => field,
             });
@@ -1236,7 +1338,45 @@ struct PreparedTask {
     commit_date: Option<String>,
     module_id: Option<String>,
     labels: Option<Vec<String>>,
+    assignee: Option<String>,
     top: bool,
+}
+
+/// Whose items a list is about.
+enum Wanted {
+    NoOne,
+    Person(String),
+}
+
+impl Wanted {
+    fn parse(store: &ProjectStore, context: &Context, name: &str) -> Result<Self, CoreError> {
+        // Reading a list doesn't make them join the project.
+        if name.trim().eq_ignore_ascii_case("me") {
+            return crate::people::me_or_no_one(&store.connection(), &context.project.id).map(Self::Person);
+        }
+        // Someone called None is found by their name first.
+        match assignee_id(store, context, name) {
+            Ok(Some(id)) => Ok(Self::Person(id)),
+            Ok(None) => Ok(Self::NoOne),
+            Err(_) if name.trim().eq_ignore_ascii_case("none") => Ok(Self::NoOne),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn matches(&self, task: &TaskItem) -> bool {
+        match self {
+            Self::NoOne => task.assignee_id.is_none(),
+            Self::Person(id) => task.assignee_id.as_ref() == Some(id),
+        }
+    }
+}
+
+/// The person `name` stands for in the project, `None` for an empty one.
+fn assignee_id(store: &ProjectStore, context: &Context, name: &str) -> Result<Option<String>, CoreError> {
+    if name.trim().is_empty() {
+        return Ok(None);
+    }
+    crate::people::named(&store.connection(), &context.project.id, name).map(|member| Some(member.id))
 }
 
 fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<PreparedTask, CoreError> {
@@ -1273,6 +1413,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         commit_date,
         module_id,
         labels,
+        assignee: args.text("assignee").map(|name| assignee_id(store, context, &name)).transpose()?.flatten(),
         top: args.flag("top"),
     })
 }
@@ -1293,7 +1434,15 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
     if let Some(labels) = prepared.labels.filter(|labels| !labels.is_empty()) {
         task = store.set_task_labels(task.id.clone(), labels)?;
     }
-    Ok(context.task_json(&task, true))
+    if prepared.assignee.is_some() {
+        task = store.set_assignee(task.id.clone(), prepared.assignee)?;
+    }
+    shown_task(store, context, &task)
+}
+
+/// The item after a change. A person can have joined the project with it, so people are read again.
+fn shown_task(store: &ProjectStore, context: &Context, task: &TaskItem) -> Result<Value, CoreError> {
+    Ok(Context::load(store, context.project.clone())?.task_json(task, true))
 }
 
 fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1332,6 +1481,7 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if let Some(module) = args.text("module") {
         task.module_id = context.module_id(&module)?;
     }
+    let assignee = args.text("assignee").map(|name| assignee_id(store, &context, &name)).transpose()?;
     let mut labels = task.label_ids.clone();
     if let Some(names) = args.list("labels")? {
         labels = context.label_ids(&names)?;
@@ -1374,13 +1524,16 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if sorted_old != sorted_new {
         task = store.set_task_labels(task.id.clone(), labels)?;
     }
+    if let Some(assignee) = assignee.filter(|assignee| *assignee != task.assignee_id) {
+        task = store.set_assignee(task.id.clone(), assignee)?;
+    }
     if let Some(session) = session {
         task = store.set_agent_session(task.id.clone(), session, agent, claim)?;
     }
     if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
         task = store.move_task(task.id.clone(), lane.id, 0)?;
     }
-    Ok(context.task_json(&task, true))
+    shown_task(store, &context, &task)
 }
 
 fn claim_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -1507,6 +1660,13 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         if module_filter.is_some() && module_id.is_none() {
             continue;
         }
+        let assignee = match args.text("assignee").map(|name| Wanted::parse(store, &context, &name)) {
+            Some(Err(error)) if single_project => return Err(error),
+            // Not in this project: nothing here is theirs.
+            Some(Err(_)) => continue,
+            Some(Ok(wanted)) => Some(wanted),
+            None => None,
+        };
         let todo_lane_ids: Vec<&str> =
             context.lanes.iter().filter(|lane| lane.status == TaskStatus::Todo).map(|lane| lane.id.as_str()).collect();
         for task in store.tasks(context.project.id.clone())? {
@@ -1521,6 +1681,9 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             if let Some(ref id) = module_id
                 && task.module_id.as_ref() != Some(id)
             {
+                continue;
+            }
+            if assignee.as_ref().is_some_and(|wanted| !wanted.matches(&task)) {
                 continue;
             }
             let due_missing = u8::from(task.due_date.is_none());
@@ -1572,7 +1735,7 @@ fn format_link_json(store: &ProjectStore, perspective_task_id: &str, link: &Item
     }))
 }
 
-fn task_key_by_id(store: &ProjectStore, task_id: &str) -> Result<String, CoreError> {
+pub(crate) fn task_key_by_id(store: &ProjectStore, task_id: &str) -> Result<String, CoreError> {
     let connection = store.connection();
     let Ok(task) = crate::db::task(&connection, task_id) else { return Ok(task_id.to_string()) };
     Ok(format!("{}-{}", crate::db::project(&connection, &task.project_id)?.key, task.number))
@@ -1923,6 +2086,12 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "no_commit_id" => {
                     options.insert("commit_id".into(), json!(""));
                 }
+                "me" | "back" if command == "person-edit" => {
+                    options.insert(key, json!(true));
+                }
+                "no_assignee" => {
+                    options.insert("assignee".into(), json!(""));
+                }
                 "no_module" => {
                     options.insert("module".into(), json!(""));
                 }
@@ -1992,7 +2161,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "import_file"
         }
         "tasks" => {
-            need(1, "tasks <PROJECT> [--status S] [--label L] [--module M] [--agent A] [--session S] [--all]")?;
+            need(
+                1,
+                "tasks <PROJECT> [--status S] [--label L] [--module M] [--assignee P] [--agent A] [--session S] [--all]",
+            )?;
             options.insert("project".into(), json!(positional[0]));
             if options.remove("all").is_some() {
                 options.insert("include_done".into(), json!(true));
@@ -2033,7 +2205,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "add" => {
             need(
                 2,
-                "add <PROJECT> <TITLE> [--notes …] [--status …] [--priority …] [--type …] [--due …] [--label …] [--module …]",
+                "add <PROJECT> <TITLE> [--notes …] [--status …] [--priority …] [--type …] [--due …] [--label …] [--module …] [--assignee …]",
             )?;
             options.insert("project".into(), json!(positional[0]));
             options.insert("title".into(), json!(positional[1..].join(" ")));
@@ -2084,6 +2256,33 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             options.insert("project".into(), json!(positional[0]));
             options.insert("module".into(), json!(positional[1]));
             "update_module"
+        }
+        "me" => {
+            exactly(0, "me [--name …] [--color …] [--icon …]")?;
+            "profile"
+        }
+        "people" => {
+            exactly(1, "people <PROJECT>")?;
+            options.insert("project".into(), json!(positional[0]));
+            "list_people"
+        }
+        "person-add" => {
+            need(2, "person-add <PROJECT> <NAME> [--color …] [--icon …]")?;
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("name".into(), json!(positional[1..].join(" ")));
+            "create_person"
+        }
+        "person-edit" => {
+            exactly(2, "person-edit <PROJECT> <NAME> [--name …] [--color …] [--icon …] [--me] [--back]")?;
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("person".into(), json!(positional[1]));
+            "update_person"
+        }
+        "person-remove" => {
+            exactly(2, "person-remove <PROJECT> <NAME>")?;
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("person".into(), json!(positional[1]));
+            "remove_person"
         }
         "edit" => {
             need(1, "edit <ID> [--title …] [--notes …] [--append-notes …] [--status …] [--priority …] [--label …] …")?;
@@ -3559,5 +3758,68 @@ mod tests {
 
         drop(store);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn people_are_set_and_items_assigned_by_name() {
+        let store = store();
+        let words = |line: &str| line.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let command = |line: &str| match parse_command(&words(line)).unwrap() {
+            Command::Tool(tool, args) => run(&store, tool, args),
+            _ => panic!("not a tool: {line}"),
+        };
+        assert_eq!(command("me").unwrap()["name"], "");
+        assert!(command("me --color teal").is_err());
+        assert!(command("add WEB Mine --assignee me").unwrap_err().to_string().contains("mugen me"));
+        assert_eq!(
+            command("me --name Ama --color teal").unwrap(),
+            json!({ "name": "Ama", "color": "teal", "icon": "" })
+        );
+        assert_eq!(command("me --icon 🌍").unwrap()["name"], "Ama");
+        assert_eq!(command("person-add WEB Ben --color red").unwrap(), json!({ "name": "Ben", "color": "red" }));
+        let people = command("people WEB").unwrap();
+        assert_eq!((people[0]["name"].as_str(), people[0]["me"].as_bool()), (Some("Ama"), Some(true)));
+        assert_eq!(run(&store, "list_projects", json!({})).unwrap()[0]["people"], json!(["Ama", "Ben"]));
+
+        assert_eq!(command("add WEB Mine --assignee me").unwrap()["assignee"], "Ama");
+        assert_eq!(command("add WEB Theirs --assignee ben").unwrap()["assignee"], "Ben");
+        command("add WEB Open").unwrap();
+        let unknown = command("add WEB Nope --assignee Efua").unwrap_err().to_string();
+        assert!(unknown.contains("People: Ama, Ben."), "{unknown}");
+        let titles = |line: &str| {
+            let listed = command(line).unwrap();
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["title"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles("tasks WEB --assignee me"), ["Mine"]);
+        assert_eq!(titles("tasks WEB --assignee Ben"), ["Theirs"]);
+        assert_eq!(titles("tasks WEB --assignee none"), ["Open"]);
+        assert_eq!(command("next --assignee Ben").unwrap()["title"], "Theirs");
+        assert!(command("next WEB --assignee Efua").is_err());
+
+        store.set_actor("claude");
+        assert_eq!(command("edit WEB-1 --assignee Ben").unwrap()["assignee"], "Ben");
+        let entry = command("history WEB-1").unwrap()["history"][0].clone();
+        assert_eq!(
+            (entry["field"].as_str(), entry["from"].as_str(), entry["to"].as_str()),
+            (Some("assignee"), Some("Ama"), Some("Ben"))
+        );
+        assert_eq!((entry["actor"].as_str(), entry["person"].as_str()), (Some("claude"), Some("Ama")));
+        let changes = run(&store, "list_changes", json!({ "actor": "claude" })).unwrap()["changes"].clone();
+        assert_eq!(
+            (&changes[0]["field"], &changes[0]["to"], &changes[0]["person"]),
+            (&json!("assignee"), &json!("Ben"), &json!("Ama"))
+        );
+        assert!(command("edit WEB-1 --no-assignee").unwrap().get("assignee").is_none());
+
+        assert_eq!(command("person-edit WEB Ben --name Benjamin").unwrap()["name"], "Benjamin");
+        assert_eq!(command("person-remove WEB Benjamin").unwrap()["removed"], true);
+        assert!(command("person-remove WEB Ama").is_err());
+        assert_eq!(titles("tasks WEB --assignee none"), ["Mine", "Theirs", "Open"]);
+        assert!(command("person-edit WEB Benjamin --back").unwrap().get("removed").is_none());
     }
 }

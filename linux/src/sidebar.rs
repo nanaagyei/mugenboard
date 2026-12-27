@@ -67,6 +67,7 @@ pub fn build(app: &A) {
     list.set_margin_top(10);
     let tabs = [
         (View::Home, "home", "Home"),
+        (View::Agents, "spark", "Agents"),
         (View::Overview, "grid", "Overview"),
         (View::Items, "layers", "Work items"),
         (View::Modules, "cube", "Modules"),
@@ -76,12 +77,15 @@ pub fn build(app: &A) {
     let shortcut = s.modules.iter().any(|m| s.filter == Filter::module(&m.id))
         || s.labels.iter().any(|l| s.filter == Filter::label(&l.id));
     for (view, icon, title) in tabs {
-        if view != View::Home && s.pid.is_empty() {
+        let is_global = matches!(view, View::Home | View::Agents);
+        if !is_global && s.pid.is_empty() {
             continue;
         }
+        let waiting = s.runs.iter().filter(|run| view == View::Agents && run.needs_you).count();
+        let waiting = if waiting > 0 { waiting.to_string() } else { String::new() };
         let a = app.clone();
-        let tab = row(&ui::icon(icon), title, "", s.view == view && !shortcut, move || a.go(view));
-        if view == View::Home {
+        let tab = row(&ui::icon(icon), title, &waiting, s.view == view && !shortcut, move || a.go(view));
+        if view == View::Agents {
             tab.set_margin_bottom(10);
         }
         list.append(&tab);
