@@ -222,7 +222,7 @@ impl Connectors {
                     stopped = Some("Took too long and was stopped.");
                 }
                 if stopped.is_some() {
-                    let _ = child.kill();
+                    crate::process::kill(&mut child);
                 }
             }
             if exited_at.is_none() && matches!(child.try_wait(), Ok(Some(_))) {

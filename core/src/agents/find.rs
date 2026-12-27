@@ -249,7 +249,7 @@ pub(super) fn stop(child: &mut Child) {
         // SAFETY: a plain system call; `detach` made the child the leader of this group.
         unsafe { libc::killpg(group, libc::SIGKILL) };
     }
-    let _ = child.kill();
+    crate::process::kill(child);
     let _ = child.wait();
 }
 

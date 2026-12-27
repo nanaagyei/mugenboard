@@ -270,7 +270,7 @@ impl Connectors {
     pub fn remove(&self, id: &str) -> Result<(), CoreError> {
         let installed = self.get(id)?;
         self.secrets.delete_many(id, &all_accounts(&installed.saved))?;
-        std::fs::remove_dir_all(&installed.folder)?;
+        remove_folder(&installed.folder)?;
         Ok(())
     }
 
@@ -551,6 +551,17 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), CoreError> {
     std::fs::write(&temporary, serde_json::to_string_pretty(value).unwrap_or_default())?;
     std::fs::rename(&temporary, path)?;
     Ok(())
+}
+
+/// Windows keeps the files of a program that was just stopped in use for a moment.
+fn remove_folder(folder: &Path) -> std::io::Result<()> {
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(folder) {
+            Err(_) if cfg!(windows) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            done => return done,
+        }
+    }
+    std::fs::remove_dir_all(folder)
 }
 
 /// Copies a connector folder, leaving out our own `.openboard` folder. Links are refused: a
