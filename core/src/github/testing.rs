@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{Value, json};
 
-pub(super) use super::auth::signed_in;
+pub(crate) use super::auth::signed_in;
 
 /// An answer: status, extra headers (each ending in a line end), and body. `None` hangs up.
 type Reply = Option<(u16, String, Value)>;

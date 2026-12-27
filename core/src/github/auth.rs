@@ -381,7 +381,7 @@ fn gh_program() -> PathBuf {
 
 /// Signed in with the `App` flow, talking to a stand-in at `url`.
 #[cfg(test)]
-pub(super) fn signed_in(url: &str) -> GitHub {
+pub(crate) fn signed_in(url: &str) -> GitHub {
     let root = std::env::temp_dir().join(format!("openboard-github-{}", uuid::Uuid::new_v4()));
     let secrets = Secrets::File(root.join("secrets.json"));
     let mut http = Http::new(url, url, false);

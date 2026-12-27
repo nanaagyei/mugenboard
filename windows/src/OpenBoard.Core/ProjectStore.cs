@@ -30,6 +30,9 @@ public sealed class ProjectStore : IDisposable
     /// A call on the connector hub.
     public T Hub<T>(string operation, object? args = null) => Call<T>("hub_" + operation, args);
 
+    /// A quick call on the GitHub hub; the ones that reach GitHub or run Git go through `RunAsync`.
+    public T GitHub<T>(string operation, object? args = null) => Call<T>("github_" + operation, args);
+
     private sealed record JobState
     {
         public bool Done { get; init; }
