@@ -3,9 +3,10 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use ureq::Agent;
-use ureq::http::Response;
+use ureq::http::{HeaderMap, Response};
 use ureq::tls::TlsConfig;
+use ureq::typestate::WithBody;
+use ureq::{Agent, RequestBuilder};
 
 use crate::error::CoreError;
 
@@ -18,11 +19,17 @@ pub(super) struct Http {
     web: String,
     /// `https://api.github.com`.
     api: String,
+    /// Between two writes: GitHub asks for a second, and limits writes more than reads.
+    pub pause: Duration,
 }
 
 pub(super) struct Answer {
     pub status: u16,
     pub body: Value,
+    /// Names this version of the answer; asking again with it costs nothing while nothing changed.
+    pub etag: String,
+    /// Seconds GitHub wants to be left alone, when it refused for being asked too much.
+    pub wait: Option<i64>,
 }
 
 impl Http {
@@ -44,7 +51,7 @@ impl Http {
             .tls_config(tls())
             .build()
             .new_agent();
-        Http { agent, web: web.into(), api: api.into() }
+        Http { agent, web: web.into(), api: api.into(), pause: Duration::from_secs(1) }
     }
 
     /// A sign-in call: form fields to `github.com`, JSON back.
@@ -58,15 +65,46 @@ impl Http {
     }
 
     pub fn get(&self, path: &str, token: &str) -> Result<Answer, CoreError> {
-        let sent = self
-            .agent
-            .get(format!("{}{path}", self.api))
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("Authorization", format!("Bearer {token}"))
-            .call();
-        answer(sent)
+        self.get_if_changed(path, token, "")
     }
+
+    /// Answers with status 304 and nothing else while `etag` still names the current version.
+    pub fn get_if_changed(&self, path: &str, token: &str, etag: &str) -> Result<Answer, CoreError> {
+        let mut request = api_call(self.agent.get(format!("{}{path}", self.api)), token);
+        if !etag.is_empty() {
+            request = request.header("If-None-Match", etag);
+        }
+        answer(request.call())
+    }
+
+    /// Creates (`POST`) with `body`.
+    pub fn post(&self, path: &str, token: &str, body: &Value) -> Result<Answer, CoreError> {
+        self.write(self.agent.post(format!("{}{path}", self.api)), token, body)
+    }
+
+    /// Changes (`PATCH`) what `body` names.
+    pub fn patch(&self, path: &str, token: &str, body: &Value) -> Result<Answer, CoreError> {
+        self.write(self.agent.patch(format!("{}{path}", self.api)), token, body)
+    }
+
+    fn write(&self, request: RequestBuilder<WithBody>, token: &str, body: &Value) -> Result<Answer, CoreError> {
+        std::thread::sleep(self.pause);
+        answer(api_call(request, token).header("Content-Type", "application/json").send(body.to_string()))
+    }
+}
+
+fn api_call<Kind>(request: RequestBuilder<Kind>, token: &str) -> RequestBuilder<Kind> {
+    request
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("Authorization", format!("Bearer {token}"))
+}
+
+/// What GitHub's headers say about waiting: `retry-after`, or when an empty allowance refills.
+fn wait(headers: &HeaderMap, now: i64) -> Option<i64> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<i64>().ok();
+    let refill = || number("x-ratelimit-reset").filter(|_| number("x-ratelimit-remaining") == Some(0));
+    number("retry-after").or_else(|| refill().map(|at| at - now)).map(|seconds| seconds.clamp(1, 3600))
 }
 
 fn answer(sent: Result<Response<ureq::Body>, ureq::Error>) -> Result<Answer, CoreError> {
@@ -75,13 +113,15 @@ fn answer(sent: Result<Response<ureq::Body>, ureq::Error>) -> Result<Answer, Cor
         error => CoreError::invalid(format!("Couldn't reach GitHub. Check the internet connection. ({error})")),
     })?;
     let status = response.status().as_u16();
+    let etag = response.headers().get("etag").and_then(|tag| tag.to_str().ok()).unwrap_or_default().to_string();
+    let wait = if matches!(status, 403 | 429) { wait(response.headers(), super::auth::now()) } else { None };
     let text = response
         .body_mut()
         .with_config()
         .limit(MAX_ANSWER)
         .read_to_string()
         .map_err(|_| CoreError::invalid("GitHub's answer couldn't be read. Try again."))?;
-    Ok(Answer { status, body: serde_json::from_str(&text).unwrap_or(Value::Null) })
+    Ok(Answer { status, body: serde_json::from_str(&text).unwrap_or(Value::Null), etag, wait })
 }
 
 #[cfg(any(target_os = "macos", windows))]

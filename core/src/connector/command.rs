@@ -280,6 +280,10 @@ fn serve(store: &Arc<ProjectStore>, store_path: &str, connectors: Connectors) ->
             }
         },
     )?;
+    let _github = crate::github::sync::Watcher::start(Arc::clone(store), store_path.to_string(), |news| match news {
+        Ok(report) => println!("{}", json!({ "github": report })),
+        Err(error) => eprintln!("mugen: {error}"),
+    });
     eprintln!("Running connectors from {}. Stop with Ctrl-C.", connectors.root().display());
     loop {
         std::thread::sleep(Duration::from_secs(3600));

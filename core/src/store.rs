@@ -1357,6 +1357,21 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// Keeps a value that lost against a newer edit in the item's History, where it can be restored.
+    pub(crate) fn keep_older(&self, task_id: &str, field: &str, now: &str, lost: &str) -> Result<(), CoreError> {
+        let change = TaskChange {
+            task_id: task_id.into(),
+            at: db::now_millis(),
+            field: field.into(),
+            old_value: now.into(),
+            new_value: lost.into(),
+            actor: self.current_actor(),
+            outcome: "older".into(),
+            seq: 0,
+        };
+        db::record_change(&self.connection(), &change, true)
+    }
+
     /// The repository on GitHub (`owner/name`) the project is linked to, on this computer only.
     pub fn github_repository(&self, project_id: &str) -> Result<Option<String>, CoreError> {
         let connection = self.connection();
@@ -1392,7 +1407,8 @@ impl ProjectStore {
             }
             connection.execute(
                 "INSERT INTO project_github (project_id, repository) VALUES (?1, ?2)
-                 ON CONFLICT (project_id) DO UPDATE SET repository = excluded.repository",
+                 ON CONFLICT (project_id) DO UPDATE
+                 SET repository = excluded.repository, read_until = '', etag = '', problem = ''",
                 [project_id, repository],
             )?;
             Ok(())
