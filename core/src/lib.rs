@@ -20,6 +20,7 @@ mod people;
 pub mod picture;
 mod restore;
 mod search;
+pub mod share;
 mod store;
 mod transfer;
 pub mod worktree;

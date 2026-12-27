@@ -1,0 +1,801 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use super::*;
+use crate::model::{
+    Cycle, ItemLink, Lane, LinkKind, Module, OutsideLink, Pin, PinKind, Priority, Project, TaskItem, TaskLabel,
+    TaskStatus,
+};
+use crate::people::{Member, Profile};
+use crate::store::{IN_MEMORY, ProjectStore};
+
+const CANARY: &str = "PRIVATE-CANARY";
+
+/// The same "random" run every time; a failure names its seed.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, below: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) as usize) % below.max(1)
+    }
+
+    fn pick<'a, T>(&mut self, from: &'a [T]) -> Option<&'a T> {
+        if from.is_empty() { None } else { from.get(self.roll(from.len())) }
+    }
+}
+
+fn store(name: &str) -> Arc<ProjectStore> {
+    let store = ProjectStore::open(IN_MEMORY.into()).unwrap();
+    store.set_actor("");
+    store.set_profile(Profile { name: name.into(), ..Profile::default() }).unwrap();
+    store
+}
+
+fn lane(store: &ProjectStore, project_id: &str, status: TaskStatus) -> Lane {
+    store.lanes(project_id.into()).unwrap().into_iter().find(|lane| lane.status == status).unwrap()
+}
+
+fn task(store: &ProjectStore, project_id: &str, title: &str) -> TaskItem {
+    store.create_task(lane(store, project_id, TaskStatus::Todo).id, title.into(), false).unwrap()
+}
+
+/// Sends everything that is waiting, a few changes at a time, and returns the lines.
+fn send(from: &ProjectStore, to: &ProjectStore, project_id: &str, limit: u32) -> (Vec<Value>, Summary) {
+    let (mut all, mut total) = (Vec::new(), Summary::default());
+    loop {
+        let before = shared(&from.connection(), project_id).unwrap().place;
+        let batch = from.share_outgoing(project_id, limit).unwrap();
+        let summary = to.share_receive(project_id, &from.device().unwrap(), &batch.lines).unwrap();
+        from.share_sent(project_id, &batch).unwrap();
+        total.applied += summary.applied;
+        total.refused += summary.refused;
+        total.refusals.extend(summary.refusals);
+        all.extend(batch.lines);
+        if shared(&from.connection(), project_id).unwrap().place == before {
+            return (all, total);
+        }
+    }
+}
+
+/// Ama's store with a shared "Launch", and Ben's after he joined.
+fn pair() -> (Arc<ProjectStore>, Arc<ProjectStore>, Project) {
+    let (ama, ben) = (store("Ama"), store("Ben"));
+    let project = ama.create_project("Launch".into()).unwrap();
+    task(&ama, &project.id, "First");
+    join(&ama, &ben, &project.id);
+    (ama, ben, project)
+}
+
+fn join(owner: &ProjectStore, other: &ProjectStore, project_id: &str) -> Vec<Value> {
+    let copy = owner.share_start(project_id).unwrap();
+    other.share_join(project_id).unwrap();
+    let summary = other.share_receive(project_id, &owner.device().unwrap(), &copy).unwrap();
+    assert_eq!(summary.refusals, [], "the starting copy");
+    copy
+}
+
+/// Moves a task to the top of another project's To Do. Only an import can change a task's project
+/// today, so there is no call for it.
+fn move_task(store: &ProjectStore, id: &str, project_id: &str) {
+    let to = lane(store, project_id, TaskStatus::Todo);
+    let conn = store.connection();
+    let saved = db::task(&conn, id).unwrap();
+    db::set_task_labels(&conn, id, &[]).unwrap();
+    let number = db::take_task_number(&conn, project_id).unwrap();
+    let moved =
+        TaskItem { project_id: project_id.into(), lane_id: to.id, module_id: None, cycle_id: None, number, ..saved };
+    let mut order = vec![id.to_string()];
+    order.extend(db::task_ids_in_lane(&conn, &moved.lane_id).unwrap());
+    db::upsert_task(&conn, &moved.with_status(TaskStatus::Todo)).unwrap();
+    db::set_task_order(&conn, &order).unwrap();
+}
+
+fn titles(store: &ProjectStore, project_id: &str) -> BTreeSet<String> {
+    store.tasks(project_id.into()).unwrap().into_iter().map(|task| task.title).collect()
+}
+
+/// A project with the word in every place a person can write in.
+fn private_project(store: &ProjectStore, index: usize) -> Project {
+    let word = |what: &str| format!("{CANARY} {what} {index}");
+    let project = store.create_project(word("project")).unwrap();
+    let id = project.id.clone();
+    store.update_project(Project { notes: word("notes"), ..project.clone() }).unwrap();
+    let label = store.create_label(id.clone(), word("label"), "red".into()).unwrap();
+    let module = store.create_module(id.clone(), word("module"), word("about")).unwrap();
+    store.create_lane(id.clone(), word("lane"), TaskStatus::Doing).unwrap();
+    store.create_cycle(id.clone(), word("cycle"), "2026-01-01".into(), "2026-01-08".into()).unwrap();
+    let person = store.add_member(id.clone(), format!("{CANARY} {index}")).unwrap();
+    for number in 0..4 {
+        let made = task(store, &id, &word(&format!("task {number}")));
+        let edited = TaskItem { notes: word("task notes"), module_id: Some(module.id.clone()), ..made.clone() };
+        store.update_task(edited).unwrap();
+        store.set_task_labels(made.id.clone(), vec![label.id.clone()]).unwrap();
+        store.set_assignee(made.id.clone(), Some(person.id.clone())).unwrap();
+        store
+            .create_item_link(made.id.clone(), LinkKind::Evidence, None, Some(format!("https://x.org/{CANARY}")))
+            .unwrap();
+    }
+    project
+}
+
+/// Everything in the store that isn't the shared project's.
+fn everything_else(store: &ProjectStore, project_id: &str) -> Vec<String> {
+    let conn = store.connection();
+    let mut found = Vec::new();
+    let tasks = "(SELECT id FROM task WHERE project_id != ?1)";
+    for (table, filter) in [
+        ("project", "id != ?1".to_string()),
+        ("lane", "project_id != ?1".into()),
+        ("label", "project_id != ?1".into()),
+        ("cycle", "project_id != ?1".into()),
+        ("module", "project_id != ?1".into()),
+        ("member", "project_id != ?1".into()),
+        ("member_device", "project_id != ?1".into()),
+        ("task", "project_id != ?1".into()),
+        ("pin", "?1 = ?1".into()),
+        ("outside_link", "?1 = ?1".into()),
+        ("profile", "?1 = ?1".into()),
+        ("project_repository", "?1 = ?1".into()),
+        ("entity_change", "project_id != ?1".into()),
+        ("change_feed", "project_id != ?1".into()),
+        ("waiting_line", "?1 = ?1".into()),
+        ("task_label", format!("task_id IN {tasks} AND ?1 = ?1")),
+        ("task_assignee", format!("task_id IN {tasks} AND ?1 = ?1")),
+        ("task_change", format!("task_id IN {tasks} AND ?1 = ?1")),
+        ("item_link", format!("source_item IN {tasks} OR target_item IN {tasks}")),
+        ("field_clock", format!("entity IN ('task', 'assignee') AND entity_id IN {tasks}")),
+    ] {
+        let mut statement = conn.prepare(&format!("SELECT * FROM {table} WHERE {filter}")).unwrap();
+        let columns = statement.column_count();
+        let rows = statement
+            .query_map([project_id], |row| {
+                let cells: Vec<String> = (0..columns).map(|at| format!("{:?}", row.get_ref(at).unwrap())).collect();
+                Ok(format!("{table}: {}", cells.join(", ")))
+            })
+            .unwrap();
+        let mut rows: Vec<String> = rows.map(Result::unwrap).collect();
+        rows.sort();
+        found.extend(rows);
+    }
+    found
+}
+
+/// The project's board as people see it, without what may differ from device to device.
+fn board(store: &ProjectStore, project_id: &str) -> Vec<String> {
+    let mut seen = Vec::new();
+    for lane in store.lanes(project_id.into()).unwrap() {
+        seen.push(format!("lane {} {:?}", lane.name, lane.status));
+        let mut tasks = store.tasks(project_id.into()).unwrap();
+        tasks.retain(|task| task.lane_id == lane.id);
+        for task in tasks {
+            let mut labels = task.label_ids.clone();
+            labels.sort();
+            seen.push(format!(
+                "  {} {} | {} | {:?} | {labels:?} | {:?} | {:?}",
+                task.number, task.title, task.notes, task.priority, task.module_id, task.assignee_id
+            ));
+        }
+    }
+    seen
+}
+
+/// Hundreds of random edits across private and shared projects: nothing private is ever sent.
+#[test]
+fn nothing_private_is_ever_sent() {
+    for seed in 1..=4u64 {
+        let mut dice = Dice(seed);
+        let (ama, ben) = (store("Ama"), store("Ben"));
+        let mut private: Vec<Project> = (0..2).map(|index| private_project(&ama, index)).collect();
+        let shared_project = ama.create_project("Launch".into()).unwrap();
+        let id = shared_project.id.clone();
+        private.push(private_project(&ama, 2));
+        let bug = ama.create_label(id.clone(), "Bug".into(), "red".into()).unwrap();
+        let module = ama.create_module(id.clone(), "Site".into(), String::new()).unwrap();
+        for number in 0..6 {
+            task(&ama, &id, &format!("Shared {number}"));
+        }
+        let mut sent = join(&ama, &ben, &id);
+
+        for step in 0..350 {
+            let project = if dice.roll(3) == 0 { id.clone() } else { dice.pick(&private).unwrap().id.clone() };
+            let is_private = project != id;
+            let text = if is_private { format!("{CANARY} {step}") } else { format!("Plain {step}") };
+            let tasks = ama.tasks(project.clone()).unwrap();
+            let chosen = dice.pick(&tasks).cloned();
+            match (dice.roll(14), chosen) {
+                (0 | 1, _) => drop(task(&ama, &project, &text)),
+                (2, Some(chosen)) => drop(ama.update_task(TaskItem { title: text, ..chosen }).unwrap()),
+                (3, Some(chosen)) => drop(ama.update_task(TaskItem { notes: text, ..chosen }).unwrap()),
+                (4, Some(chosen)) => {
+                    let lanes = ama.lanes(project).unwrap();
+                    ama.move_task(chosen.id, dice.pick(&lanes).unwrap().id.clone(), 0).unwrap();
+                }
+                (5, Some(chosen)) => {
+                    // Only a task's words from before it was shared are private; it's renamed first,
+                    // the way someone would who means to share it.
+                    let to = if is_private { id.clone() } else { dice.pick(&private).unwrap().id.clone() };
+                    if is_private {
+                        for link in ama.item_links(Some(chosen.id.clone())).unwrap() {
+                            if link.kind == LinkKind::Evidence {
+                                ama.delete_item_link(link.id).unwrap();
+                            }
+                        }
+                        let title = format!("Moved {step}");
+                        ama.update_task(TaskItem { title, notes: String::new(), ..chosen.clone() }).unwrap();
+                    }
+                    ama.set_assignee(chosen.id.clone(), None).unwrap();
+                    move_task(&ama, &chosen.id, &to);
+                    if !is_private {
+                        let kept = ama.task(chosen.id).unwrap().unwrap();
+                        ama.update_task(TaskItem { title: format!("{CANARY} now {step}"), ..kept }).unwrap();
+                    }
+                }
+                (6, Some(chosen)) => ama.delete_task(chosen.id).unwrap(),
+                (7, Some(chosen)) => drop(ama.archive_task(chosen.id).unwrap()),
+                (8, Some(chosen)) => {
+                    let other = ama.tasks(dice.pick(&private).unwrap().id.clone()).unwrap();
+                    if let Some(other) = dice.pick(&other) {
+                        let _ = ama.create_item_link(chosen.id, LinkKind::Blocks, Some(other.id.clone()), None);
+                    }
+                }
+                (9, Some(chosen)) => {
+                    let path = Some(format!("/home/ama/{CANARY}/notes.txt"));
+                    let _ = ama.create_item_link(chosen.id, LinkKind::Evidence, None, path);
+                }
+                (10, Some(chosen)) => drop(ama.pin_item(PinKind::Task, chosen.id)),
+                (11, Some(chosen)) if !is_private => {
+                    ama.set_task_labels(chosen.id.clone(), vec![bug.id.clone()]).unwrap();
+                    ama.assign_to_me(chosen.id.clone()).unwrap();
+                    let module_id = Some(module.id.clone());
+                    ama.update_task(TaskItem { module_id, ..ama.task(chosen.id).unwrap().unwrap() }).unwrap();
+                }
+                (12, Some(chosen)) if !is_private => {
+                    if let Some(other) = dice.pick(&tasks) {
+                        let _ = ama.create_item_link(chosen.id, LinkKind::Relates, Some(other.id.clone()), None);
+                    }
+                }
+                (13, _) if is_private => {
+                    drop(ama.create_label(project, format!("{CANARY} {step}"), "red".into()).unwrap());
+                }
+                _ => {}
+            }
+            if dice.roll(12) == 0 {
+                // Now and then a batch gets lost on the way and is asked for again.
+                if dice.roll(3) == 0 {
+                    ama.share_outgoing(&id, 50).unwrap();
+                }
+                let limit = 1 + dice.roll(40) as u32;
+                let (lines, summary) = send(&ama, &ben, &id, limit);
+                assert_eq!(summary.refusals, [], "seed {seed}, step {step}");
+                sent.extend(lines);
+            }
+        }
+        sent.extend(send(&ama, &ben, &id, 100).0);
+        sent.extend(ama.share_copy(&id).unwrap());
+
+        let device = ama.device().unwrap();
+        let mut hidden: Vec<String> = private.iter().map(|project| project.id.clone()).collect();
+        for project in &private {
+            hidden.extend(ama.lanes(project.id.clone()).unwrap().into_iter().map(|row| row.id));
+            hidden.extend(ama.labels(project.id.clone()).unwrap().into_iter().map(|row| row.id));
+            hidden.extend(ama.modules(project.id.clone()).unwrap().into_iter().map(|row| row.id));
+            hidden.extend(ama.members(Some(project.id.clone())).unwrap().into_iter().map(|row| row.id));
+        }
+        for line in &sent {
+            let text = line.to_string();
+            assert!(!text.contains(CANARY), "seed {seed} sent {text}");
+            assert!(!text.contains("/home/"), "seed {seed} sent a path: {text}");
+            assert!(line.get("seq").is_none() && line.get("old").is_none(), "seed {seed}: {text}");
+            assert!(!line["id"].as_str().unwrap().contains(&format!("{device}:")), "seed {seed}: {text}");
+            for id in &hidden {
+                assert!(!text.contains(id.as_str()), "seed {seed} named a private row: {text}");
+            }
+        }
+        assert_eq!(board(&ama, &id), board(&ben, &id), "seed {seed}");
+        // Someone who joins at the end sees the same board.
+        let eve = store("Eve");
+        eve.share_join(&id).unwrap();
+        let summary = eve.share_receive(&id, &device, &ama.share_copy(&id).unwrap()).unwrap();
+        assert_eq!(summary.refusals, [], "seed {seed}");
+        assert_eq!(board(&ama, &id), board(&eve, &id), "seed {seed}");
+    }
+}
+
+/// Lines made to reach outside the shared project, from someone who is in it.
+#[test]
+fn hostile_lines_change_nothing_outside_the_project() {
+    let (ama, ben, project) = pair();
+    let private = private_project(&ama, 0);
+    let mine = ama.tasks(private.id.clone()).unwrap();
+    let (secret, other) = (mine[0].clone(), mine[1].clone());
+    let ours = ama.tasks(project.id.clone()).unwrap()[0].clone();
+    let secret_lane = lane(&ama, &private.id, TaskStatus::Todo);
+    let secret_label = ama.labels(private.id.clone()).unwrap()[0].clone();
+    let secret_module = ama.modules(private.id.clone()).unwrap()[0].clone();
+    let secret_member = ama.members(Some(private.id.clone())).unwrap()[0].clone();
+    let secret_link = ama.item_links(Some(secret.id.clone())).unwrap()[0].clone();
+    ama.pin_item(PinKind::Task, secret.id.clone()).unwrap();
+    let our_label = ama.create_label(project.id.clone(), "Bug".into(), "red".into()).unwrap();
+    let our_lane = lane(&ama, &project.id, TaskStatus::Todo);
+    // A private link between the two boards, which the others must not be able to use.
+    ama.create_item_link(ours.id.clone(), LinkKind::Relates, Some(secret.id.clone()), None).unwrap();
+
+    let device = ben.device().unwrap();
+    let mut wall = db::now_millis() + 1000;
+    let mut line = |entity: &str, id: &str, claims: &str, op: &str, field: &str, new: Value| {
+        wall += 1;
+        let clock = format!("{wall:013}-0000-{device}");
+        json!({"id": clock, "clock": clock, "at": 1, "device": device, "actor": "", "entity": entity,
+               "entity_id": id, "project_id": claims, "op": op, "field": field, "new": new, "old": CANARY,
+               "member": secret_member.id})
+    };
+    let row = |value: Value| value;
+    let new_task = |id: &str, project_id: &str, lane_id: &str| {
+        json!({"id": id, "project_id": project_id, "lane_id": lane_id, "number": 1, "title": "Hostile",
+               "status": "todo", "priority": "none", "sort_order": 0, "created_at": 1})
+    };
+    let p = project.id.as_str();
+    let evil = json!("Hostile");
+    let mut lines = Vec::new();
+    // Naming the shared project, about rows of the private one; then naming the private one outright.
+    for claims in [p, private.id.as_str()] {
+        lines.extend([
+            line("task", &secret.id, claims, "set", "title", evil.clone()),
+            line("task", &secret.id, claims, "archive", "", Value::Null),
+            line("task", &secret.id, claims, "delete", "", Value::Null),
+            line("task", &secret.id, claims, "create", "", new_task(&secret.id, p, &our_lane.id)),
+            line("task", "new-1", claims, "create", "", new_task("new-1", &private.id, &secret_lane.id)),
+            line("lane", &secret_lane.id, claims, "set", "name", evil.clone()),
+            line("lane", &secret_lane.id, claims, "order", "tasks", json!([other.id, secret.id])),
+            line("lane", &secret_lane.id, claims, "delete", "", Value::Null),
+            line("label", &secret_label.id, claims, "set", "name", evil.clone()),
+            line("label", &secret_label.id, claims, "set", "project_id", json!(p)),
+            line("label", &secret_label.id, claims, "delete", "", Value::Null),
+            line("module", &secret_module.id, claims, "set", "name", evil.clone()),
+            line("module", &secret_module.id, claims, "archive", "", Value::Null),
+            line("member", &secret_member.id, claims, "set", "name", evil.clone()),
+            line("member", &secret_member.id, claims, "delete", "", Value::Null),
+            line("assignee", &secret.id, claims, "set", "member_id", Value::Null),
+            line("link", &secret_link.id, claims, "delete", "", Value::Null),
+            line("project", &private.id, claims, "set", "name", evil.clone()),
+            line("project", &private.id, claims, "archive", "", Value::Null),
+            line("project", &private.id, claims, "delete", "", Value::Null),
+            line("project", &private.id, claims, "order", "lanes", json!([secret_lane.id])),
+        ]);
+    }
+    lines.extend([
+        // Rows of the shared project made to point into the private one, or to move there.
+        line("task", &ours.id, p, "set", "project_id", json!(private.id)),
+        line("task", &ours.id, p, "set", "lane_id", json!(secret_lane.id)),
+        line("task", &ours.id, p, "set", "module_id", json!(secret_module.id)),
+        line("task", &ours.id, p, "set", "label_ids", json!([secret_label.id])),
+        line("assignee", &ours.id, p, "set", "member_id", json!(secret_member.id)),
+        line("label", &our_label.id, p, "set", "project_id", json!(private.id)),
+        line("lane", &our_lane.id, p, "set", "project_id", json!(private.id)),
+        line(
+            "link",
+            "new-2",
+            p,
+            "create",
+            "",
+            row(json!({"id": "new-2", "source_item": ours.id, "kind": "blocks", "target_item": secret.id, "created_at": 1})),
+        ),
+        line(
+            "link",
+            "new-3",
+            p,
+            "create",
+            "",
+            row(json!({"id": "new-3", "source_item": secret.id, "kind": "blocks", "target_item": ours.id, "created_at": 1})),
+        ),
+        // What is personal, and what says something about one computer.
+        line("project", "", p, "order", "projects", json!([p, private.id])),
+        line("project", p, p, "order", "pins", json!([])),
+        line("project", p, p, "archive", "", Value::Null),
+        line("project", p, p, "delete", "", Value::Null),
+        line("project", p, p, "set", "theme_mode", json!("dark")),
+        line("project", p, p, "set", "key", json!("éééé")),
+        line("task", &ours.id, p, "set", "agent", json!("claude")),
+        line(
+            "pin",
+            "new-4",
+            p,
+            "create",
+            "",
+            row(json!({"id": "new-4", "project_id": p, "kind": "task", "item_id": ours.id, "sort_order": 0})),
+        ),
+        line(
+            "outside",
+            "new-5",
+            p,
+            "create",
+            "",
+            row(json!({"id": "new-5", "task_id": ours.id, "connector": "github", "outside_id": "o/r#1", "created_at": 1})),
+        ),
+        line(
+            "link",
+            "new-6",
+            p,
+            "create",
+            "",
+            row(json!({"id": "new-6", "source_item": ours.id, "kind": "evidence", "target_ref": "file:///etc/passwd", "created_at": 1})),
+        ),
+        // Another project of its own.
+        line("project", "new-7", p, "create", "", json!({"id": "new-7", "name": "Hostile", "key": "HOST", "sort_order": 0, "created_at": 1})),
+    ]);
+    // An id that isn't the sender's own, another device's name, and no sense at all.
+    let mut borrowed = line("task", &ours.id, p, "set", "title", evil.clone());
+    borrowed["id"] = json!(format!("{}:1", ama.device().unwrap()));
+    let mut posing = line("task", &ours.id, p, "set", "title", evil.clone());
+    posing["device"] = json!("0123456789abcdef");
+    posing["clock"] = json!(format!("{:013}-0000-0123456789abcdef", db::now_millis()));
+    lines.extend([borrowed, posing, json!("nonsense"), json!({"id": 1}), Value::Null]);
+
+    let before = everything_else(&ama, p);
+    let theirs = board(&ama, p);
+    let summary = ama.share_receive(p, &device, &lines).unwrap();
+    assert_eq!(everything_else(&ama, p), before);
+    assert_eq!(board(&ama, p), theirs);
+    assert_eq!((summary.applied, summary.older, summary.refused as usize), (0, 0, lines.len()), "{summary:#?}");
+
+    // The reasons are kept, and say nothing about what is private.
+    let conn = ama.connection();
+    let kept: Vec<String> = conn
+        .prepare("SELECT entity || ' ' || entity_id || ' ' || field || ' ' || old_value || new_value || old_raw || new_raw || ' ' || reason FROM entity_change WHERE project_id = ?1 AND outcome = 'refused'")
+        .unwrap()
+        .query_map([p], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(kept.len() > 50, "{}", kept.len());
+    for text in kept.iter().chain(summary.refusals.iter().map(|refusal| &refusal.reason)) {
+        assert!(!text.contains(CANARY), "{text}");
+    }
+    let entry: i64 =
+        conn.query_row("SELECT MAX(seq) FROM entity_change WHERE outcome = 'refused'", [], |row| row.get(0)).unwrap();
+    drop(conn);
+    assert!(ama.restore_change(format!("e{entry}")).is_err(), "there is nothing in it to bring back");
+    // A private row and one that doesn't exist can't be told apart.
+    let real = line(
+        "link",
+        "a",
+        p,
+        "create",
+        "",
+        json!({"id": "a", "source_item": ours.id, "kind": "blocks", "target_item": secret.id, "created_at": 1}),
+    );
+    let made_up = line(
+        "link",
+        "b",
+        p,
+        "create",
+        "",
+        json!({"id": "b", "source_item": ours.id, "kind": "blocks", "target_item": "nothing", "created_at": 1}),
+    );
+    let reasons = ama.share_receive(p, &device, &[real, made_up]).unwrap().refusals;
+    assert_eq!(reasons[0].reason, reasons[1].reason);
+}
+
+#[test]
+fn a_task_that_moves_in_comes_without_its_past_and_one_that_moves_out_just_goes() {
+    let (ama, ben, project) = pair();
+    let private = private_project(&ama, 0);
+    let secret = ama.tasks(private.id.clone()).unwrap()[0].clone();
+    ama.update_task(TaskItem { title: "Ready to share".into(), notes: "Words for all".into(), ..secret.clone() })
+        .unwrap();
+    for link in ama.item_links(Some(secret.id.clone())).unwrap() {
+        ama.delete_item_link(link.id).unwrap();
+    }
+    assert!(ama.share_outgoing(&project.id, 1000).unwrap().lines.is_empty(), "private edits make no lines");
+    move_task(&ama, &secret.id, &project.id);
+    ama.update_task(TaskItem { priority: Priority::High, ..ama.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
+
+    let (lines, summary) = send(&ama, &ben, &project.id, 1000);
+    assert_eq!(summary.refusals, []);
+    assert!(!lines.iter().any(|line| line.to_string().contains(CANARY)), "{lines:#?}");
+    let there = ben.task(secret.id.clone()).unwrap().unwrap();
+    assert_eq!((there.title.as_str(), there.priority), ("Ready to share", Priority::High));
+    let past = ben.task_history(secret.id.clone()).unwrap();
+    assert_eq!(past.iter().map(|change| change.field.as_str()).collect::<Vec<_>>(), ["created"], "{past:#?}");
+
+    move_task(&ama, &secret.id, &private.id);
+    ama.update_task(TaskItem { title: format!("{CANARY} again"), ..ama.task(secret.id.clone()).unwrap().unwrap() })
+        .unwrap();
+    let (lines, _) = send(&ama, &ben, &project.id, 1000);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert_eq!(lines[0]["op"], "delete");
+    assert!(!lines[0].to_string().contains(&private.id));
+    assert_eq!(titles(&ben, &project.id), BTreeSet::from(["First".to_string()]));
+    // Ben still has his copy; what he does to it doesn't reach the private task.
+    ben.restore_task(secret.id.clone()).unwrap();
+    ben.update_task(TaskItem { title: "Mine now".into(), ..ben.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
+    assert!(send(&ben, &ama, &project.id, 1000).1.refused > 0);
+    assert_eq!(ama.task(secret.id.clone()).unwrap().unwrap().title, format!("{CANARY} again"));
+
+    // And back again.
+    ama.update_task(TaskItem { title: "Back".into(), ..ama.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
+    move_task(&ama, &secret.id, &project.id);
+    assert_eq!(send(&ama, &ben, &project.id, 1000).1.refusals, []);
+    assert_eq!(titles(&ben, &project.id), BTreeSet::from(["First".to_string(), "Back".to_string()]));
+}
+
+#[test]
+fn labels_cleared_while_a_task_was_away_are_cleared_for_everyone() {
+    let (ama, ben, project) = pair();
+    let private = private_project(&ama, 0);
+    let bug = ama.create_label(project.id.clone(), "Bug".into(), "red".into()).unwrap();
+    let id = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
+    ama.set_task_labels(id.clone(), vec![bug.id]).unwrap();
+    send(&ama, &ben, &project.id, 1000);
+    assert_eq!(ben.task(id.clone()).unwrap().unwrap().label_ids.len(), 1);
+    move_task(&ama, &id, &private.id);
+    move_task(&ama, &id, &project.id);
+    send(&ama, &ben, &project.id, 1000);
+    assert!(ben.task(id).unwrap().unwrap().label_ids.is_empty());
+}
+
+#[test]
+fn a_task_that_left_before_it_was_ever_sent_isn_t_mentioned() {
+    let (ama, _, project) = pair();
+    let private = private_project(&ama, 0);
+    let made = task(&ama, &project.id, "Changed my mind");
+    let kept = task(&ama, &project.id, "Stays");
+    ama.move_task(made.id.clone(), made.lane_id.clone(), 0).unwrap();
+    move_task(&ama, &made.id, &private.id);
+    let sent = ama.share_outgoing(&project.id, 1000).unwrap().lines;
+    assert!(sent.iter().any(|line| line["entity_id"] == kept.id));
+    assert!(sent.iter().any(|line| line["op"] == "order"), "{sent:#?}");
+    assert!(!sent.iter().any(|line| line.to_string().contains(&made.id)), "{sent:#?}");
+}
+
+#[test]
+fn what_is_personal_or_about_this_computer_stays() {
+    let (ama, ben, project) = pair();
+    let id = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
+    let theme =
+        Project { theme_colors: vec!["#123456".into()], theme_grain: 40, ..ama.projects(true).unwrap()[0].clone() };
+    ama.update_project(theme).unwrap();
+    ama.set_project_repository(project.id.clone(), None).unwrap();
+    ama.claim_task(id.clone(), "claude".into(), None, false).unwrap();
+    ama.pin_item(PinKind::Task, id.clone()).unwrap();
+    ama.connect_task(id.clone(), "github".into(), "ama/secret#1".into(), String::new()).unwrap();
+    let mut sent = send(&ama, &ben, &project.id, 1000).0;
+    sent.extend(ama.share_copy(&project.id).unwrap());
+    for line in &sent {
+        let kind = kind(line["entity"].as_str().unwrap()).unwrap();
+        for field in line["new"].as_object().into_iter().flat_map(|row| row.keys()).filter(|_| line["op"] == "create") {
+            let place = kind.entity == "project" && field == "sort_order";
+            assert!(kind.travels(field) || place, "{} {field}", kind.entity);
+        }
+        let text = line.to_string();
+        for word in ["#123456", "claude", "github", "secret"] {
+            assert!(!text.contains(word), "{word}: {text}");
+        }
+    }
+    assert_eq!(ben.task(id).unwrap().unwrap().agent, "");
+}
+
+#[test]
+fn links_travel_only_when_both_ends_do() {
+    let (ama, ben, project) = pair();
+    let private = private_project(&ama, 0);
+    let ours = ama.tasks(project.id.clone()).unwrap()[0].clone();
+    let secret = ama.tasks(private.id.clone()).unwrap()[0].clone();
+    let link = |kind, target: Option<&str>, at: Option<&str>| {
+        ama.create_item_link(ours.id.clone(), kind, target.map(Into::into), at.map(Into::into)).unwrap()
+    };
+    link(LinkKind::Blocks, Some(&secret.id), None);
+    link(LinkKind::Evidence, None, Some("/home/ama/secret.txt"));
+    link(LinkKind::Evidence, None, Some("https://example.org/plan"));
+    let (lines, _) = send(&ama, &ben, &project.id, 1000);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    let there = ben.item_links(Some(ours.id.clone())).unwrap();
+    assert_eq!(there[0].target_ref.as_deref(), Some("https://example.org/plan"));
+
+    // The private end moves in: now the link can follow.
+    ama.update_task(TaskItem { title: "Other end".into(), ..secret.clone() }).unwrap();
+    move_task(&ama, &secret.id, &project.id);
+    assert_eq!(send(&ama, &ben, &project.id, 1000).1.refusals, []);
+    assert!(ben.item_links(Some(ours.id)).unwrap().iter().any(|link| link.target_item.as_ref() == Some(&secret.id)));
+}
+
+#[test]
+fn a_project_older_than_the_feed_is_shared_whole() {
+    let (ama, ben) = (store("Ama"), store("Ben"));
+    let project = ama.create_project("Old".into()).unwrap();
+    let bug = ama.create_label(project.id.clone(), "Bug".into(), "red".into()).unwrap();
+    let made = task(&ama, &project.id, "Written before the feed");
+    ama.set_task_labels(made.id.clone(), vec![bug.id.clone()]).unwrap();
+    ama.assign_to_me(made.id.clone()).unwrap();
+    ama.connection().execute_batch("DELETE FROM change_feed; DELETE FROM field_clock;").unwrap();
+    join(&ama, &ben, &project.id);
+    assert_eq!(board(&ama, &project.id), board(&ben, &project.id));
+    assert_eq!(ben.task(made.id.clone()).unwrap().unwrap().label_ids, [bug.id]);
+    // Both can go on from there.
+    ben.update_task(TaskItem { title: "Edited by Ben".into(), ..ben.task(made.id.clone()).unwrap().unwrap() }).unwrap();
+    assert_eq!(send(&ben, &ama, &project.id, 1000).1.refusals, []);
+    assert_eq!(ama.task(made.id).unwrap().unwrap().title, "Edited by Ben");
+}
+
+#[test]
+fn a_starting_copy_merges_with_older_edits_the_same_way_everywhere() {
+    let (ama, ben, project) = pair();
+    let id = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
+    // Ben changes the title offline; later Ama changes the notes, and Eve joins from her copy.
+    ben.update_task(TaskItem { title: "Ben's title".into(), ..ben.task(id.clone()).unwrap().unwrap() }).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    ama.update_task(TaskItem { notes: "Ama's notes".into(), ..ama.task(id.clone()).unwrap().unwrap() }).unwrap();
+    let eve = store("Eve");
+    eve.share_join(&project.id).unwrap();
+    eve.share_receive(&project.id, &ama.device().unwrap(), &ama.share_copy(&project.id).unwrap()).unwrap();
+    let batch = ben.share_outgoing(&project.id, 100).unwrap();
+    for store in [&ama, &eve] {
+        store.share_receive(&project.id, &ben.device().unwrap(), &batch.lines).unwrap();
+        let task = store.task(id.clone()).unwrap().unwrap();
+        assert_eq!((task.title.as_str(), task.notes.as_str()), ("Ben's title", "Ama's notes"));
+    }
+    // The copy again, to someone who has it all, changes nothing and leaves no trace in History.
+    let before = ben.task_history(id.clone()).unwrap().len();
+    send(&ama, &ben, &project.id, 100);
+    let after = ben.task_history(id.clone()).unwrap().len();
+    assert_eq!(after, before + 1, "the notes");
+    let summary =
+        ben.share_receive(&project.id, &ama.device().unwrap(), &ama.share_copy(&project.id).unwrap()).unwrap();
+    assert_eq!((summary.applied, summary.older, summary.refused), (0, 0, 0), "{summary:?}");
+    assert_eq!(ben.task_history(id).unwrap().len(), after);
+}
+
+#[test]
+fn a_batch_that_got_lost_is_sent_again_with_what_changed_since() {
+    let (ama, ben, project) = pair();
+    let private = private_project(&ama, 0);
+    let secret = ama.tasks(private.id.clone()).unwrap()[0].clone();
+    ama.update_task(TaskItem { title: "One".into(), notes: String::new(), ..secret.clone() }).unwrap();
+    move_task(&ama, &secret.id, &project.id);
+    let lost = ama.share_outgoing(&project.id, 1000).unwrap();
+    // It did arrive, only the answer didn't.
+    let device = ama.device().unwrap();
+    ben.share_receive(&project.id, &device, &lost.lines).unwrap();
+    ama.update_task(TaskItem { title: "Two".into(), ..ama.task(secret.id.clone()).unwrap().unwrap() }).unwrap();
+    assert_eq!(send(&ama, &ben, &project.id, 1000).1.refusals, []);
+    assert_eq!(ben.task(secret.id).unwrap().unwrap().title, "Two");
+}
+
+#[test]
+fn a_project_put_away_or_deleted_here_stays_with_the_others() {
+    let (ama, ben, project) = pair();
+    ama.update_project(Project { archived: true, theme_grain: 40, ..ama.projects(true).unwrap()[0].clone() }).unwrap();
+    assert!(ama.share_outgoing(&project.id, 100).unwrap().lines.is_empty());
+    ama.delete_project(project.id.clone()).unwrap();
+    assert!(ama.share_outgoing(&project.id, 100).unwrap().lines.is_empty());
+    assert_eq!(titles(&ben, &project.id).len(), 1);
+    // It doesn't come back by itself either.
+    let copy = ben.share_copy(&project.id).unwrap();
+    assert!(ama.share_receive(&project.id, &ben.device().unwrap(), &copy).is_err());
+    assert!(ama.projects(true).unwrap().is_empty());
+}
+
+#[test]
+fn a_key_that_is_taken_here_doesn_t_show() {
+    let (ama, ben) = (store("Ama"), store("Ben"));
+    let own = ben.create_project("Launch".into()).unwrap();
+    let project = ama.create_project("Launch".into()).unwrap();
+    join(&ama, &ben, &project.id);
+    let here = ben.projects(true).unwrap().into_iter().find(|here| here.id == project.id).unwrap();
+    assert_ne!(here.key, own.key);
+    let copy = ben.share_copy(&project.id).unwrap();
+    assert_eq!(copy[0]["new"]["key"], json!(project.key));
+    assert_eq!(copy[0]["new"]["sort_order"], json!(0));
+}
+
+#[test]
+fn lines_from_a_newer_version_wait_behind_the_boundary() {
+    let (ama, ben, project) = pair();
+    let device = ben.device().unwrap();
+    let clock = format!("{:013}-0000-{device}", db::now_millis());
+    let id = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
+    let line = |entity: &str, field: &str, project_id: &str, part: &str| {
+        json!({"id": format!("{clock}{part}"), "clock": clock, "device": device, "entity": entity, "entity_id": id,
+               "project_id": project_id, "op": "set", "field": field, "new": "x"})
+    };
+    let lines = [
+        line("comment", "text", &project.id, "a"),
+        line("task", "mood", &project.id, "b"),
+        line("comment", "text", "elsewhere", "c"),
+    ];
+    assert_eq!(ama.share_receive(&project.id, &device, &lines).unwrap().refused, 3);
+    let count = |table: &str| -> i64 {
+        ama.connection().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!((count("share_waiting"), count("waiting_line")), (2, 0));
+
+    // As after an update: a line that waited is judged like any other, never just applied.
+    let private = private_project(&ama, 0);
+    let secret = ama.tasks(private.id.clone()).unwrap()[0].clone();
+    let mut kept = line("task", "title", &project.id, "d");
+    kept["entity_id"] = json!(secret.id);
+    ama.connection()
+        .execute(
+            "INSERT INTO share_waiting (project_id, id, line) VALUES (?1, 'd', ?2)",
+            params![project.id, kept.to_string()],
+        )
+        .unwrap();
+    ama.share_receive(&project.id, &device, &[]).unwrap();
+    assert_eq!(ama.task(secret.id).unwrap().unwrap().title, secret.title);
+    assert_eq!(count("share_waiting"), 2);
+    // The connector's way in doesn't look at them.
+    ama.apply_changes(&[]).unwrap();
+    assert_eq!(count("share_waiting"), 2);
+}
+
+/// Fails when a kind or a field is added without deciding whether others may see it.
+#[test]
+fn every_kind_and_field_is_decided_on() {
+    let mut kinds: Vec<&str> = KINDS.iter().map(|kind| kind.entity).chain(HOME_KINDS).collect();
+    let mut known = apply::KINDS.to_vec();
+    kinds.sort_unstable();
+    known.sort_unstable();
+    assert_eq!(kinds, known, "decide in share/scope.rs whether this kind of item travels");
+
+    let store = store("Ama");
+    let project = store.create_project("Launch".into()).unwrap();
+    let mut item = task(&store, &project.id, "One");
+    item.assignee_id = Some("someone".into());
+    let id = String::new;
+    let rows = [
+        ("project", apply::to_map::<Project>(&project)),
+        ("lane", apply::to_map::<Lane>(&lane(&store, &project.id, TaskStatus::Todo))),
+        ("label", apply::to_map(&TaskLabel { id: id(), project_id: id(), name: id(), color: id(), sort_order: 0 })),
+        (
+            "cycle",
+            apply::to_map(&Cycle {
+                id: id(),
+                project_id: id(),
+                name: id(),
+                start_date: id(),
+                end_date: id(),
+                sort_order: 0,
+            }),
+        ),
+        (
+            "module",
+            apply::to_map(&Module {
+                id: id(),
+                project_id: id(),
+                name: id(),
+                description: id(),
+                sort_order: 0,
+                archived: false,
+            }),
+        ),
+        ("member", apply::to_map::<Member>(&store.members(None).unwrap()[0])),
+        ("task", apply::to_map::<TaskItem>(&item)),
+        ("assignee", apply::row_map(&store.connection(), "assignee", &item.id).unwrap()),
+        (
+            "link",
+            apply::to_map(&ItemLink {
+                id: id(),
+                source_item: id(),
+                kind: LinkKind::Blocks,
+                target_item: None,
+                target_ref: None,
+                created_at: 0,
+            }),
+        ),
+    ];
+    assert_eq!(rows.len(), KINDS.len());
+    for (entity, row) in rows {
+        let kind = kind(entity).unwrap();
+        for field in row.keys() {
+            let lists = [kind.fixed, kind.open, kind.home];
+            let times = lists.iter().filter(|list| list.contains(&field.as_str())).count();
+            assert_eq!(times, 1, "decide in share/scope.rs whether {entity}.{field} travels");
+        }
+        for field in kind.fixed.iter().chain(kind.open) {
+            assert!(row.contains_key(*field), "{entity} has no field {field}");
+        }
+    }
+    // The kinds that stay home are still what they were when that was decided.
+    let _: (Option<Pin>, Option<OutsideLink>) = (None, None);
+}
