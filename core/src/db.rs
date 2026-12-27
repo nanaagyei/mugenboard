@@ -57,6 +57,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     people::create_tables,
     crate::share::create_tables,
     crate::share::create_circle_tables,
+    crate::share::create_sync_table,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -1712,6 +1713,14 @@ pub(crate) fn archived_tasks_in_project(conn: &Connection, project_id: &str) -> 
     let mut statement = conn.prepare_cached(&sql)?;
     let rows = statement.query_map([project_id], task_from_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Every project has one, and it can't be deleted.
+pub(crate) fn backlog(conn: &Connection, project_id: &str) -> Result<Lane, CoreError> {
+    let id: String = conn
+        .prepare_cached("SELECT id FROM lane WHERE project_id = ?1 AND status = 'backlog' ORDER BY id LIMIT 1")?
+        .query_row([project_id], |row| row.get(0))?;
+    lane(conn, &id)
 }
 
 pub(crate) fn task_ids_in_lane(conn: &Connection, lane_id: &str) -> Result<Vec<String>, CoreError> {

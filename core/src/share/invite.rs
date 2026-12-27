@@ -131,6 +131,11 @@ pub(super) fn ask(members: &Members, link: &Link, keys: &DeviceKeys, name: &str)
     serde_json::to_string(&stored).map_err(|_| crypto::unreadable())
 }
 
+/// The invitation a request was made with.
+pub(super) fn made_with(request: &str) -> Option<Public> {
+    serde_json::from_str::<Stored>(request).ok().map(|stored| stored.invite)
+}
+
 pub(super) fn read(members: &Members, keys: &DeviceKeys, text: &str) -> Result<Request, CoreError> {
     if text.len() > MAX_REQUEST {
         return Err(crypto::unreadable());

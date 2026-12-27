@@ -75,6 +75,8 @@ impl Route {
             match store.share_receive(&self.number, &key(), text) {
                 Ok(Received::Applied(summary)) => refused.extend(summary.refusals.into_iter().map(|one| one.reason)),
                 Ok(Received::Known) => {}
+                Ok(Received::Refused(reason)) => refused.push(reason),
+                Ok(Received::Missing) => refused.push("Something before it is missing.".into()),
                 Ok(other) => panic!("{other:?}"),
                 Err(error) => refused.push(error.to_string()),
             }
@@ -305,7 +307,7 @@ fn an_owner_sees_who_asks_and_decides() {
     // Before anyone lets her in she can read nothing, not even with everything that is stored.
     zoe.share_take(&route.number, &route.entries).unwrap();
     for text in route.copies.iter().chain(&route.batches) {
-        assert!(zoe.share_receive(&route.number, &key(), text).is_err());
+        assert!(matches!(zoe.share_receive(&route.number, &key(), text), Ok(Received::Refused(_))));
     }
     // Ama had written her name down before. Zoe becomes that person.
     let typed = ama.add_member(project.id.clone(), "Zoe M.".into()).unwrap();
@@ -471,7 +473,13 @@ fn only_an_owner_hands_out_the_project() {
         let saved = saved(&conn, &route.number).unwrap();
         let keys = key().open(&route.number, &saved.keys).unwrap();
         let circle = Circle { project_id: "another".into(), ..saved.circle().unwrap() };
-        let copy = Copy { project_id: circle.project_id, seen: BTreeMap::new(), lines: Vec::new() };
+        let copy = Copy {
+            project_id: circle.project_id,
+            seen: BTreeMap::new(),
+            lines: Vec::new(),
+            place: String::new(),
+            waiting: Vec::new(),
+        };
         let contents = write_json(&copy).unwrap();
         batch::seal(&saved.members, &keys, Kind::Copy, &Seen::default(), contents.as_bytes()).unwrap().0
     };

@@ -69,6 +69,10 @@ pub(crate) enum Read {
     Known,
     /// The member list has to be read further first.
     ListIsOld,
+    /// An earlier batch of the same computer isn't here.
+    Missing,
+    /// Made by a newer version of Mugen.
+    Newer,
 }
 
 /// Encrypts and signs the batch after `last`. Returns it with what others will have seen then.
@@ -135,10 +139,11 @@ pub(crate) fn open(
     if !crypto::verify(&computer.device.sign, BATCH, &parts, &stored.signature) {
         return Err(CoreError::invalid("A batch of changes has a wrong signature."));
     }
-    let header: Header = serde_json::from_slice(&header).map_err(|_| crypto::unreadable())?;
-    if header.v != VERSION {
-        return Err(CoreError::invalid("These changes were sent by a newer Mugen. Update Mugen here."));
+    let version = serde_json::from_slice::<serde_json::Value>(&header).ok().and_then(|header| header["v"].as_u64());
+    if version > Some(VERSION.into()) {
+        return Ok(Read::Newer);
     }
+    let header: Header = serde_json::from_slice(&header).map_err(|_| crypto::unreadable())?;
     if header.project != members.number {
         return Err(CoreError::invalid("These changes are for another project."));
     }
@@ -161,13 +166,21 @@ pub(crate) fn open(
         if header.n == last.n {
             return Err(CoreError::invalid("A computer sent two different batches with one number."));
         }
-        if header.n != last.n + 1 || header.previous != last.hash || header.entry < last.entry {
-            return Err(CoreError::invalid("Some changes before these are missing."));
+        if header.n > last.n + 1 {
+            return Ok(Read::Missing);
+        }
+        if header.previous != last.hash || header.entry < last.entry {
+            return Err(CoreError::invalid("These changes don't follow the ones before them."));
         }
     }
     let contents = members.key_at(header.entry, keys)?.decrypt(BATCH, &[stored.by.as_bytes(), parts[1]], &contents)?;
     let seen = Seen { n: header.n, hash: Some(hash), entry: header.entry };
     Ok(Read::New(Opened { by: stored.by, kind: header.kind, contents, seen }))
+}
+
+/// The computer a batch says it's from, before anything is checked.
+pub(crate) fn sender(text: &str) -> Option<String> {
+    serde_json::from_str::<Stored>(text).ok().map(|stored| stored.by)
 }
 
 #[cfg(test)]
@@ -177,6 +190,37 @@ mod tests {
 
     fn read(group: &Group, keys: &DeviceKeys, last: &Seen, text: &str) -> Result<Read, CoreError> {
         open(&group.members, keys, |_| Ok(last.clone()), text)
+    }
+
+    /// What a repository or relay holds, kept forever: a later version must still read it.
+    const FORMAT: &str = include_str!("format.json");
+
+    fn fixed_keys() -> DeviceKeys {
+        DeviceKeys::from_bytes(&std::array::from_fn::<u8, 64, _>(|at| at as u8)).unwrap()
+    }
+
+    #[test]
+    fn whole_entries_and_batches_stay_readable() {
+        let format: serde_json::Value = serde_json::from_str(FORMAT).unwrap();
+        let [first, entry, batch] = ["first", "entry", "batch"].map(|name| format[name].as_str().unwrap());
+        let first = Public(crypto::bytes(first).unwrap().try_into().unwrap());
+        let members = Members::read(&first, [entry]).ok().unwrap();
+        assert_eq!((members.head(), members.person_at(&fixed_keys().device().id())), (0, Some("ama")));
+        let Ok(Read::New(opened)) = open(&members, &fixed_keys(), |_| Ok(Seen::default()), batch) else {
+            panic!("it can't be read any more");
+        };
+        assert_eq!(opened.contents.as_slice(), br#"{"after":{},"lines":[]}"#);
+    }
+
+    #[test]
+    #[ignore = "prints a new `format.json`; only for a new format version"]
+    fn print_a_whole_entry_and_batch() {
+        let (entry, first) = Members::start(&fixed_keys(), "0123456789abcdef", Public([9; 32]), "ama").unwrap();
+        let members = Members::read(&first, [entry.as_str()]).ok().unwrap();
+        let contents = br#"{"after":{},"lines":[]}"#;
+        let (batch, _) = seal(&members, &fixed_keys(), Kind::Changes, &Seen::default(), contents).unwrap();
+        let format = serde_json::json!({"first": first, "entry": entry, "batch": batch});
+        println!("{format:#}");
     }
 
     fn is_new(read: Result<Read, CoreError>, contents: &[u8]) -> bool {
@@ -194,7 +238,7 @@ mod tests {
         assert!(is_new(read(&group, &ben, &none, &one), b"one"));
         assert!(is_new(read(&group, &ben, &seen, &two), b"two"));
         assert!(matches!(read(&group, &ben, &seen, &one), Ok(Read::Known)));
-        assert!(read(&group, &ben, &none, &two).is_err(), "one is missing");
+        assert!(matches!(read(&group, &ben, &none, &two), Ok(Read::Missing)), "one is missing");
         // Another batch in the place of one that was seen.
         let (other, _) = seal(&group.members, &ama, Kind::Changes, &none, b"other").unwrap();
         assert!(read(&group, &ben, &seen, &other).is_err());
@@ -264,7 +308,8 @@ mod tests {
         assert!(refused(&eve, &Header { kind: Kind::Copy, n: 0, ..honest(before) }, &none), "before she was in");
         assert!(refused(&eve, &Header { project: "another".into(), ..honest(head) }, &none));
         assert!(refused(&eve, &Header { head: Public([4; 32]), ..honest(head) }, &none));
-        assert!(refused(&eve, &Header { v: VERSION + 1, ..honest(head) }, &none));
+        let newer = wrap(&eve, &members.key_at(head, &ama).unwrap(), &Header { v: VERSION + 1, ..honest(head) }, b"x");
+        assert!(matches!(read(&group, &ama, &none, &newer.unwrap().0), Ok(Read::Newer)));
         // The number is right, and it follows another batch than the one that was seen.
         let next = Header { n: 2, previous: Some(Public([4; 32])), ..honest(head) };
         assert!(refused(&eve, &next, &one));

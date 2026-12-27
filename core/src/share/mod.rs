@@ -8,19 +8,25 @@
 //! - `chain` is the member list, `batch` a batch of changes on its way, `invite` how people join.
 //! - `keys` keeps this computer's keys, and `circle` puts all of it together for `ProjectStore`.
 //!
+//! - `sync` sends and gets, over any `Route`.
+//!
 //! `proposals/0001-sharing-keys.md` says how and why. No specialist has reviewed it yet.
 
 mod batch;
 mod chain;
 mod circle;
+pub mod command;
 mod crypto;
 mod invite;
 mod keys;
 mod scope;
+mod sync;
 
 pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
 pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables};
 pub use keys::StorageKey;
+pub(crate) use sync::create_table as create_sync_table;
+pub use sync::{Engine, Page, Put, Report, Route, Status};
 
 use rusqlite::{Connection, OptionalExtension, params};
 

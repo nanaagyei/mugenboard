@@ -68,6 +68,9 @@ pub(crate) struct Line {
     /// Only in a copy of a row as it is now (`share`), never read from a line of the feed: when each
     /// of its fields was last set, by `feed::clock_key`, with `""` for the row as a whole.
     pub clocks: BTreeMap<String, String>,
+    /// From someone in a shared project. Their changes arrive in another order on every computer, so
+    /// what is deleted stays deleted there, whatever came first (`share::scope`).
+    pub shared: bool,
 }
 
 /// Why a line can't be read.
@@ -118,6 +121,7 @@ impl Line {
             new: value.get("new").cloned().unwrap_or(Value::Null),
             member: text("member"),
             clocks: BTreeMap::new(),
+            shared: false,
         };
         if line.id.is_empty() {
             return Err("The change has no id.".to_string().into());
@@ -291,6 +295,15 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
     }
     match line.op.as_str() {
         "create" if !exists(conn, &line.entity, &line.entity_id)? => {
+            // Deleted here since. A task that was brought back after that says so.
+            let deleted = feed::whole_clock(conn, &line.entity, &line.entity_id)?;
+            if line.shared && !deleted.is_empty() && line.clock_for("archived") <= deleted.as_str() {
+                return Ok(Outcome::Same);
+            }
+            if line.shared && !deleted.is_empty() {
+                // Its fields count from when they were set, not from the delete.
+                feed::forget_clocks(conn, &line.entity, &line.entity_id)?;
+            }
             create(conn, line, summary)?;
             Ok(Outcome::Applied)
         }
@@ -300,7 +313,16 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
             let mut any_newer = false;
             let here = row_map(conn, &line.entity, &line.entity_id)?;
             for (field, new) in fields {
-                if NOT_SET.contains(&field.as_str()) || here.get(field) == Some(new) {
+                // A task's status is its lane's, and the lane here can be a newer one than the copy's.
+                if NOT_SET.contains(&field.as_str()) || (line.shared && line.entity == "task" && field == "status") {
+                    continue;
+                }
+                if here.get(field) == Some(new) {
+                    // The same value, set again later: what came in between doesn't win over it.
+                    if line.is_copy() {
+                        let key = if field == "archived_at" { "archived" } else { field };
+                        feed::bump_clock(conn, &line.entity, &line.entity_id, key, line.clock_for(key))?;
+                    }
                     continue;
                 }
                 let one = Line { op: "set".into(), field: field.clone(), new: new.clone(), ..line.clone() };
@@ -343,6 +365,16 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
             } else {
                 order(conn, line)?
             }
+            Ok(Outcome::Applied)
+        }
+        "delete" if line.shared && !["task", "project", "member"].contains(&line.entity.as_str()) => {
+            if line.clock <= feed::whole_clock(conn, &line.entity, &line.entity_id)? {
+                return older(conn, line);
+            }
+            if line.entity == "lane" {
+                empty_lane(conn, line)?;
+            }
+            remove(conn, line)?;
             Ok(Outcome::Applied)
         }
         _ if !newer => older(conn, line),
@@ -544,7 +576,7 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
             db::write_task(conn, &task)?;
             db::sync_next_number(conn, &task.project_id)?;
             record(conn, line, "applied", Shown::text("created", "", &lane.name), "")?;
-            settle_number(conn, &task, line.clock_for("number"), summary)?;
+            settle_number(conn, &task, line, summary)?;
             return Ok(());
         }
         other => return Err(CoreError::invalid(format!("Unknown kind of item '{other}'."))),
@@ -564,7 +596,7 @@ fn require_project(conn: &Connection, id: &str) -> Result<(), CoreError> {
 
 /// Two devices that made a task offline can give it the same number (`WEB-13` on both). The one made
 /// later moves to the next free number, on every device the same way, and History says so.
-fn settle_number(conn: &Connection, task: &TaskItem, clock: &str, summary: &mut Summary) -> Result<(), CoreError> {
+fn settle_number(conn: &Connection, task: &TaskItem, line: &Line, summary: &mut Summary) -> Result<(), CoreError> {
     let other: Option<String> = conn
         .query_row(
             "SELECT id FROM task WHERE project_id = ?1 AND number = ?2 AND id != ?3",
@@ -573,12 +605,22 @@ fn settle_number(conn: &Connection, task: &TaskItem, clock: &str, summary: &mut 
         )
         .optional()?;
     let Some(other) = other else { return Ok(()) };
+    if line.shared || line.is_copy() {
+        // Among people one computer decides (`share::scope`), or they'd never stop correcting each other.
+        return Ok(());
+    }
+    let clock = line.clock_for("number");
     let other_clock = feed::current_clock(conn, "task", &other, "number")?;
     let ours = (clock.to_string(), task.id.clone());
     let theirs = (other_clock, other.clone());
     // The later one moves; with no clock for the other (made before sync), the incoming one does.
     let moving = if theirs.0.is_empty() || ours > theirs { task.id.clone() } else { other };
-    let moving_task = db::task(conn, &moving)?;
+    renumber(conn, &moving, summary)
+}
+
+/// Gives a task the next free number, as an edit made here.
+pub(crate) fn renumber(conn: &Connection, moving: &str, summary: &mut Summary) -> Result<(), CoreError> {
+    let moving_task = db::task(conn, moving)?;
     let number = db::take_task_number(conn, &moving_task.project_id)?;
     // A change of this device's own: it goes out through the feed like any edit.
     db::upsert_task(conn, &TaskItem { number, ..moving_task.clone() })?;
@@ -724,7 +766,7 @@ fn set_task(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(),
     }
     if line.field == "number" {
         db::sync_next_number(conn, &task.project_id)?;
-        settle_number(conn, &task, &line.clock, summary)?;
+        settle_number(conn, &task, line, summary)?;
     }
     Ok(())
 }
@@ -780,9 +822,39 @@ fn delete(conn: &Connection, line: &Line) -> Result<Outcome, CoreError> {
         }
         _ => {}
     }
+    remove(conn, line)?;
+    Ok(Outcome::Applied)
+}
+
+fn remove(conn: &Connection, line: &Line) -> Result<(), CoreError> {
     record(conn, line, "applied", Shown::text("deleted", &line.entity_id, ""), "")?;
     conn.execute(&format!("DELETE FROM {} WHERE id = ?1", table(&line.entity)?), [&line.entity_id])?;
-    Ok(Outcome::Applied)
+    Ok(())
+}
+
+/// Tasks that someone put in a lane while someone else deleted it go to the backlog, on every
+/// computer by itself. It isn't an edit: a move to another lane wins over it, whenever it was made.
+fn empty_lane(conn: &Connection, line: &Line) -> Result<(), CoreError> {
+    let backlog = db::backlog(conn, &line.project_id)?;
+    if backlog.id == line.entity_id {
+        return Err(CoreError::invalid("The backlog can't be deleted."));
+    }
+    for id in db::task_ids_in_lane(conn, &line.entity_id)? {
+        let moved = Line {
+            entity: "task".into(),
+            entity_id: id.clone(),
+            op: "set".into(),
+            field: "lane_id".into(),
+            new: json!(backlog.id),
+            ..line.clone()
+        };
+        let shown = shown(conn, &moved)?;
+        let task = TaskItem { lane_id: backlog.id.clone(), ..db::task(conn, &id)? }.with_status(backlog.status);
+        db::write_task(conn, &task)?;
+        crate::store::end_claim_if_finished(conn, &task, &line.actor)?;
+        record(conn, &moved, "applied", shown, "Its lane was deleted.")?;
+    }
+    Ok(())
 }
 
 type OrderWriter = fn(&Connection, &[String]) -> Result<(), CoreError>;

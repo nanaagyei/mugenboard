@@ -279,10 +279,18 @@ impl<'a> Outgoing<'a> {
         let key = row_key(&line.entity, &line.entity_id);
         let known = self.known(&key)?;
         if !is_in(self.conn, self.project_id, &line.entity, &line.entity_id)? {
-            if known.is_some() {
-                self.gone(&key, line.at)?;
+            let Some(known) = known else { return Ok(()) };
+            // Edits to a task that was deleted since still count, should someone bring it back.
+            if key.0 == "task" && line.op != "delete" && !apply::exists(self.conn, "task", &key.1)? {
+                if seq > known
+                    && line.project_id == self.project_id
+                    && let Some(new) = self.allowed(kind, line)?
+                {
+                    self.push(line, new);
+                }
+                return Ok(());
             }
-            return Ok(());
+            return self.gone(&key, line.at);
         }
         if known.is_some_and(|known| seq <= known) {
             return Ok(());
@@ -306,6 +314,18 @@ impl<'a> Outgoing<'a> {
         if known.is_none() {
             self.batch.rows.insert(key, Some(seq));
         }
+        self.push(line, new);
+        // Whoever deleted the task doesn't have it any more, so all of it comes with this.
+        if line.op == "restore" && line.entity == "task" {
+            for link in db::item_links(self.conn, Some(&line.entity_id))? {
+                self.batch.rows.insert(row_key("link", &link.id), None);
+            }
+            self.copy("task", &line.entity_id)?;
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, line: &Line, new: Value) {
         let mut out = self.line(&self.circle.clock(&line.clock), "", line.at, &line.entity, &line.entity_id, &line.op);
         out["actor"] = json!(line.actor);
         if !line.field.is_empty() {
@@ -315,7 +335,6 @@ impl<'a> Outgoing<'a> {
             out["new"] = new;
         }
         self.batch.lines.push(out);
-        Ok(())
     }
 
     /// What of a line's new value may go out, or `None` when nothing of the line may.
@@ -352,7 +371,9 @@ impl<'a> Outgoing<'a> {
                     let entity = if *field == "lanes" { "lane" } else { "task" };
                     let mut ids = Vec::new();
                     for id in line.new.as_array().into_iter().flatten().filter_map(Value::as_str) {
-                        if is_in(self.conn, self.project_id, entity, id)? {
+                        // One that was deleted since keeps its place, should it come back.
+                        if is_in(self.conn, self.project_id, entity, id)? || self.known(&row_key(entity, id))?.is_some()
+                        {
                             ids.push(id);
                         }
                     }
@@ -419,6 +440,22 @@ impl<'a> Outgoing<'a> {
         }
         if is_foreign(self.conn, self.project_id, "lane_id", row.get("lane_id").unwrap_or(&Value::Null))? {
             return Ok(());
+        }
+        // The row is copied as it is now, so what it names can be newer than what the others have.
+        if entity == "task" {
+            let named = ["lane_id", "module_id", "cycle_id"].map(|field| (points_at(field), row.get(field)));
+            let mut named: Vec<(String, String)> = named
+                .into_iter()
+                .filter_map(|(entity, id)| Some((entity?.to_string(), id?.as_str()?.to_string())))
+                .collect();
+            named.extend(labels.iter().map(|label| ("label".to_string(), label.clone())));
+            let member = apply::row_map(self.conn, "assignee", id)?.remove("member_id");
+            named.extend(member.iter().filter_map(|id| Some(("member".to_string(), id.as_str()?.to_string()))));
+            for key in named {
+                if self.known(&key)?.is_none() && is_in(self.conn, self.project_id, &key.0, &key.1)? {
+                    self.copy(&key.0, &key.1)?;
+                }
+            }
         }
         let mut clocks = self.clocks(entity, id)?;
         if let Some(moved) = clocks.remove("project_id") {
@@ -507,6 +544,18 @@ impl<'a> Outgoing<'a> {
         Ok(chosen.map(Value::from).or_else(|| row.get("key").cloned()).unwrap_or(json!("")))
     }
 
+    /// An order as it was made. What it doesn't name has its place by age, on every computer.
+    fn chosen_order(&self, entity: &str, id: &str, field: &str, of: &str) -> Result<Vec<String>, CoreError> {
+        let mut ids = newest_order(self.conn, self.circle, entity, id, field)?;
+        let mut here = Vec::new();
+        for id in ids.drain(..) {
+            if is_in(self.conn, self.project_id, of, &id)? {
+                here.push(id);
+            }
+        }
+        Ok(here)
+    }
+
     fn rows(&self, sql: &str) -> Result<Vec<String>, CoreError> {
         let mut statement = self.conn.prepare(sql)?;
         let rows = statement.query_map([self.project_id], |row| row.get(0))?;
@@ -540,12 +589,12 @@ pub(super) fn starting_copy(conn: &Connection, circle: &Circle) -> Result<Batch,
     }
     // The rows carry their places; this says when they were put there.
     if let Some(clock) = out.clocks("project", project_id)?.remove("lanes") {
-        let ids = out.rows("SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order")?;
+        let ids = out.chosen_order("project", project_id, "lanes", "lane")?;
         out.copy_part(0, ("project", project_id), "order", "lanes", json!(ids), &[("lanes", &clock)]);
     }
     for lane in out.rows("SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order, id")? {
         if let Some(clock) = out.clocks("lane", &lane)?.remove("tasks") {
-            let ids = db::task_ids_in_lane(conn, &lane)?;
+            let ids = out.chosen_order("lane", &lane, "tasks", "task")?;
             out.copy_part(0, ("lane", &lane), "order", "tasks", json!(ids), &[("tasks", &clock)]);
         }
     }
@@ -608,6 +657,8 @@ enum Turned {
     Refused(String),
     /// Kept until Mugen is updated here.
     Waiting(String),
+    /// Kept in silence until its task is here again: someone deleted it on this computer.
+    Later,
     /// Nothing to say about it: it's right, and not this sender's to decide.
     Skipped,
 }
@@ -635,13 +686,15 @@ pub(super) fn coming_in(
     }
     let device = db::device_id(conn)?;
     let mut summary = Summary::default();
-    for value in take_waiting(conn, circle)? {
-        let from = value["device"].as_str().unwrap_or_default().to_string();
-        one(conn, circle, &device, &from, &value, copy, &mut summary)?;
-    }
     for value in lines {
         one(conn, circle, &device, from, value, copy, &mut summary)?;
     }
+    // Those of a starting copy are about rows that come with it.
+    for value in take_waiting(conn, circle)? {
+        let from = value["device"].as_str().unwrap_or_default().to_string();
+        one(conn, circle, &device, &from, &value, false, &mut summary)?;
+    }
+    settle_numbers(conn, circle, &mut summary)?;
     if !share.arrived && db::project_exists(conn, project_id)? {
         conn.execute("UPDATE share_project SET arrived = 1 WHERE project_id = ?1", [project_id])?;
     }
@@ -658,9 +711,18 @@ fn one(
     summary: &mut Summary,
 ) -> Result<(), CoreError> {
     let project_id = circle.project_id.as_str();
-    let line = match judge(conn, circle, from, value)? {
-        Ok(line) if copy => Line { member: String::new(), ..line },
+    let judged = match judge(conn, circle, from, value)? {
+        Ok(line) if copy => Ok(Line { member: String::new(), ..line }),
+        Ok(line) => meet_deletes(conn, circle, line)?,
+        Err(turned) => Err(turned),
+    };
+    let line = match judged {
         Ok(line) => line,
+        Err(Turned::Later) => {
+            let id: String = value["id"].as_str().unwrap_or_default().chars().take(MAX_ID).collect();
+            summary.skipped += 1;
+            return keep_waiting(conn, project_id, &id, value);
+        }
         Err(Turned::Skipped) => {
             summary.skipped += 1;
             return Ok(());
@@ -668,7 +730,7 @@ fn one(
         Err(turned) => {
             let id: String = value["id"].as_str().unwrap_or_default().chars().take(MAX_ID).collect();
             let reason = match turned {
-                Turned::Skipped => String::new(),
+                Turned::Skipped | Turned::Later => String::new(),
                 Turned::Refused(reason) => reason,
                 Turned::Waiting(reason) => {
                     keep_waiting(conn, project_id, &id, value)?;
@@ -683,15 +745,196 @@ fn one(
     };
     let is_new = line.op == "create" && !apply::exists(conn, &line.entity, &line.entity_id)?;
     settle_ties(conn, circle, &line)?;
+    // A new number it may get here is news to the others.
+    let before = feed::latest(conn)?;
+    let applied = summary.applied;
+    let comes_back = is_new && line.entity == "task" && !feed::whole_clock(conn, "task", &line.entity_id)?.is_empty();
     apply::take(conn, device, &line, summary)?;
+    if value["op"] == "delete" && line.op == "archive" && summary.applied > applied {
+        apply::record(conn, &line, "applied", Shown::text("deleted", "", ""), "Kept here as archived.")?;
+    }
+    if comes_back && apply::exists(conn, "task", &line.entity_id)? {
+        catch_up(conn, circle, &line.entity_id, summary)?;
+    }
     if is_new && is_in(conn, project_id, &line.entity, &line.entity_id)? {
         // The others have it: from here on, changes to it are enough.
         conn.prepare_cached(
             "INSERT OR IGNORE INTO share_row (project_id, entity, entity_id, seq) VALUES (?1, ?2, ?3, ?4)",
         )?
-        .execute(params![project_id, line.entity, line.entity_id, feed::latest(conn)?])?;
+        .execute(params![project_id, line.entity, line.entity_id, before])?;
     }
     Ok(())
+}
+
+/// Changes meet deletes in another order on every computer, and the board has to end the same. So a
+/// deleted task is an archived one with whatever else was changed, a deleted label or module is on no
+/// task, and a deleted lane's tasks are in the backlog.
+fn meet_deletes(conn: &Connection, circle: &Circle, mut line: Line) -> Result<Result<Line, Turned>, CoreError> {
+    line.shared = true;
+    let is_task = ["task", "assignee"].contains(&line.entity.as_str());
+    if !apply::exists(conn, &line.entity, &line.entity_id)? && !["create", "delete"].contains(&line.op.as_str()) {
+        if is_task {
+            return Ok(Err(Turned::Later));
+        }
+        if !feed::whole_clock(conn, &line.entity, &line.entity_id)?.is_empty() {
+            return Ok(Err(Turned::Skipped));
+        }
+    }
+    if line.entity != "task" {
+        return Ok(Ok(line));
+    }
+    if line.op == "delete" && apply::exists(conn, "task", &line.entity_id)? {
+        line.op = "archive".into();
+    }
+    let is_set = line.op == "set";
+    if is_set && line.field == "status" {
+        // It follows the lane the task is in here, which can be another one by now.
+        line.new = json!(db::task(conn, &line.entity_id)?.status);
+    }
+    for field in ["lane_id", "module_id", "cycle_id", "label_ids"] {
+        let value = if is_set && line.field == field { Some(&mut line.new) } else { None };
+        let value = if line.op == "create" { line.new.get_mut(field) } else { value };
+        let (Some(value), Some(entity)) = (value, points_at(field)) else { continue };
+        if let Value::Array(ids) = value {
+            let mut left = Vec::new();
+            for id in ids.drain(..) {
+                if apply::exists(conn, entity, id.as_str().unwrap_or_default())? {
+                    left.push(id);
+                }
+            }
+            *ids = left;
+        } else if let Some(id) = value.as_str()
+            && !apply::exists(conn, entity, id)?
+        {
+            *value = if entity == "lane" { json!(db::backlog(conn, &circle.project_id)?.id) } else { Value::Null };
+        }
+    }
+    Ok(Ok(line))
+}
+
+/// A task that was deleted here is back, as whoever restored it had it. Edits this computer has and
+/// they didn't went with the task; the feed still knows them.
+fn catch_up(conn: &Connection, circle: &Circle, task: &str, summary: &mut Summary) -> Result<(), CoreError> {
+    let edits = discard::lines(
+        conn,
+        "entity IN ('task', 'assignee') AND entity_id = ?1 AND op = 'set' ORDER BY clock",
+        params![task],
+    )?;
+    for (_, line) in edits {
+        let clock = circle.clock(&line.clock);
+        let travels = kind(&line.entity).is_some_and(|kind| kind.open.contains(&line.field.as_str()));
+        if !travels || clock <= feed::current_clock(conn, &line.entity, task, &line.field)? {
+            continue;
+        }
+        let line = Line { project_id: circle.project_id.clone(), clock, ..line };
+        if let Ok(line) = meet_deletes(conn, circle, line)? {
+            match apply::set(conn, &line, summary) {
+                // It no longer fits, like any change that comes too late.
+                Err(CoreError::InvalidInput { .. } | CoreError::NotFound { .. }) => continue,
+                done => done?,
+            }
+            feed::bump_clock(conn, &line.entity, task, &line.field, &line.clock)?;
+        }
+    }
+    Ok(())
+}
+
+/// Two people who made a task at the same moment gave it the same number. The older task keeps it.
+/// The computer that gave the other its number gives it a new one, and nobody else does; for one
+/// that has left the project, the first of those that are in.
+fn settle_numbers(conn: &Connection, circle: &Circle, summary: &mut Summary) -> Result<(), CoreError> {
+    let shared: Vec<(String, i64)> = conn
+        .prepare_cached(
+            "SELECT id, number FROM task WHERE project_id = ?1 AND number IN
+                 (SELECT number FROM task WHERE project_id = ?1 GROUP BY number HAVING COUNT(*) > 1)
+             ORDER BY number, created_at, id",
+        )?
+        .query_map([&circle.project_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for pair in shared.windows(2).filter(|pair| pair[0].1 == pair[1].1) {
+        let id = &pair[1].0;
+        let given = circle.clock(&feed::current_clock(conn, "task", id, "number")?);
+        let giver = given.rsplit_once('-').map(|(_, computer)| computer.to_string());
+        let giver = giver.filter(|computer| circle.current.contains(computer)).or(circle.current.first().cloned());
+        if giver.as_ref() == Some(&circle.me) {
+            apply::renumber(conn, id, summary)?;
+        }
+    }
+    Ok(())
+}
+
+/// What everyone's computer works out by itself after changes came in.
+pub(super) fn settle(conn: &Connection, circle: &Circle) -> Result<(), CoreError> {
+    settle_numbers(conn, circle, &mut Summary::default())?;
+    settle_orders(conn, circle)
+}
+
+/// Puts lanes and tasks in the order everyone sees: the newest one someone made, then what it doesn't
+/// name by age. `apply` leaves those where they were, which is another place on every computer.
+fn settle_orders(conn: &Connection, circle: &Circle) -> Result<(), CoreError> {
+    let project_id = circle.project_id.as_str();
+    let ids = |sql: &str, id: &str| -> Result<Vec<String>, CoreError> {
+        Ok(conn.prepare_cached(sql)?.query_map([id], |row| row.get(0))?.collect::<Result<_, _>>()?)
+    };
+    let in_order = |entity: &str, id: &str, field: &str, rest: Vec<String>| -> Result<Vec<String>, CoreError> {
+        let wanted = newest_order(conn, circle, entity, id, field)?;
+        let mut all: Vec<String> = wanted.into_iter().filter(|id| rest.contains(id)).collect();
+        all.extend(rest.into_iter().filter(|id| !all.contains(id)).collect::<Vec<_>>());
+        Ok(all)
+    };
+    let here = ids("SELECT id FROM lane WHERE project_id = ?1 ORDER BY sort_order", project_id)?;
+    // Without an order of their own yet, lanes stand as they were made.
+    let lanes = match newest_order(conn, circle, "project", project_id, "lanes")?.is_empty() {
+        true => here.clone(),
+        false => {
+            let rest = ids("SELECT id FROM lane WHERE project_id = ?1 ORDER BY id", project_id)?;
+            in_order("project", project_id, "lanes", rest)?
+        }
+    };
+    if lanes != here {
+        db::write_lane_order(conn, &lanes)?;
+    }
+    for lane in lanes {
+        let by_age = ids("SELECT id FROM task WHERE lane_id = ?1 ORDER BY created_at, id", &lane)?;
+        let tasks = in_order("lane", &lane, "tasks", by_age)?;
+        if tasks != ids("SELECT id FROM task WHERE lane_id = ?1 ORDER BY sort_order, rowid", &lane)? {
+            db::write_task_order(conn, &tasks)?;
+        }
+    }
+    Ok(())
+}
+
+/// The order that counts, as its line had it.
+fn newest_order(
+    conn: &Connection,
+    circle: &Circle,
+    entity: &str,
+    id: &str,
+    field: &str,
+) -> Result<Vec<String>, CoreError> {
+    let newest = circle.clock(&feed::current_clock(conn, entity, id, field)?);
+    let time = newest.rsplit_once('-').map_or("", |(time, _)| time);
+    let made: Vec<(String, String)> = conn
+        .prepare_cached(
+            "SELECT clock, new FROM change_feed
+             WHERE entity = ?1 AND entity_id = ?2 AND op = 'order' AND field = ?3 AND clock LIKE ?4 || '-%'",
+        )?
+        .query_map(params![entity, id, field, time], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let found = made.into_iter().find(|(clock, _)| circle.clock(clock) == newest).map(|(_, new)| new);
+    // One from a starting copy has the clock of the copy.
+    let found = match found {
+        Some(new) => Some(new),
+        None => conn
+            .prepare_cached(
+                "SELECT new FROM change_feed
+                 WHERE entity = ?1 AND entity_id = ?2 AND op = 'order' AND field = ?3 AND origin LIKE '%/' || ?3
+                 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([entity, id, field], |row| row.get(0))
+            .optional()?,
+    };
+    Ok(found.and_then(|new: String| serde_json::from_str(&new).ok()).unwrap_or_default())
 }
 
 /// Two edits made in the same moment are ordered by the computers' ids, and the others know this one
@@ -795,6 +1038,10 @@ fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Resul
                         if let Some(id) = row.get(end).and_then(Value::as_str)
                             && !is_in(conn, project_id, "task", id)?
                         {
+                            // It comes again if its task does.
+                            if !apply::exists(conn, "task", id)? && !feed::whole_clock(conn, "task", id)?.is_empty() {
+                                return Ok(Err(Turned::Skipped));
+                            }
                             return Ok(refused(OUTSIDE));
                         }
                     }
@@ -860,6 +1107,7 @@ fn keep_reason(conn: &Connection, project_id: &str, from: &str, id: &str, reason
         new: Value::Null,
         member: String::new(),
         clocks: BTreeMap::new(),
+        shared: true,
     };
     apply::record(conn, &line, "refused", Shown::text("shared change", "", ""), reason)
 }
@@ -876,6 +1124,24 @@ fn keep_waiting(conn: &Connection, project_id: &str, id: &str, value: &Value) ->
     Ok(())
 }
 
+/// Every line that waits here, for the copy someone with a newer version may get.
+pub(super) fn all_waiting(conn: &Connection, project_id: &str) -> Result<Vec<Value>, CoreError> {
+    let kept: Vec<String> = conn
+        .prepare_cached("SELECT line FROM share_waiting WHERE project_id = ?1 ORDER BY rowid")?
+        .query_map([project_id], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(kept.iter().filter_map(|text| serde_json::from_str(text).ok()).collect())
+}
+
+/// They are judged once the project is here, like any that waited.
+pub(super) fn keep_all_waiting(conn: &Connection, project_id: &str, lines: &[Value]) -> Result<(), CoreError> {
+    for line in lines {
+        let id: String = line["id"].as_str().unwrap_or_default().chars().take(MAX_ID).collect();
+        keep_waiting(conn, project_id, &id, line)?;
+    }
+    Ok(())
+}
+
 /// Lines an earlier version couldn't read and this one can. They are judged like any other.
 fn take_waiting(conn: &Connection, circle: &Circle) -> Result<Vec<Value>, CoreError> {
     let project_id = circle.project_id.as_str();
@@ -887,8 +1153,14 @@ fn take_waiting(conn: &Connection, circle: &Circle) -> Result<Vec<Value>, CoreEr
     for (id, text) in kept {
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let from = value["device"].as_str().unwrap_or_default().to_string();
-        if matches!(judge(conn, circle, &from, &value)?, Err(Turned::Waiting(_))) {
-            continue;
+        match judge(conn, circle, &from, &value)? {
+            Err(Turned::Waiting(_)) => continue,
+            Ok(line) => {
+                if let Err(Turned::Later) = meet_deletes(conn, circle, line)? {
+                    continue;
+                }
+            }
+            Err(_) => {}
         }
         conn.prepare_cached("DELETE FROM share_waiting WHERE project_id = ?1 AND id = ?2")?
             .execute([project_id, &id])?;

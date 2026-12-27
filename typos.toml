@@ -1,6 +1,6 @@
 # Words the spell checker doesn't know but are right here.
 [files]
-extend-exclude = ["*.resx", "*.lock", "package-lock.json", "windows/src/OpenBoard.Core/EmojiData.cs", "mac/Sources/OpenBoard/Emoji*.swift", "*.svg"]
+extend-exclude = ["*.resx", "*.lock", "package-lock.json", "windows/src/OpenBoard.Core/EmojiData.cs", "mac/Sources/OpenBoard/Emoji*.swift", "*.svg", "core/src/share/format.json"]
 
 [default.extend-words]
 gam = "gam"

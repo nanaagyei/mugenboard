@@ -133,6 +133,8 @@ struct Stored {
 pub(crate) struct Computer {
     pub device: Device,
     pub person: String,
+    /// The computer that let it in; its own id for the first one.
+    pub by: String,
     /// The entry that let it in.
     pub since: u64,
     /// The entry that removed it, and its last batch that counts.
@@ -288,7 +290,7 @@ impl Members {
             self.number.clone_from(number);
             self.project = Some(*project);
             self.people.insert(person.clone(), true);
-            self.let_in(n, person, computer)?;
+            self.let_in(n, &body.by, person, computer)?;
             return self.new_key(n, key);
         }
         let Some(signer) = self.person_at(&body.by).map(str::to_string) else {
@@ -325,7 +327,7 @@ impl Members {
                     _ => {}
                 }
                 self.people.entry(person.clone()).or_insert(false);
-                self.let_in(n, person, computer)?;
+                self.let_in(n, &body.by, person, computer)?;
                 let Some(key) = self.keys.last_mut() else { return refused("The project has no key.") };
                 key.locked.insert(computer.id(), locked.clone());
             }
@@ -354,7 +356,7 @@ impl Members {
         self.people.contains_key(person) || self.computers.values().any(|computer| computer.person == person)
     }
 
-    fn let_in(&mut self, n: u64, person: &str, device: &Device) -> Result<(), Broken> {
+    fn let_in(&mut self, n: u64, by: &str, person: &str, device: &Device) -> Result<(), Broken> {
         let taken = self.computers.values().any(|other| {
             [other.device.sign, other.device.open].iter().any(|key| *key == device.sign || *key == device.open)
         });
@@ -362,7 +364,7 @@ impl Members {
         if taken || self.computers.contains_key(&id) {
             return refused("This computer was in the project before. It needs new keys to come back.");
         }
-        let computer = Computer { device: device.clone(), person: person.into(), since: n, until: None };
+        let computer = Computer { device: device.clone(), person: person.into(), by: by.into(), since: n, until: None };
         self.computers.insert(id, computer);
         Ok(())
     }

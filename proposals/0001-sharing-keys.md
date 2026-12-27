@@ -185,7 +185,27 @@ The boundary treats who sent something as already proven. Now that it can be, th
 
 It also has to cover edits older than the sharing, which can carry the ids of your other computers.
 
-Issue #33 needs its routes to refuse writes based on an old member list, for entries and for batches. Otherwise someone who hasn't seen a removal could still send with the old key. `git push` works this way already; the relay has to check.
+The sync engine (`share/sync.rs`) needs its routes to refuse writes based on an old member list, for entries and for batches. Otherwise someone who hasn't seen a removal could still send with the old key. `git push` works this way already; the relay has to check.
+
+## Sending and getting
+
+A route stores entries, batches, one starting copy, and requests to join. It can read none of it. One round reads the member list, then the batches, hands out a starting copy to someone this computer let in, makes a new key if one is due, and sends. A round can stop anywhere, and the next one goes on.
+
+- **A batch says which batches its sender had from everyone else,** inside the encrypted part. It waits until those are here. So a change never arrives before what it builds on, even if the route keeps only the batches of one computer in order. A route that holds one back is noticed as soon as someone builds on it.
+- **A damaged or forged batch is passed over, with the reason.** One from a newer Mugen, or one that waits for another, keeps its place and is read again.
+- **An answer that got lost is never guessed at.** The same batch goes out again, and the others recognize it.
+- **A list that got shorter where it's stored stops sending.**
+
+Two people can change the same thing while neither sees the other. Every computer has to end with the same board, whatever came first:
+
+| At the same time | Everyone ends with |
+|---|---|
+| Two edits of one field | The newest. The other is in History |
+| A task is edited and deleted | It's archived, with the edit. Whoever deleted it doesn't have it, until someone restores it |
+| A label or module is used and deleted | It's deleted |
+| A task is put in a lane that is deleted | It's in the backlog |
+| Two tasks get one number | The older keeps it. The computer that gave out the other number changes it |
+| Two orders of a lane | The newest. Tasks it doesn't name follow by age |
 
 ## The code
 
@@ -197,6 +217,7 @@ All of this is built, with its tests. Nothing in the apps uses it yet, and none 
 4. `share/invite.rs`: links, requests, and the code.
 5. `share/circle.rs`: all of it together, for one project on one computer.
 6. The three changes to `scope.rs`.
+7. `share/sync.rs`: the engine, and what a way to travel has to offer. Only the tests have one so far.
 
 `share/crypto.rs` is the only file that calls the libraries. Start there.
 
@@ -205,7 +226,8 @@ Tests, besides the ones in the issue:
 - Every byte of an entry, a batch, and a link flipped once: always refused, never a crash.
 - An entry from a member, a removed owner, and a computer of another project.
 - Random orders of inviting, adding, and removing. In every state, someone who is out can open none of the newer batches.
-- Fixed examples of each encryption step, so a later version still reads what this one wrote. Whole entries and batches get theirs with #33, once they are really stored somewhere.
+- Fixed examples of each encryption step, so a later version still reads what this one wrote. The same for a whole entry and a whole batch.
+- Three boards with random edits, lost and doubled batches, and restarts: always identical at the end.
 - Every rule was taken out once to see a test fail.
 
 Private keys and links have no `Debug` output, so they can't end up in a log, and errors never say why something didn't open.

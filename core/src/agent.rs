@@ -2041,6 +2041,7 @@ pub enum Command {
     Agents(Vec<String>),
     /// `mugen github …`, its words as given.
     GitHub(Vec<String>),
+    Share(Vec<String>),
     /// Delete needs `--yes`; without it the command explains instead.
     Refused(String),
 }
@@ -2061,6 +2062,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     }
     if command == "agents" {
         return Ok(Command::Agents(rest.to_vec()));
+    }
+    if command == "share" {
+        return Ok(Command::Share(rest.to_vec()));
     }
     if command == "github" {
         return Ok(Command::GitHub(rest.to_vec()));

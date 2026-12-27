@@ -321,6 +321,7 @@ pub(crate) fn lines(
                 new: value(row.get(12)?),
                 member: row.get(13)?,
                 clocks: BTreeMap::new(),
+                shared: false,
             },
         ))
     })?;
