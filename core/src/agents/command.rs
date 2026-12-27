@@ -94,7 +94,7 @@ mod tests {
         let store = ProjectStore::open(":memory:".into()).unwrap();
         let project = store.create_project("Website".into()).unwrap();
         let run = |words: &[&str]| run(&store, &words.iter().map(|word| word.to_string()).collect::<Vec<_>>());
-        let added = run(&["add", "aider", "/opt/my tools/aider", "--open", "--message", "--open", "{brief}"]).unwrap();
+        let added = run(&["add", "aider", "aider", "--open", "--message", "--open", "{brief}"]).unwrap();
         assert_eq!(added["open"], json!(["--message", "{brief}"]));
         assert_eq!(run(&["default", "aider", "--project", &project.key]).unwrap()["agent"], "aider");
         assert_eq!(run(&["default", "none", "--project", &project.key]).unwrap()["agent"], Value::Null);

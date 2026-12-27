@@ -333,6 +333,9 @@ impl AgentHub {
 mod tests {
     use super::*;
 
+    /// A full path with a space in it.
+    const PROGRAM: &str = if cfg!(windows) { r"C:\my tools\agent.exe" } else { "/opt/my tools/agent" };
+
     fn hub() -> Arc<AgentHub> {
         AgentHub::new(ProjectStore::open(":memory:".into()).unwrap())
     }
@@ -369,10 +372,10 @@ mod tests {
     #[test]
     fn an_agent_of_your_own_is_one_program_and_separate_words() {
         let hub = hub();
-        let saved = hub.save_profile(own("Mine", " /opt/my tools/agent ")).unwrap();
+        let saved = hub.save_profile(own("Mine", &format!(" {PROGRAM} "))).unwrap();
         assert_eq!((saved.id.as_str(), saved.name.as_str()), ("mine", "mine"));
-        assert_eq!((saved.program.as_str(), saved.open), ("/opt/my tools/agent", vec![BRIEF.to_string()]));
-        assert_eq!(hub.profiles().unwrap().last().unwrap().program, "/opt/my tools/agent");
+        assert_eq!((saved.program.as_str(), saved.open), (PROGRAM, vec![BRIEF.to_string()]));
+        assert_eq!(hub.profiles().unwrap().last().unwrap().program, PROGRAM);
         let named = hub.save_profile(AgentProfile { name: "My Tool".into(), ..own("", "x") }).unwrap();
         assert_eq!((named.id.as_str(), named.name.as_str()), ("my-tool", "My Tool"));
         for (wrong, why) in [
@@ -392,7 +395,7 @@ mod tests {
         let hub = hub();
         let project = hub.store.create_project("Website".into()).unwrap().id;
         let before = hub.store.changes_for(0, 500, "", "").unwrap().len();
-        hub.save_profile(own("secret-tool", "/opt/secret-tool")).unwrap();
+        hub.save_profile(own("secret-tool", "secret-tool")).unwrap();
         hub.set_default_agent(Some("secret-tool".into())).unwrap();
         hub.set_project_agent(project, Some("secret-tool".into())).unwrap();
         assert_eq!(hub.store.changes_for(0, 500, "", "").unwrap().len(), before, "nothing for sync to send");
@@ -449,7 +452,7 @@ mod tests {
         fn each_program_is_installed_missing_or_not_working() {
             let folder = Folder::new();
             let claude = folder.program("my bin/claude", "echo '2.1.358 (Claude Code)'");
-            folder.program("my bin/codex", "sleep 20");
+            folder.program("my bin/codex", "/bin/sleep 20");
             folder.program("my bin/opencode", "echo 'no license' >&2; exit 3");
             std::fs::write(folder.0.join("my bin/gemini"), "not a program").unwrap();
             let hub = hub();
