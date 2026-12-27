@@ -1,0 +1,11 @@
+# How the generated release notes group the merged pull requests.
+changelog:
+  categories:
+    - title: Breaking changes
+      labels: [breaking]
+    - title: New
+      labels: [enhancement]
+    - title: Fixed
+      labels: [bug]
+    - title: Everything else
+      labels: ["*"]

@@ -20,6 +20,12 @@ use crate::transfer::ImportMode;
 
 const AGENTS_MD: &str = include_str!("../../AGENTS.md");
 /// Where the guide ends in `AGENTS.md`; what follows is for people and agents changing OpenBoard's code.
+/// The app's version, stamped by the release build (`OPENBOARD_VERSION`).
+const VERSION: &str = match option_env!("OPENBOARD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 const GUIDE_END: &str = "<!-- The app's built-in guide";
 
 /// The guide for agents, shown by `openboard help` and sent to MCP clients when they connect: the
@@ -1763,7 +1769,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
             Ok(json!({
                 "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "openboard", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "openboard", "version": VERSION },
                 "instructions": guide(),
             }))
         }
@@ -3062,6 +3068,7 @@ mod tests {
         let store = store();
         let init = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "openboard");
+        assert_eq!(init["result"]["serverInfo"]["version"], VERSION);
         assert!(init["result"]["instructions"].as_str().unwrap().contains("WEB-12"));
         assert!(handle_mcp(&store, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
 
