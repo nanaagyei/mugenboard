@@ -21,7 +21,8 @@ else
     echo "Install libgtk-4-dev (Ubuntu/Debian), gtk4 (Arch), or gtk4-devel (Fedora)." >&2
     exit 1
   fi
-  cargo build --release --locked
+  # Keeps the name of the home folder out of the executable, in case it's passed on.
+  CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release --locked
   binary=target/release/openboard icon=../site/shared/icons/mugen-dark.png
 fi
 
