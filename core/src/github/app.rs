@@ -1,4 +1,4 @@
-//! GitHub as an app shows it: one object the Mac app calls, and the words its screens share with
+//! GitHub as an app shows it: one object the Mac and Windows apps call, and the words its screens share with
 //! the Linux app. Calls that reach GitHub or run Git take their time and open a store of their
 //! own (`GitHub::sync` says why); an app makes them off its main thread.
 
@@ -15,7 +15,7 @@ use crate::store::ProjectStore;
 use crate::worktree;
 
 /// A failure without what is for the command only, and what would help.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubProblem {
     pub message: String,
     /// Mugen may not use the repository: offer `access_url`.
@@ -35,14 +35,14 @@ pub fn explain_github_problem(message: &str) -> GitHubProblem {
     GitHubProblem { message, needs_access, needs_sign_in }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubAccount {
     pub login: String,
     /// Signed in through the `gh` command, which has no list of chosen repositories.
     pub uses_gh: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubCode {
     pub code: String,
     pub url: String,
@@ -51,20 +51,20 @@ pub struct GitHubCode {
     pub interval: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubRepository {
     pub name: String,
     pub is_private: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubIssue {
     pub number: i64,
     pub title: String,
     pub labels: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubPreview {
     pub repository: String,
     pub issues: Vec<GitHubIssue>,
@@ -72,14 +72,15 @@ pub struct GitHubPreview {
     pub already_linked: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubLink {
     pub repository: String,
     /// Why the last sync failed, or nothing.
     pub problem: Option<GitHubProblem>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GitHubPullState {
     Draft,
     Open,
@@ -89,7 +90,7 @@ pub enum GitHubPullState {
     Closed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubPull {
     pub number: i64,
     pub title: String,
@@ -98,7 +99,7 @@ pub struct GitHubPull {
 }
 
 /// What a task has on GitHub and in Git. Tasks without any of it aren't listed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubTask {
     /// `#24`, or empty.
     pub issue: String,
@@ -160,7 +161,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl GitHubHub {
-    fn with(github: GitHub, store: Arc<ProjectStore>, path: String) -> Arc<Self> {
+    pub(crate) fn with(github: GitHub, store: Arc<ProjectStore>, path: String) -> Arc<Self> {
         Arc::new(GitHubHub { github, store, path, code: Mutex::default(), previews: Mutex::default() })
     }
 

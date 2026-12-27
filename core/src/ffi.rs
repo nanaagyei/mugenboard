@@ -15,7 +15,7 @@
 //! `storage`, `not_found`, `invalid_input`, `import` (the [`CoreError`] cases), and `bad_call` for a
 //! method or argument the bridge doesn't know.
 //!
-//! Methods starting with `hub_` are the connector hub's. Any call that can take a while goes through
+//! Methods starting with `hub_` are the connector hub's, those with `github_` the GitHub hub's. Any call that can take a while goes through
 //! `job_start` with `{"method", "args"}` instead, which answers at once ([`jobs`]).
 
 use std::ffi::{CStr, CString, c_char};
@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 
 use crate::connector::app::ConnectorHub;
 use crate::error::CoreError;
+use crate::github::app::{GitHubHub, explain_github_problem};
 use crate::model::{
     AgentSession, Cycle, LinkKind, Module, NewProject, PinKind, Project, TaskItem, TaskLabel, TaskStatus,
 };
@@ -52,13 +53,15 @@ pub struct StoreHandle {
 struct Core {
     store: Arc<ProjectStore>,
     hub: Arc<ConnectorHub>,
+    github: Arc<GitHubHub>,
 }
 
 impl StoreHandle {
     fn open(path: String) -> Result<StoreHandle, CoreError> {
         let store = ProjectStore::open(path.clone())?;
-        let hub = ConnectorHub::new(Arc::clone(&store), path);
-        Ok(StoreHandle { core: Core { store, hub }, jobs: Jobs::default() })
+        let hub = ConnectorHub::new(Arc::clone(&store), path.clone());
+        let github = GitHubHub::new(Arc::clone(&store), path);
+        Ok(StoreHandle { core: Core { store, hub, github }, jobs: Jobs::default() })
     }
 
     fn call(&self, method: &str, args: &Value) -> Value {
@@ -93,9 +96,12 @@ impl StoreHandle {
 
 impl Core {
     fn call(&self, method: &str, args: &Value, job: &Job) -> Value {
-        match method.strip_prefix("hub_") {
-            Some(op) => answer(hub_call(&self.hub, op, args, job)),
-            None => call(&self.store, method, args),
+        if let Some(op) = method.strip_prefix("hub_") {
+            answer(hub_call(&self.hub, op, args, job))
+        } else if let Some(op) = method.strip_prefix("github_") {
+            answer(github_call(&self.github, op, args))
+        } else {
+            call(&self.store, method, args)
         }
     }
 }
@@ -220,6 +226,7 @@ fn hub_call(h: &ConnectorHub, op: &str, args: &Value, job: &Job) -> Result<Resul
             Ok(json!(true))
         }
         "generation" => Ok(json!(h.generation())),
+        "github_checked" => Ok(json!(h.github_checked())),
         "list" => to_json(h.list()),
         "get" => to_json(h.get(id()?)),
         "project" => to_json(h.project(id()?, a.get("project_id")?)),
@@ -244,6 +251,46 @@ fn hub_call(h: &ConnectorHub, op: &str, args: &Value, job: &Job) -> Result<Resul
         }
         "log" => to_json(h.log(id()?)),
         _ => return Err(format!("Unknown connector operation '{op}'.")),
+    })
+}
+
+/// Runs `op` (a method without its `github_`) on the GitHub hub the Mac app uses through UniFFI. All
+/// but `access_url` and the last five reach GitHub, the password store, or Git: `job_start` is for those. The sign-in
+/// never comes out, only who it is.
+fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+    let a = Args(args);
+    let project = || a.get::<String>("project_id");
+    let task = || a.get::<String>("task_id");
+    Ok(match op {
+        "access_url" => Ok(json!(h.access_url())),
+        "account" => to_json(h.account()),
+        "begin_sign_in" => to_json(h.begin_sign_in()),
+        "poll_sign_in" => to_json(h.poll_sign_in()),
+        "sign_in_with_gh" => h.sign_in_with_gh().map(|_| json!(true)),
+        "sign_out" => h.sign_out().map(|_| json!(true)),
+        "repositories" => to_json(h.repositories()),
+        "link" => h.link(project()?, a.get("repository")?).map(|_| json!(true)),
+        "preview" => to_json(h.preview(project()?)),
+        "import" => to_json(h.import_issues(project()?, a.get("numbers")?)),
+        "sync" => to_json(h.sync_now(project()?)),
+        "create_issue" => h.create_issue(task()?).map(|_| json!(true)),
+        "start_work" => to_json(h.start_work(task()?, a.get("branch")?, a.get("offline")?)),
+        "suggested_branch" => to_json(h.suggested_branch(task()?)),
+        "unlink" => h.unlink(project()?).map(|_| json!(true)),
+        "links" => {
+            let mut links = serde_json::Map::new();
+            for id in a.get::<Vec<String>>("project_ids")? {
+                match h.repository_link(id.clone()) {
+                    Ok(Some(link)) => drop(links.insert(id, json!(link))),
+                    Ok(None) => {}
+                    Err(error) => return Ok(Err(error)),
+                }
+            }
+            Ok(Value::Object(links))
+        }
+        "tasks" => to_json(h.tasks(a.get("project_ids")?)),
+        "explain" => Ok(json!(explain_github_problem(&a.get::<String>("message")?))),
+        _ => return Err(format!("Unknown GitHub operation '{op}'.")),
     })
 }
 
@@ -497,6 +544,7 @@ unsafe fn optional_text(value: *const c_char) -> Result<Option<String>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::testing::{FakeGitHub, signed_in};
     use crate::store::IN_MEMORY;
 
     fn store() -> Arc<ProjectStore> {
@@ -776,7 +824,6 @@ mod tests {
     }
 
     /// Asks for a job's state until `until` likes it.
-    #[cfg(unix)]
     fn wait_for(handle: &StoreHandle, job: &Value, until: impl Fn(&Value) -> bool) -> Value {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
@@ -834,6 +881,56 @@ mod tests {
         assert_eq!(handle.call("job_pause", &Value::Null)["error"]["kind"], "bad_call");
         assert!(asked.elapsed() < std::time::Duration::from_secs(20), "nothing waited for the program");
         drop(handle);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn github_goes_through_jobs_from_linking_to_syncing_and_keeps_the_sign_in_to_itself() {
+        let root = std::env::temp_dir().join(format!("openboard-ffi-github-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("board.sqlite").to_string_lossy().into_owned();
+        let mut handle = StoreHandle::open(path.clone()).unwrap();
+        let fake = FakeGitHub::new();
+        let store = Arc::clone(&handle.core.store);
+        handle.core.github = GitHubHub::with(signed_in(&fake.url), Arc::clone(&store), path);
+        let project = store.create_project("Website".into()).unwrap();
+        let numbers = ["Header", "Footer"].map(|title| fake.repo().add(title, "", &["bug"]));
+        let of = json!({ "project_id": project.id });
+        let ids = json!({ "project_ids": [project.id] });
+        let job = |method: &str, args: &Value| {
+            let job = ok(handle.call("job_start", &json!({ "method": method, "args": args })));
+            wait_for(&handle, &job, |state| state["done"] == true)["answer"].clone()
+        };
+
+        assert_eq!(ok(handle.call("github_links", &ids)), json!({}));
+        store.set_github_repository(&project.id, Some("ama/site")).unwrap();
+        let link = json!({ (project.id.as_str()): { "repository": "ama/site", "problem": null } });
+        assert_eq!(ok(handle.call("github_links", &ids)), link);
+        let shown = ok(job("github_preview", &of));
+        assert_eq!((shown["issues"][0]["labels"].clone(), shown["already_linked"].clone()), (json!(["bug"]), json!(0)));
+        let wanted = json!({ "project_id": project.id, "numbers": [numbers[0]] });
+        assert_eq!(ok(job("github_import", &wanted)), 1);
+        assert_eq!(job("github_import", &wanted)["error"]["kind"], "invalid_input");
+        fake.repo().edit(numbers[0], json!({ "title": "Header, fixed" }));
+        assert_eq!(ok(job("github_sync", &of)), json!(["1 work item updated from GitHub."]));
+
+        let tasks = ok(handle.call("github_tasks", &ids));
+        let (id, task) = tasks.as_object().unwrap().iter().next().unwrap();
+        assert_eq!((task["issue"].clone(), task["pull"].clone()), (json!("#1"), Value::Null));
+        let branch = ok(handle.call("github_suggested_branch", &json!({ "task_id": id })));
+        assert_eq!(branch, "fix/1-header-fixed");
+        ok(handle.call("github_unlink", &of));
+        assert_eq!(ok(handle.call("github_links", &ids)), json!({}));
+
+        let help = ok(handle.call("github_explain", &json!({ "message": "GitHub isn't connected. Run `mugen x`." })));
+        assert_eq!(
+            (help["message"].clone(), help["needs_sign_in"].clone()),
+            (json!("GitHub isn't connected."), json!(true))
+        );
+        assert_eq!(handle.call("github_token", &Value::Null)["error"]["kind"], "bad_call");
+        assert_eq!(ok(handle.call("hub_github_checked", &Value::Null)), Value::Null);
+        // Windows doesn't remove a file that is still open.
+        drop((handle, store));
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -249,7 +249,7 @@ public class ConnectorTests
     {
         using var temp = new TempStore();
         var connectors = Added(temp, new List<string>());
-        var found = SettingEntry.Matching("repository", connectors.All).Single();
+        var found = SettingEntry.Matching("repository", connectors.All).Single(entry => entry.Pane == SettingsTab.Connectors);
         Assert.Equal((SettingsTab.Connectors, "Repository", "Connectors › Fixture"), (found.Pane, found.Title, found.Location));
         Assert.Equal("fixture", SettingEntry.ConnectorOf(found.Id));
         Assert.Contains(SettingEntry.Matching("fixture", connectors.All), entry => entry.Id == SettingEntry.ConnectorId("fixture"));

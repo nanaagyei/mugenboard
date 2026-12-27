@@ -64,6 +64,7 @@ public enum Presentation
 {
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
+    GitHub, StartWork, CreateIssue, GitHubNotice,
 }
 
 public interface IPager
@@ -87,7 +88,7 @@ public sealed class InstantPager : IPager
     public string? CurrentId(AppModel model) => anchor ?? (model.ProjectDraft is not null ? AppModel.DraftId : model.SpaceId);
 }
 
-public sealed class AppModel : INotifyPropertyChanged
+public sealed partial class AppModel : INotifyPropertyChanged
 {
     public const string DraftId = "new-project";
 
@@ -123,6 +124,7 @@ public sealed class AppModel : INotifyPropertyChanged
         StorePath = storePath;
         Settings = settings;
         Connectors = new ConnectorsModel(store, message => ErrorMessage = message);
+        GitHub = new GitHubModel(store);
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -525,6 +527,7 @@ public sealed class AppModel : INotifyPropertyChanged
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
+        ReloadGitHub();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));
@@ -845,6 +848,10 @@ public sealed class AppModel : INotifyPropertyChanged
         : IsCreatingModule ? Presentation.NewModule
         : IsShowingProjectList ? Presentation.ProjectList
         : ConnectorAsking is not null ? Presentation.ConnectorQuestion
+        : GitHubProject is not null ? Presentation.GitHub
+        : TaskStartingWork is not null ? Presentation.StartWork
+        : TaskBecomingIssue is not null ? Presentation.CreateIssue
+        : GitHubNotice is not null ? Presentation.GitHubNotice
         : null;
 
     private bool isClosingPresentations;
@@ -872,6 +879,10 @@ public sealed class AppModel : INotifyPropertyChanged
             if (kept != Presentation.NewModule) IsCreatingModule = false;
             if (kept != Presentation.ProjectList) IsShowingProjectList = false;
             if (kept != Presentation.ConnectorQuestion) ConnectorAsking = null;
+            if (kept != Presentation.GitHub) GitHubProject = null;
+            if (kept != Presentation.StartWork) TaskStartingWork = null;
+            if (kept != Presentation.CreateIssue) TaskBecomingIssue = null;
+            if (kept != Presentation.GitHubNotice) GitHubNotice = null;
         }
         finally
         {
@@ -899,6 +910,10 @@ public sealed class AppModel : INotifyPropertyChanged
         IsCreatingModule = false;
         IsShowingProjectList = false;
         ConnectorAsking = null;
+        GitHubProject = null;
+        TaskStartingWork = null;
+        TaskBecomingIssue = null;
+        GitHubNotice = null;
         Changed(nameof(OpenPresentation));
     }
 

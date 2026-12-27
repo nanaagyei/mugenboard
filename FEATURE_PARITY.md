@@ -28,7 +28,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 127 | 11 | 13 | 151 |
-| Windows | 101 | 23 | 27 | 151 |
+| Windows | 105 | 24 | 22 | 151 |
 | Linux | 64 | 55 | 32 | 151 |
 
 Headline gaps:
@@ -37,7 +37,7 @@ Headline gaps:
   notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
-- **Windows** matches macOS on everyday features and on connectors. GitHub, people, agents, and
+- **Windows** matches macOS on everyday features, connectors, and GitHub. People, agents, and
   shared projects are only in the command: `core/src/ffi.rs` doesn't have those hubs yet. Its notes
   don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
@@ -181,11 +181,11 @@ Headline gaps:
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
 | Outside (connector) links shown on a task | ✅ read-only chips; click opens URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
-| GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ❌ CLI (`mugen github login`, `status`, `logout`) | ✅ Settings › GitHub, with the code to copy |
-| Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ❌ CLI (`mugen github link`, `import`) | ✅ Project Settings › GitHub: search, tick issues, filter by label |
-| Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ❌ CLI (`mugen github sync`, `create`); projects linked there sync once a minute while the app is open | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
-| Start Work (a branch in its own folder) | ◐ ⌃⌘B or the task panel; removing the folder is CLI only (`mugen remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
-| Pull request state on a task, Done when it merges | ✅ on cards and in the task panel | ❌ CLI (`mugen github sync --follow`, `show`) | ✅ on cards and in the task panel |
+| GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy |
+| Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ✅ Project Settings › GitHub, Ctrl+Alt+G: search, tick issues, filter by label | ✅ Project Settings › GitHub: search, tick issues, filter by label |
+| Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ✅ once a minute while the app is open, Sync with GitHub Now Ctrl+Alt+Y, Create GitHub Issue Ctrl+Alt+U, a notice on the board when it fails | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
+| Start Work (a branch in its own folder) | ◐ ⌃⌘B or the task panel; removing the folder is CLI only (`mugen remove-folder`) | ◐ Ctrl+Alt+B or the task panel; not for repositories inside WSL; removing the folder is CLI only (`mugen remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
+| Pull request state on a task, Done when it merges | ✅ on cards and in the task panel | ✅ on cards and list rows, and in the task panel | ✅ on cards and in the task panel |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
 | Commit ID set/view/unlink in GUI | ✅ field with resolve, unlink, copy full hash; Show/Hide Commit Date ⌥⌘D | ✅ link, change, unlink, and copy full hash in the task panel | ❌ GUI; values preserved untouched through edits / CLI |
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |
@@ -296,8 +296,8 @@ binary on all three platforms, and the GUIs above simply don't expose them.
     `create_project`, `update_task_from`, `restore_change`,
     `save_project_settings`, `suggest_project_key`, `rename_project`, repository and commit.
 - **FFI gaps:** the dispatch lacks `resolve_commit` (`set_task_commit` resolves on save), and the
-  GitHub, agent, and sharing hubs (`github/app.rs`, `agents/`, `share/app.rs`) are UniFFI-only; `hub_*`
-  is the connector hub, and `job_*` runs any call that takes a while.
+  agent and sharing hubs (`agents/`, `share/app.rs`) are UniFFI-only; `hub_*` is the connector hub,
+  `github_*` the GitHub one, and `job_*` runs any call that takes a while.
 
 ## Appendix B — Windows implementation and checks
 

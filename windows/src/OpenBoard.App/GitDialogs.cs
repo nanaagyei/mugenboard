@@ -14,10 +14,15 @@ internal static class GitDialogs
         if (model.Attempt(() => model.Store.Repository(project.Id)) is not { } current) return;
         var path = new TextBox { Header = "Local working tree", Text = current, PlaceholderText = @"C:\Projects\example" }.Id("repository-path");
         var error = Ui.Text("", wrap: true);
+        var inWsl = Ui.Text("Folders inside WSL aren’t supported yet: Git is slow there and may refuse them. Use a copy on a Windows drive.",
+            13, null, Ui.Caution, wrap: true).Id("repository-wsl");
+        void Warn() => inWsl.Visibility = RepositoryPath.IsInWsl(path.Text) ? Visibility.Visible : Visibility.Collapsed;
+        path.TextChanged += (_, _) => Warn();
+        Warn();
         var dialog = new ContentDialog
         {
             Title = $"Git repository for {project.Name}",
-            Content = Ui.Column(8, path, Ui.Caption("Leave blank to unlink. This path stays on this computer."), error),
+            Content = Ui.Column(8, path, Ui.Caption("Leave blank to unlink. This path stays on this computer."), inWsl, error),
             PrimaryButtonText = "Save", CloseButtonText = "Cancel",
         };
         dialog.PrimaryButtonClick += (_, e) =>
@@ -25,7 +30,8 @@ internal static class GitDialogs
             try { model.Store.SetRepository(project.Id, string.IsNullOrWhiteSpace(path.Text) ? null : path.Text.Trim()); }
             catch (CoreException ex) { error.Text = ex.UserMessage; e.Cancel = true; }
         };
-        await shell.ShowDialog(dialog);
+        // Start Work shows once there is a folder.
+        if (await shell.ShowDialog(dialog) == ContentDialogResult.Primary) model.Reload();
     }
 
     public static void RenderCommit(MainWindow shell, StackPanel panel, TaskItem task)

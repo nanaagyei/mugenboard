@@ -25,6 +25,21 @@ public static class Dialogs
         return dialog;
     }
 
+    /// Shows a dialog over the window `at` is in, for windows without a presenter (Settings). One at a time.
+    public static async Task<ContentDialogResult> ShowOver(FrameworkElement at, ContentDialog dialog)
+    {
+        if (at.XamlRoot is null) return ContentDialogResult.None;
+        dialog.XamlRoot = at.XamlRoot;
+        dialog.RequestedTheme = at.ActualTheme;
+        dialog.Style ??= (Style)Application.Current.Resources["DefaultContentDialogStyle"];
+        try { return await dialog.ShowAsync(); }
+        // Another one is open, or the window closed under it.
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return ContentDialogResult.None;
+        }
+    }
+
     /// What a connector's run asked, such as S3 Sync's Send or Discard after rejoining. Closing it is
     /// Decide Later: it stays on the connector's row in Settings.
     public static ContentDialog ConnectorQuestion(MainWindow shell, ConnectorInfo connector, ConnectorQuestion question)

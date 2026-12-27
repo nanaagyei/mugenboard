@@ -55,6 +55,8 @@ public sealed class TaskPanel
     private readonly Border attachmentsCard;
     private readonly FlowPanel outsideLinks = new() { Spacing = 6 };
     private readonly Border outsideLinksCard;
+    private readonly StackPanel gitHub = new() { Spacing = 8 };
+    private readonly Border gitHubCard;
     private string? lastAttachmentsKey;
     private int attachmentsGeneration;
     private readonly MarkdownEditor notes;
@@ -228,7 +230,13 @@ public sealed class TaskPanel
             Ui.Columns("*,auto", Ui.BodyStrong("Links"), addLink),
             links);
         outsideLinksCard = Group(Ui.Column(6, Ui.BodyStrong("Linked"), outsideLinks)).Id("panel-outside-links", "Linked outside Mugen");
-        var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup), attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
+        gitHubCard = Group(gitHub).Id("panel-github", "GitHub");
+        // An issue being made or a sync shows at once; the rest comes with a reload.
+        Model.GitHub.Changed += () =>
+        {
+            if (taskId is not null && Model.SelectedTask is { } task && task.Id == taskId) TaskGitHub.Render(shell, gitHubCard, gitHub, task);
+        };
+        var details = Ui.Column(10, Group(head), Group(properties), gitHubCard, Group(notesGroup), attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         details.VerticalAlignment = VerticalAlignment.Top;
         detailsScroll.Content = details;
@@ -282,7 +290,7 @@ public sealed class TaskPanel
         var label = Ui.Text(name, 13, null, Ui.TextSecondary);
         propertyIcons.Add(icon);
         propertyLabels.Add(label);
-        return Ui.Columns("84,*", Ui.Row(6, icon, label), control);
+        return Ui.Columns("100,*", Ui.Row(6, icon, label), control);
     }
 
     private void ApplyTheme()
@@ -418,6 +426,7 @@ public sealed class TaskPanel
             RenderAgent(task);
             RenderAttachments(task);
             RenderOutsideLinks(task);
+            TaskGitHub.Render(shell, gitHubCard, gitHub, task);
             RenderLinks(task);
             var history = HistoryFor(task);
             RenderDates(task, history);

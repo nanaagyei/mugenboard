@@ -291,6 +291,7 @@ public sealed class SettingsWindow : Window
             SettingsTab.Board => Board(),
             SettingsTab.Data => Data(),
             SettingsTab.Connectors => new FrameworkElement[] { connectorsPage = new ConnectorsPage(shell, this, openConnectors, revealedSettingId) },
+            SettingsTab.GitHub => GitHubPage(),
             _ => IconPage(),
         })
         {
@@ -441,6 +442,13 @@ public sealed class SettingsWindow : Window
 
     private static string Pixels(double value) => string.Create(CultureInfo.CurrentCulture, $"{Math.Round(value)} px");
 
+
+    private IEnumerable<FrameworkElement> GitHubPage()
+    {
+        yield return Card(SettingEntry.GitHubAccount, null, new GitHubAccountView(Model.GitHub), stacked: true);
+        yield return Card(SettingEntry.GitHubProjects, null, new GitHubProjectsView(Model), stacked: true);
+        yield return Footnote("Choose a project’s repository in its Project Settings. Linked projects sync about once a minute while Mugen is open.");
+    }
 
     private IEnumerable<FrameworkElement> General()
     {

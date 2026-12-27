@@ -138,6 +138,12 @@ public static class ProjectSettingsDialog
             Section("Icon", icons),
             Section("Theme", Ui.Column(6, theme, Ui.Caption("Opens beside the sidebar: colors, light or dark, intensity, and grain, shown live."))),
             Section("Labels", labels),
+            Section("GitHub", new ProjectGitHubView(model, project, () =>
+            {
+                if (!SaveSettings()) return false;
+                dialog.Hide();
+                return true;
+            }).Id("project-github")),
             ProjectConnectors.Shown(model).Any() ? Section("Connectors", new ProjectConnectors(shell, project.Id)) : null,
             error);
         content.Width = 520;
