@@ -82,32 +82,43 @@ struct AgentRunChip: View {
     }
 
     private var status: String {
-        run.state == .working ? AgentRun.span(Date.now.timeIntervalSince(run.start)) : run.state.title
+        switch run.state {
+        case .working: AgentRun.span(Date.now.timeIntervalSince(run.start))
+        case .review: run.checks.title.map { "\(run.state.title) · \($0.lowercased())" } ?? run.state.title
+        default: run.state.title
+        }
     }
 }
 
 private struct AgentRunStatus: View {
-    let state: AgentRunState
+    let run: AgentRun
 
     var body: some View {
-        Label {
-            Text(state.title)
-        } icon: {
-            Image(systemName: state.symbol).foregroundStyle(state.color)
+        HStack(spacing: 8) {
+            if let checks = run.checks.title { Text(checks).foregroundStyle(run.checks.color) }
+            Label {
+                Text(run.state.title)
+            } icon: {
+                Image(systemName: run.state.symbol).foregroundStyle(run.state.color)
+            }
         }
         .font(.caption.weight(.medium))
         .fixedSize()
     }
 }
 
-/// Resume, Stop, and its folder.
+/// Review, Resume, Stop, and its folder.
 private struct AgentRunActions: View {
     let model: AppModel
     let run: AgentRun
 
     var body: some View {
         HStack(spacing: 6) {
-            if run.canResume {
+            if run.state == .review {
+                Button("Review…") { model.runBeingReviewed = run }
+                    .glassButton(prominent: true)
+                    .help("Look at what it changed, then accept it, ask for changes, or discard it")
+            } else if run.canResume {
                 Button("Resume") { model.resumeAgent(run) }
                     .glassButton(prominent: run.state == .lost)
                     .disabled(model.agents.resuming.contains(run.id))
@@ -166,7 +177,7 @@ private struct AgentRunCard: View {
             HStack {
                 Text(model.agents.name(of: run.agent) ?? run.agent).font(.callout.weight(.semibold))
                 Spacer()
-                AgentRunStatus(state: run.state)
+                AgentRunStatus(run: run)
             }
             Text(when).font(.caption).foregroundStyle(.secondary)
             Text(verbatim: run.branch)
@@ -324,7 +335,7 @@ private struct AgentRunRow: View {
             }
             .buttonStyle(.plain)
             .help("Show its runs")
-            AgentRunStatus(state: run.state)
+            AgentRunStatus(run: run)
             AgentRunActions(model: model, run: run)
         }
         .padding(.vertical, 10)

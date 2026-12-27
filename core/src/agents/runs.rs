@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
+use super::checks::{self, AgentCheckSummary};
 use crate::db;
 use crate::error::CoreError;
 use crate::model::{AgentSession, TaskItem, TaskStatus};
@@ -63,6 +64,8 @@ pub struct AgentRun {
     pub needs_you: bool,
     /// It can go on where it stopped.
     pub can_resume: bool,
+    /// How the project's checks went, once it says it's finished.
+    pub checks: AgentCheckSummary,
 }
 
 /// A run as written down.
@@ -83,7 +86,7 @@ pub(super) struct Kept {
     pub opened_at: Option<i64>,
     pub ended_at: Option<i64>,
     pub exit_code: Option<i32>,
-    /// `review` or `stopped`, once somebody said so.
+    /// `review` or `stopped`, once somebody said so; `asked` while it goes on and hasn't claimed again.
     pub said: String,
     pub summary: String,
 }
@@ -133,10 +136,12 @@ pub(super) fn remove(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// About to go on: it counts as not ended again.
+/// About to go on: it counts as not ended again. Its next claim, or the one it still has, makes it
+/// Working.
 pub(super) fn asked_again(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
     store.connection().execute(
-        "UPDATE agent_run SET asked_at = ?2, opened_at = NULL, ended_at = NULL, exit_code = NULL, said = '', summary = ''
+        "UPDATE agent_run SET asked_at = ?2, opened_at = NULL, ended_at = NULL, exit_code = NULL, said = 'asked',
+             summary = ''
          WHERE id = ?1",
         params![id, db::now_millis()],
     )?;
@@ -189,9 +194,15 @@ pub(crate) fn claimed(connection: &Connection, task: &TaskItem) -> Result<(), Co
 
 /// The agent says it's finished. Its claim was checked and released already.
 pub(super) fn finished(store: &ProjectStore, task_id: &str, claim: &str, summary: &str) -> Result<bool, CoreError> {
-    let changed = store.connection().execute(
+    let connection = store.connection();
+    let changed = connection.execute(
         "UPDATE agent_run SET said = 'review', summary = ?3 WHERE task_id = ?1 AND claim = ?2 AND claim <> ''",
         [task_id, claim, summary.trim()],
+    )?;
+    // What the checks said was about its work before.
+    connection.execute(
+        "DELETE FROM agent_check WHERE run_id IN (SELECT id FROM agent_run WHERE task_id = ?1 AND claim = ?2)",
+        [task_id, claim],
     )?;
     Ok(changed > 0)
 }
@@ -218,6 +229,12 @@ pub(super) fn list(store: &ProjectStore, task_id: Option<&str>) -> Result<Vec<Ag
         let state = state(&run, task, is_newest, is_running, now);
         let note = if is_newest { last_note(&connection, &run)? } else { String::new() };
         use AgentRunState::{Done, Failed, Lost, Review, Starting, Waiting};
+        let checks = match state {
+            Review => {
+                checks::summary(&connection, &run.id, &task.project_id, || checks::is_busy(folder.as_deref(), &run.id))?
+            }
+            _ => AgentCheckSummary::None,
+        };
         let is_over = !is_running && !matches!(state, Starting | Done);
         runs.push(AgentRun {
             needs_you: is_newest && matches!(state, Waiting | Review | Failed | Lost),
@@ -237,6 +254,7 @@ pub(super) fn list(store: &ProjectStore, task_id: Option<&str>) -> Result<Vec<Ag
             state,
             note,
             is_running,
+            checks,
         });
     }
     if task_id.is_none() {
@@ -254,6 +272,7 @@ fn state(run: &Kept, task: &TaskItem, is_newest: bool, is_running: bool, now: i6
         "review" if task.status == TaskStatus::Done || !is_newest => return Done,
         "review" => return Review,
         "stopped" => return Stopped,
+        "asked" if !holds && (is_running || run.opened_at.is_none() && now - run.asked_at < GRACE) => return Starting,
         _ => {}
     }
     if holds && task.agent_session == AgentSession::Blocked {
@@ -356,7 +375,7 @@ fn stop_file(folder: &Path, id: &str) -> PathBuf {
 }
 
 /// Shared, so two windows that look at once don't take each other for the run.
-fn is_locked(folder: &Path, id: &str) -> bool {
+pub(super) fn is_locked(folder: &Path, id: &str) -> bool {
     let Ok(file) = File::open(lock_file(folder, id)) else { return false };
     matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
 }
@@ -377,6 +396,18 @@ impl Alive {
         let file = File::options().read(true).write(true).create(true).truncate(false).open(lock_file(&folder, id))?;
         file.lock()?;
         Ok(Some(Alive { _file: file, folder, id: id.into() }))
+    }
+
+    /// `hold`, or nothing when someone holds it already.
+    pub fn try_hold(store: &ProjectStore, id: &str) -> Result<Option<Alive>, CoreError> {
+        let folder = locks(&store.connection()).ok_or_else(|| CoreError::invalid("This store has no folder."))?;
+        std::fs::create_dir_all(&folder)?;
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(lock_file(&folder, id))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Alive { _file: file, folder, id: id.into() })),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
     }
 
     pub fn should_stop(&self) -> bool {
@@ -400,6 +431,10 @@ pub(super) fn ask_to_stop(store: &ProjectStore, id: &str) -> Result<bool, CoreEr
     }
     std::fs::write(stop_file(&folder, id), "")?;
     Ok(true)
+}
+
+pub(super) fn is_running(store: &ProjectStore, id: &str) -> bool {
+    locks(&store.connection()).is_some_and(|folder| is_locked(&folder, id))
 }
 
 #[cfg(test)]
@@ -499,6 +534,21 @@ mod tests {
         let runs = list(&desk.store, Some(&desk.task)).unwrap();
         assert_eq!(runs.iter().map(|run| run.id.as_str()).collect::<Vec<_>>(), ["next", "crashed"]);
         assert!(!runs[1].needs_you && !runs[1].can_resume);
+    }
+
+    #[test]
+    fn asked_for_changes_it_starts_again_until_it_claims() {
+        let desk = Desk::new();
+        desk.run("a");
+        let _alive = Alive::hold(&desk.store, "a").unwrap();
+        opened(&desk.store, "a").unwrap();
+        let key = desk.claim();
+        desk.store.release_task(desk.task.clone(), Some("claude".into()), Some(key.clone())).unwrap();
+        finished(&desk.store, &desk.task, &key, "Done").unwrap();
+        asked_again(&desk.store, "a").unwrap();
+        assert_eq!((desk.first().state, desk.first().summary.as_str()), (Starting, ""));
+        desk.claim();
+        assert_eq!(desk.first().state, Working);
     }
 
     #[test]

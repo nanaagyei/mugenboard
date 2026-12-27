@@ -52,6 +52,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     add_agents,
     add_project_brief,
     add_agent_runs,
+    add_agent_checks,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -432,6 +433,27 @@ fn add_agent_runs(conn: &Connection) -> Result<(), CoreError> {
             summary TEXT NOT NULL DEFAULT ''
          );
          CREATE INDEX agent_run_by_task ON agent_run (task_id, started_at);",
+    )?;
+    Ok(())
+}
+
+/// The commands a project checks an agent's work with, one per line, and how they went for a run.
+/// This device only: never in the feed or the export, since they run here.
+fn add_agent_checks(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE project_check (
+            project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+            lines TEXT NOT NULL
+         );
+         CREATE TABLE agent_check (
+            run_id TEXT NOT NULL REFERENCES agent_run(id) ON DELETE CASCADE,
+            place INTEGER NOT NULL,
+            command TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'waiting',
+            output TEXT NOT NULL DEFAULT '',
+            seconds INTEGER,
+            PRIMARY KEY (run_id, place)
+         );",
     )?;
     Ok(())
 }

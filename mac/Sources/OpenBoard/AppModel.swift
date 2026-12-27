@@ -247,6 +247,9 @@ final class AppModel {
     var taskStartingAgent: TaskItem? {
         didSet { if taskStartingAgent != nil { opened(.startAgent) } }
     }
+    var runBeingReviewed: AgentRun? {
+        didSet { if runBeingReviewed != nil { opened(.reviewAgent) } }
+    }
     var runBeingStopped: AgentRun? {
         didSet { if runBeingStopped != nil { opened(.stopAgent) } }
     }
@@ -624,7 +627,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, stopAgent, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -656,6 +659,7 @@ final class AppModel {
         if kept != .gitHub { gitHubProject = nil }
         if kept != .startWork { taskStartingWork = nil }
         if kept != .startAgent { taskStartingAgent = nil }
+        if kept != .reviewAgent { runBeingReviewed = nil }
         if kept != .stopAgent { runBeingStopped = nil }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
@@ -669,7 +673,7 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
+            || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

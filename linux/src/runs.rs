@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use gtk4 as gtk;
-use openboard_core::agents::{AgentFileChange, AgentHub, AgentRun, AgentRunState};
+use openboard_core::agents::{AgentCheckSummary, AgentFileChange, AgentHub, AgentRun, AgentRunState};
 use openboard_core::{CoreError, ProjectStore, TaskItem};
 
 use crate::panel::github::open_folder;
@@ -28,7 +28,11 @@ pub fn load(app: &App) -> Vec<AgentRun> {
 
 /// Its program may end without a word, so the window has to look.
 pub fn needs_watching(runs: &[AgentRun]) -> bool {
-    runs.iter().any(|run| run.is_running || run.state == AgentRunState::Starting)
+    runs.iter().any(|run| {
+        run.is_running
+            || run.state == AgentRunState::Starting
+            || matches!(run.checks, AgentCheckSummary::Due | AgentCheckSummary::Running)
+    })
 }
 
 pub fn title(state: AgentRunState) -> &'static str {
@@ -88,6 +92,9 @@ pub fn chip(run: &AgentRun) -> (gtk::Box, i32) {
     let (icon, class) = look(run.state);
     let text = match run.state {
         AgentRunState::Working => format!("{} · {}", run.agent, span(now() - run.started_at)),
+        AgentRunState::Review if checks_text(run.checks).is_some() => {
+            format!("{} · {}", title(run.state), checks_text(run.checks).unwrap_or_default().0.to_lowercase())
+        }
         state => format!("{} · {}", run.agent, title(state)),
     };
     let (chip, width) = ui::chip(Some(ui::tinted(icon, class, 12)), &text, "");
@@ -101,7 +108,7 @@ pub fn words(run: &AgentRun) -> &str {
 }
 
 /// Runs `job` with a store of its own on another thread, since it starts programs or asks Git.
-fn away<T: Send + 'static>(
+pub(crate) fn away<T: Send + 'static>(
     app: &A,
     job: impl FnOnce(&AgentHub) -> Result<T, CoreError> + Send + 'static,
     done: impl FnOnce(Result<T, String>) + 'static,
@@ -116,10 +123,38 @@ fn away<T: Send + 'static>(
     });
 }
 
-/// Resume, Stop, and its folder.
+/// Runs the checks of agents that just finished. The core makes sure each runs once.
+pub fn check_finished(app: &A, runs: &[AgentRun]) {
+    for run in runs.iter().filter(|run| run.checks == AgentCheckSummary::Due) {
+        // Once a session: one that can't run at all must not be tried each second.
+        if !app.checking.borrow_mut().insert((run.id.clone(), run.ended_at, run.summary.clone())) {
+            continue;
+        }
+        let (a, id) = (app.clone(), run.id.clone());
+        away(app, move |hub| hub.run_checks(id, false), move |_| a.refresh());
+    }
+}
+
+fn checks_text(checks: AgentCheckSummary) -> Option<(&'static str, &'static str)> {
+    Some(match checks {
+        AgentCheckSummary::None => return None,
+        AgentCheckSummary::Due | AgentCheckSummary::Running => ("Checks running", ""),
+        AgentCheckSummary::Held => ("Checks not run", "warn"),
+        AgentCheckSummary::Passed => ("Checks passed", "good"),
+        AgentCheckSummary::Failed => ("Checks failed", "warn"),
+    })
+}
+
+/// Review, Resume, Stop, and its folder.
 fn actions(app: &A, run: &AgentRun) -> gtk::Box {
     let row = ui::hbox(6);
-    if run.can_resume {
+    if run.state == AgentRunState::Review {
+        let (a, id) = (app.clone(), run.id.clone());
+        let tip = "Look at what it changed, then accept it, ask for changes, or discard it";
+        row.append(&ui::button(&gtk::Label::new(Some("Review…")), "pill primary", tip, move || {
+            dialogs::review::show(&a, &id)
+        }));
+    } else if run.can_resume {
         let (a, id) = (app.clone(), run.id.clone());
         let tip = "Opens your terminal, where the agent goes on with the same session";
         let class = if run.state == AgentRunState::Lost { "pill primary" } else { "pill" };
@@ -164,6 +199,12 @@ fn actions(app: &A, run: &AgentRun) -> gtk::Box {
 fn state_label(run: &AgentRun) -> gtk::Box {
     let (icon, class) = look(run.state);
     let row = ui::hbox(6);
+    if let Some((text, class)) = checks_text(run.checks) {
+        let checks = ui::lbl(text, &format!("small {class}"));
+        checks.set_ellipsize(gtk::pango::EllipsizeMode::None);
+        checks.set_margin_end(6);
+        row.append(&checks);
+    }
     row.append(&ui::tinted(icon, class, 14));
     let name = ui::lbl(title(run.state), "small strong");
     name.set_ellipsize(gtk::pango::EllipsizeMode::None);
@@ -282,7 +323,8 @@ pub fn page(app: &A, s: &State) -> gtk::Widget {
         if task.archived_at.is_some() {
             continue;
         }
-        let at = if run.needs_you { 0 } else { usize::from(!needs_watching(std::slice::from_ref(run))) + 1 };
+        let at =
+            if run.needs_you { 0 } else { usize::from(!run.is_running && run.state != AgentRunState::Starting) + 1 };
         counts[at] += 1;
         [&waiting, &working, &earlier][at].append(&line(app, &pages::task_id(&project.key, &task), &task, run));
     }

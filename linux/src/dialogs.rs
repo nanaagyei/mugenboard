@@ -5,6 +5,7 @@ pub(crate) mod agents;
 mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
+pub(crate) mod review;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -551,6 +552,12 @@ fn repositories(app: &A, window: &gtk::Window, body: &gtk::Box, project: &Projec
             }
         },
     ));
+    let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+    agent.append(&ui::button(&ui::lbl("Checks…", ""), "pill", "Commands that check an agent’s work", move || {
+        if let Some(parent) = weak.upgrade() {
+            agents::project_checks(&a, &parent, &p);
+        }
+    }));
     body.append(&field("Agent", &agent));
     let (a, pid) = (app.clone(), project.id.clone());
     let read = move || {
@@ -973,13 +980,14 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 14] = [
+            let commands: [Command; 15] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
+                ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),

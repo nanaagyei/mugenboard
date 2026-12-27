@@ -242,7 +242,7 @@ pub(super) fn detach(command: &mut Command) {
 }
 
 /// Ends a program that hasn't been waited for yet, so its id is still its own.
-fn stop(child: &mut Child) {
+pub(super) fn stop(child: &mut Child) {
     // Its whole group: a shell or a script may be waiting on something it started.
     #[cfg(unix)]
     if let Ok(group @ 2..) = libc::pid_t::try_from(child.id()) {

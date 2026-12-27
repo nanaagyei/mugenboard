@@ -176,8 +176,9 @@ It draws on the CPU by default: the GPU renderer cost 206 MB, 46 MB of video mem
 the idle CPU for the same flat window. `GSK_RENDERER=gl mugen` switches it back.
 
 Shortcuts use Ctrl where the Mac uses ⌘: Ctrl K search and commands, Ctrl N new work item,
-Ctrl Shift N new project, Ctrl 0 Home, Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a
-lane, Ctrl Return marks it done, Alt 1 to 9 switch projects, Ctrl , Settings.
+Ctrl Shift N new project, Ctrl Shift J agents, Ctrl Shift Y review an agent's work, Ctrl 0 Home,
+Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a lane, Ctrl Return marks it done, Alt 1 to
+9 switch projects, Ctrl , Settings.
 
 Notes are Markdown, formatted as you type; the line with the caret shows its marks. A sideways
 swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app

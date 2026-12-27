@@ -198,16 +198,36 @@ pub(super) fn project_choice(app: &A, project: &Project) -> gtk::DropDown {
 
 /// The person's own lines for every brief of a project, in a window of their own.
 pub(super) fn project_lines(app: &A, parent: &gtk::Window, project: &Project) {
-    let (window, body) = modal(app, "Lines for the brief", 460);
-    window.set_transient_for(Some(parent));
     let about = "Every agent started in this project reads these at the end of its brief. They stay on this computer.";
+    let lines = hub(app).project_brief(project.id.clone()).unwrap_or_default();
+    lines_window(app, parent, project, ("Lines for the brief", about), &lines, AgentHub::set_project_brief);
+}
+
+/// The commands that check an agent's work.
+pub(super) fn project_checks(app: &A, parent: &gtk::Window, project: &Project) {
+    let about = "Commands that check an agent’s work, one per line, such as cargo test. They run in the branch’s \
+                 folder when an agent says it’s finished, for up to 10 minutes each. They stay on this computer.";
+    let lines = hub(app).project_checks(project.id.clone()).unwrap_or_default();
+    lines_window(app, parent, project, ("Checks", about), &lines, AgentHub::set_project_checks);
+}
+
+fn lines_window(
+    app: &A,
+    parent: &gtk::Window,
+    project: &Project,
+    (title, about): (&str, &str),
+    lines: &str,
+    save: fn(&AgentHub, String, String) -> Result<(), CoreError>,
+) {
+    let (window, body) = modal(app, title, 460);
+    window.set_transient_for(Some(parent));
     body.append(&ui::wrapped(about, "dim", WIDE));
     let (view, scroll) = text_box(140);
-    view.buffer().set_text(&hub(app).project_brief(project.id.clone()).unwrap_or_default());
+    view.buffer().set_text(lines);
     body.append(&scroll);
     let (a, weak, id) = (app.clone(), window.downgrade(), project.id.clone());
     body.append(&buttons(&window, "Save", move || {
-        if a.act(hub(&a).set_project_brief(id.clone(), text_of(&view))).is_some()
+        if a.act(save(&hub(&a), id.clone(), text_of(&view))).is_some()
             && let Some(window) = weak.upgrade()
         {
             window.close();
@@ -216,7 +236,7 @@ pub(super) fn project_lines(app: &A, parent: &gtk::Window, project: &Project) {
     window.present();
 }
 
-fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
+pub(super) fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
     let view = gtk::TextView::new();
     view.set_accepts_tab(false);
     view.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -232,7 +252,7 @@ fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
     (view, scroll)
 }
 
-fn text_of(view: &gtk::TextView) -> String {
+pub(super) fn text_of(view: &gtk::TextView) -> String {
     let buffer = view.buffer();
     buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
 }

@@ -40,6 +40,8 @@ final class AgentTests: XCTestCase {
         XCTAssertTrue(agents.offersStart)
         XCTAssertEqual(agents.terminal, "iTerm")
         XCTAssertEqual(agents.briefLines(of: project.id), "Use tabs.")
+        agents.setCheckLines("cargo test\n\n cargo clippy ", of: project.id)
+        XCTAssertEqual(agents.checkLines(of: project.id), "cargo test\ncargo clippy")
         agents.setDefault("nobody")
         XCTAssertNotNil(agents.problem)
         XCTAssertEqual(agents.defaultID, "claude", "a refused choice changes nothing")
@@ -58,7 +60,7 @@ final class AgentTests: XCTestCase {
         XCTAssertNil(AgentModel.current(in: [], on: task))
         func run(_ id: String, _ state: AgentRunState, at: Int64) -> AgentRun {
             AgentRun(id: id, taskId: task.id, agent: "claude", state: state, branch: "", folder: "", startedAt: at,
-                     endedAt: nil, summary: "", note: "", isRunning: false, needsYou: false, canResume: false)
+                     endedAt: nil, summary: "", note: "", isRunning: false, needsYou: false, canResume: false, checks: .none)
         }
         let runs = [run("old", .stopped, at: 1), run("new", .review, at: 2)]
         XCTAssertEqual(AgentModel.current(in: runs, on: task)?.id, "new")

@@ -262,6 +262,9 @@ struct AppCommands: Commands {
             Button("Start with Agent…") { if let model, let selectedTask { model.taskStartingAgent = selectedTask } }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(model?.canStartAgent(selectedTask) != true)
+            Button("Review Agent’s Work…") { if let model { model.runBeingReviewed = model.runToReview(selectedTask) } }
+                .keyboardShortcut("y", modifiers: [.command, .shift])
+                .disabled(model?.runToReview(selectedTask) == nil)
             Button("Create GitHub Issue…") { if let model, let selectedTask { model.taskBecomingIssue = selectedTask } }
                 .keyboardShortcut("g", modifiers: [.command, .control])
                 .disabled(model?.canCreateGitHubIssue(selectedTask) != true)

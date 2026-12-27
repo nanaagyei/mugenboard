@@ -43,7 +43,8 @@ extension SnapshotRunner {
                      startedAt: now - minutes * minute, endedAt: ended.map { now - $0 * minute },
                      summary: ended == nil ? "" : words, note: ended == nil ? words : "",
                      isRunning: state == .working || state == .waiting,
-                     needsYou: state != .working, canResume: state == .review || state == .lost)
+                     needsYou: state != .working, canResume: state == .review || state == .lost,
+                     checks: state == .review ? .failed : .none)
         }
         model.agents.pretend(runs: [
             run(0, .waiting, 8, "Should the button say Donate or Give? I need this before I go on."),
@@ -53,6 +54,24 @@ extension SnapshotRunner {
         ], files: [
             AgentRunFile(path: "site/css/colors.css", change: .added),
             AgentRunFile(path: "site/index.html", change: .changed),
+        ])
+        model.agents.pretend(review: AgentReview(
+            runId: "run-1", taskId: tasks[1].id, agent: "claude", branch: "feat/1-made-up-for-the-picture",
+            folder: NSTemporaryDirectory(), summary: "", files: [
+                AgentReviewFile(path: "site/css/colors.css", change: .added, added: 24, removed: 0, skipped: ""),
+                AgentReviewFile(path: "site/index.html", change: .changed, added: 2, removed: 1, skipped: ""),
+                AgentReviewFile(path: "site/logo.png", change: .changed, added: 0, removed: 0, skipped: "Picture"),
+            ], checks: [
+                AgentCheck(command: "npm test", state: .passed, output: "12 tests passed", seconds: 9),
+                AgentCheck(command: "npm run lint", state: .failed, output: "index.html: unused class", seconds: 2),
+            ], changedChecks: ["package.json"], uncommitted: 2, message: "Move the colors"
+        ), lines: [
+            AgentDiffLine(kind: .gap, number: 11, text: ""),
+            AgentDiffLine(kind: .same, number: 11, text: "<head>"),
+            AgentDiffLine(kind: .removed, number: 12, text: "    <link rel=\"stylesheet\" href=\"page.css\">"),
+            AgentDiffLine(kind: .added, number: 12, text: "    <link rel=\"stylesheet\" href=\"css/colors.css\">"),
+            AgentDiffLine(kind: .added, number: 13, text: "    <link rel=\"stylesheet\" href=\"css/page.css\">"),
+            AgentDiffLine(kind: .same, number: 14, text: "</head>"),
         ])
         press("j", [.command, .shift])
         try? await Task.sleep(for: .milliseconds(600))
@@ -70,6 +89,19 @@ extension SnapshotRunner {
             capture(window, to: output.appending(path: "agent-runs-panel-\(mode).png"))
         }
         NSApp.appearance = nil
+        press("y", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(600))
+        let isReviewing = model.runBeingReviewed != nil
+        if !isReviewing { failures += 1 }
+        log("\(isReviewing ? "" : "FAIL ")AGENTS ⇧⌘Y opened the review \(isReviewing)")
+        model.runBeingReviewed = nil
+        try? await Task.sleep(for: .milliseconds(400))
+        let reviewed = model.runToReview(tasks[1])
+        await captureSheets(window: window, output: output) {
+            model.runBeingReviewed = reviewed
+        } dismiss: {
+            model.runBeingReviewed = nil
+        } name: { "agent-review-\($0)" }
         model.selectedTaskID = nil
         model.agents.stopPretendingRuns()
     }

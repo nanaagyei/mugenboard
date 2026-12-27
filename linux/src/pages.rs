@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
+use openboard_core::agents::AgentRunState;
 use openboard_core::github::pulls::PullRequest;
 use openboard_core::{AgentSession, Lane, OutsideLink, PinKind, Priority, Project, SwimlaneMove, TaskItem, TaskStatus};
 
@@ -230,6 +231,10 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
             items.push(ui::item("Start with Agent…", move || crate::dialogs::agents::start_with_agent(&a, &t)));
         }
         items.push(ui::item("Copy task ID", move || clipboard.set_text(&id)));
+    }
+    if let Some(run) = crate::runs::current(&s, task).filter(|run| run.state == AgentRunState::Review) {
+        let (a, id) = (app.clone(), run.id.clone());
+        items.push(ui::item("Review Agent’s Work…", move || dialogs::review::show(&a, &id)));
     }
     let pinned = s.pins.iter().any(|p| p.kind == PinKind::Task && p.item_id == task.id);
     let (a, id) = (app.clone(), task.id.clone());

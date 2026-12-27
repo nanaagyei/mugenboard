@@ -164,6 +164,12 @@ struct PaletteCommand: Identifiable {
                 commands.append(PaletteCommand(id: "task-start-work", title: "Start Work on \(id)…", symbol: "arrow.triangle.branch",
                                                shortcut: "⌃⌘B", keywords: "branch git worktree folder") { $0.taskStartingWork = task })
             }
+            if let run = model.runToReview(task) {
+                commands.append(PaletteCommand(id: "task-review-agent", title: "Review the Agent’s Work on \(id)…", symbol: "checkmark.circle",
+                                               shortcut: "⇧⌘Y", keywords: "diff changes accept discard checks") {
+                    $0.runBeingReviewed = run
+                })
+            }
             if model.canStartAgent(task) {
                 commands.append(PaletteCommand(id: "task-start-agent", title: "Start with Agent on \(id)…", symbol: "sparkles",
                                                shortcut: "⇧⌘B", keywords: "ai claude codex opencode gemini terminal") {

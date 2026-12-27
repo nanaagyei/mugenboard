@@ -133,6 +133,15 @@ fn mark(text: &str) -> String {
     mark
 }
 
+/// What an agent reads when the person asks for changes. Its claim ended when it finished.
+pub(super) fn changes(id: &str, agent: &str, comment: &str) -> String {
+    format!(
+        "I looked at your work on {id} and ask for changes:\n\n{comment}\n\n\
+         Claim it again first, which gives you a new KEY: mugen claim {id} --agent {agent}\n\
+         The rules from before still hold. Finish the same way."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

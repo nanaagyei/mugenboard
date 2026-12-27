@@ -22,6 +22,8 @@ final class AgentModel {
     private(set) var runs: [AgentRun] = []
     /// Runs whose terminal is being opened again.
     private(set) var resuming: Set<String> = []
+    /// Finished runs whose checks this window started, each once.
+    @ObservationIgnored private var checked: Set<String> = []
     /// The Agents page opened an item for its Runs tab; the task panel takes this back.
     var isAskedForRuns = false
 
@@ -29,6 +31,7 @@ final class AgentModel {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var isPretending = false
     @ObservationIgnored private var madeUpFiles: [AgentRunFile]?
+    @ObservationIgnored private var madeUpReview: (AgentReview, [AgentDiffLine])?
 
     init(store: ProjectStore, storePath: String) {
         hub = AgentHub(store: store)
@@ -110,11 +113,22 @@ final class AgentModel {
         if madeUpFiles != nil { return }
         let found = (try? hub.runs(taskId: nil)) ?? []
         if found != runs { runs = found }
+        for run in found where run.checks == .due {
+            // One that can't run at all must not be tried each second.
+            guard checked.insert("\(run.id) \(run.endedAt ?? 0) \(run.summary)").inserted else { continue }
+            Task {
+                try? await runChecks(of: run, byHand: false)
+                reloadRuns()
+            }
+        }
     }
 
     /// An agent whose terminal was closed can't write that down, so while one runs this looks again.
     func watchRuns() {
-        if runs.contains(where: { $0.isRunning || $0.state == .starting }) { reloadRuns() }
+        let changes = { (run: AgentRun) in
+            run.isRunning || run.state == .starting || run.checks == .due || run.checks == .running
+        }
+        if runs.contains(where: changes) { reloadRuns() }
     }
 
     func runs(on taskID: String) -> [AgentRun] { Self.newestFirst(runs, on: taskID) }
@@ -144,6 +158,38 @@ final class AgentModel {
         defer { resuming.remove(run.id) }
         let path = storePath, id = run.id
         try await offMain { try AgentHub(store: ProjectStore.open(path: path)).resume(runId: id) }
+    }
+
+    /// Runs the project's checks in the run's folder, which can take minutes.
+    func runChecks(of run: AgentRun, byHand: Bool) async throws {
+        let path = storePath, id = run.id
+        try await offMain { try AgentHub(store: ProjectStore.open(path: path)).runChecks(runId: id, byHand: byHand) }
+    }
+
+    func review(of run: AgentRun) async throws -> AgentReview {
+        if let madeUpReview { return madeUpReview.0 }
+        let path = storePath, id = run.id
+        return try await offMain { try AgentHub(store: ProjectStore.open(path: path)).review(runId: id) }
+    }
+
+    func lines(of file: String, in run: AgentRun) async throws -> [AgentDiffLine] {
+        if let madeUpReview { return madeUpReview.1 }
+        let path = storePath, id = run.id
+        return try await offMain { try AgentHub(store: ProjectStore.open(path: path)).reviewFile(runId: id, path: file) }
+    }
+
+    /// Accept, Ask for Changes, or Discard, with the run's id. Only for something the person just did here.
+    func decide(on run: AgentRun, _ work: @escaping @Sendable (AgentHub, String) throws -> Void) async throws {
+        let path = storePath, id = run.id
+        try await offMain { try work(AgentHub(store: ProjectStore.open(path: path)), id) }
+    }
+
+    func checkLines(of projectID: String) -> String {
+        (try? hub.projectChecks(projectId: projectID)) ?? ""
+    }
+
+    func setCheckLines(_ lines: String, of projectID: String) {
+        change { try hub.setProjectChecks(projectId: projectID, lines: lines) }
     }
 
     /// "Claude Code", or nothing for an agent that is gone.
@@ -178,8 +224,13 @@ final class AgentModel {
         self.runs = runs
     }
 
+    func pretend(review: AgentReview, lines: [AgentDiffLine]) {
+        madeUpReview = (review, lines)
+    }
+
     func stopPretendingRuns() {
         madeUpFiles = nil
+        madeUpReview = nil
         reloadRuns()
     }
 
@@ -234,6 +285,12 @@ extension AppModel {
     func canStartAgent(_ task: TaskItem?) -> Bool {
         guard let task, task.status != .done, !task.agentSession.holds else { return false }
         return gitHub.projectsWithFolder.contains(task.projectId)
+    }
+
+    /// The item's run that waits for the person's review.
+    func runToReview(_ task: TaskItem?) -> AgentRun? {
+        guard let task, let run = agents.current(on: task), run.state == .review else { return nil }
+        return run
     }
 
     func resumeAgent(_ run: AgentRun) {

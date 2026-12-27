@@ -183,6 +183,8 @@ pub struct App {
     pub synced: RefCell<HashMap<String, i64>>,
     /// Work items an issue is being made for.
     pub creating: RefCell<HashSet<String>>,
+    /// Finished runs whose checks were started from this window.
+    pub checking: RefCell<HashSet<(String, Option<i64>, String)>>,
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
@@ -348,6 +350,8 @@ impl App {
     fn rebuild(self: &Rc<Self>) {
         self.pending.set(false);
         self.reload();
+        let runs = self.st.borrow().runs.clone();
+        runs::check_finished(self, &runs);
         self.restyle();
         self.sidebar.set_visible(self.st.borrow().sidebar_shown());
         if self.st.borrow().solid {
@@ -731,6 +735,7 @@ fn build(application: &gtk::Application) {
         watcher,
         synced: RefCell::default(),
         creating: RefCell::default(),
+        checking: RefCell::default(),
         store,
         store_path,
         win: win.clone(),
@@ -810,6 +815,7 @@ fn build(application: &gtk::Application) {
             ("o", true, false, false) => dialogs::edit_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
             ("j", true, true, false) => a.go(View::Agents),
+            ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
             ("e", true, true, false) => dialogs::export(&a, None),

@@ -258,6 +258,9 @@ struct TaskMenu: View {
         if model.canStartWork(task) {
             Button("Start Work…") { model.taskStartingWork = task }
         }
+        if let run = model.runToReview(task) {
+            Button("Review Agent’s Work…") { model.runBeingReviewed = run }
+        }
         if model.canStartAgent(task) {
             Button("Start with Agent…") { model.taskStartingAgent = task }
         }
