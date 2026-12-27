@@ -16,7 +16,7 @@ use crate::store::ProjectStore;
 pub const CONNECTOR: &str = "github";
 pub(super) const PAGE: usize = 100;
 /// Where a person chooses which repositories Mugen may reach.
-pub(super) const INSTALL: &str = "https://github.com/apps/mugenboard/installations/new";
+pub const INSTALL: &str = "https://github.com/apps/mugenboard/installations/new";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Repository {

@@ -24,9 +24,13 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
+use openboard_core::github::GitHub;
+use openboard_core::github::import::CONNECTOR;
+use openboard_core::github::pulls::{self, PullRequest};
+use openboard_core::github::sync::{self, Watcher};
 use openboard_core::{
-    CoreError, Lane, Module, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem, TaskKind,
-    TaskLabel, TaskStatus,
+    CoreError, Lane, Module, OutsideLink, Pin, PinKind, Priority, Project, ProjectStore, SwimlaneMove, TaskItem,
+    TaskKind, TaskLabel, TaskStatus,
 };
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -91,6 +95,14 @@ pub struct State {
     pub blocked: HashSet<String>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
+    /// The project's repository on GitHub, and why its last sync failed.
+    pub github: Option<String>,
+    pub github_problem: String,
+    /// The project's local folder, which Start Work needs.
+    pub folder: Option<String>,
+    /// By work item, for this project.
+    pub issues: HashMap<String, OutsideLink>,
+    pub pulls: HashMap<String, PullRequest>,
     pub pins: Vec<Pin>,
     pub selected: Option<String>,
     pub history_tab: bool,
@@ -148,6 +160,14 @@ pub struct App {
     /// A project as the theme editor has it now, shown in place of the stored one until it closes.
     /// A project that isn't created yet has no id.
     pub preview: RefCell<Option<Project>>,
+    /// Shared by the windows, so a rest GitHub asked for holds for all of them.
+    pub github: Arc<GitHub>,
+    /// Keeps linked projects and GitHub the same while the app is open.
+    watcher: Watcher,
+    /// When Sync Now last worked, by project.
+    pub synced: RefCell<HashMap<String, i64>>,
+    /// Work items an issue is being made for.
+    pub creating: RefCell<HashSet<String>>,
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
@@ -199,6 +219,11 @@ impl App {
             2 => true,
             _ => self.system.as_ref().is_some_and(|s| s.string("color-scheme") == "prefer-dark"),
         }
+    }
+
+    /// When the project was last found or made the same as GitHub since the app started.
+    pub fn last_sync(&self, project: &str) -> Option<i64> {
+        self.watcher.checked().max(self.synced.borrow().get(project).copied())
     }
 
     /// The accent color: the chosen one, or the desktop's for `system`.
@@ -278,6 +303,12 @@ impl App {
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
+        s.github = self.store.github_repository(&pid).ok().flatten();
+        s.github_problem = sync::problem(&self.store, &pid).unwrap_or_default();
+        s.folder = self.store.project_repository(pid.clone()).ok().flatten();
+        let links = self.store.outside_links(None, Some(CONNECTOR.into())).unwrap_or_default();
+        s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
+        s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid).unwrap_or_default();
         s.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &s.selected
@@ -666,7 +697,13 @@ fn build(application: &gtk::Application) {
     let mut state = State::default();
     load_settings(&mut state, &win);
     assets::ensure_icon(&state.icon);
+    // What a sync changes comes back through the check for other connections' writes below.
+    let watcher = Watcher::start(store.clone(), store_path.clone(), |_| {});
     let app = Rc::new(App {
+        github: Arc::new(GitHub::for_store(&store_path)),
+        watcher,
+        synced: RefCell::default(),
+        creating: RefCell::default(),
         store,
         store_path,
         win: win.clone(),

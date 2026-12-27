@@ -19,7 +19,7 @@ mod restore;
 mod search;
 mod store;
 mod transfer;
-mod worktree;
+pub mod worktree;
 
 pub use attachments::AttachmentCopies;
 pub use error::CoreError;

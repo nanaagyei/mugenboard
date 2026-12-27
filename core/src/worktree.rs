@@ -265,8 +265,8 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
         && let Err(said) = attempt(repository, &["fetch", "--quiet", "--", remote])?
     {
         return Err(CoreError::invalid(format!(
-            "Couldn't get the newest commits from {remote}. Try again, or add --offline to branch from \
-             what is already here. Git said: {said}"
+            "Couldn't get the newest commits from {remote}. Try again, or start from what is already \
+             here (--offline). Git said: {said}"
         )));
     }
     let has = |name: &str| -> Result<bool, CoreError> {

@@ -7,7 +7,8 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
-use openboard_core::{AgentSession, Lane, PinKind, Priority, Project, SwimlaneMove, TaskItem, TaskStatus};
+use openboard_core::github::pulls::PullRequest;
+use openboard_core::{AgentSession, Lane, OutsideLink, PinKind, Priority, Project, SwimlaneMove, TaskItem, TaskStatus};
 
 use crate::ui::{self, Glyph, Item, Rgb};
 use crate::{A, Filter, State, View, dialogs};
@@ -164,6 +165,9 @@ fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
             chips.push(ui::chip(Some(ui::glyph(Glyph::Icon("cube"), 12)), &module.name, ""));
         }
     }
+    if task.project_id == s.pid {
+        chips.extend(github_chip(s.issues.get(&task.id), s.pulls.get(&task.id)));
+    }
     if let Some(due) = task.due_date.as_ref().filter(|_| s.show[2]) {
         let class = if is_overdue(task, &ui::today()) { "overdue" } else { "" };
         chips.push(ui::chip(Some(ui::glyph(Glyph::Icon("calendar"), 12)), &ui::due_text(due), class));
@@ -182,6 +186,26 @@ fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
         chips.push((chip, width));
     }
     chips
+}
+
+/// `#24 · Approved`: the issue's number and the state of the pull request, in one chip.
+fn github_chip(issue: Option<&OutsideLink>, pull: Option<&PullRequest>) -> Option<(gtk::Box, i32)> {
+    let number = issue.and_then(|link| link.outside_id.rsplit_once('#')).map(|(_, number)| format!("#{number}"));
+    let (text, tip, icon, class) = match (number, pull) {
+        (None, None) => return None,
+        (Some(number), None) => (number.clone(), format!("Issue {number} on GitHub"), "issue", ""),
+        (number, Some(pull)) => {
+            let (state, icon, class) = ui::pull_state(pull.state);
+            let request = format!("Pull request #{}: {state}", pull.number);
+            match number {
+                Some(number) => (format!("{number} · {state}"), format!("Issue {number}\n{request}"), icon, class),
+                None => (format!("#{} · {state}", pull.number), request, icon, class),
+            }
+        }
+    };
+    let (chip, width) = ui::chip(Some(ui::tinted(icon, class, 12)), &text, "");
+    chip.set_tooltip_text(Some(&tip));
+    Some((chip, width))
 }
 
 /// The right-click menu of a work item, built when asked for.
@@ -611,6 +635,21 @@ fn items_bar(app: &A, s: &State) -> gtk::Box {
         row.append(&ui::lbl(&module.name, ""));
         row.append(&ui::glyph(Glyph::Icon("close"), 12));
         trailing.push(ui::button(&row, "pill on", "Show every work item", move || a.go(View::Items)).upcast());
+    }
+    if !s.github_problem.is_empty() {
+        let a = app.clone();
+        let row = ui::hbox(6);
+        row.append(&ui::tinted("alert", "warn", 16));
+        if !s.compact {
+            row.append(&ui::lbl("GitHub isn’t syncing", ""));
+        }
+        let tip = format!("GitHub isn’t syncing. {}", dialogs::github::plain(&s.github_problem).0);
+        let open = move || {
+            if let Some(project) = a.project() {
+                dialogs::github::repository(&a, None, &project);
+            }
+        };
+        trailing.push(ui::button(&row, "pill", &tip, open).upcast());
     }
     for (list, icon, title) in [(false, "kanban", "Kanban"), (true, "list", "List")] {
         let a = app.clone();

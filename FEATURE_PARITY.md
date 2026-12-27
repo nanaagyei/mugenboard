@@ -29,7 +29,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 |---|---|---|---|---|
 | macOS | 104 | 13 | 16 | 133 |
 | Windows | 96 | 21 | 16 | 133 |
-| Linux | 42 | 53 | 38 | 133 |
+| Linux | 46 | 54 | 33 | 133 |
 
 Headline gaps:
 
@@ -175,11 +175,11 @@ Headline gaps:
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | Outside (connector) links shown on a task | ✅ read-only chips; click opens URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
-| GitHub sign-in | ❌ CLI (`mugen github login`, `status`, `logout`) | ❌ CLI (`mugen github login`, `status`, `logout`) | ❌ CLI (`mugen github login`, `status`, `logout`) |
-| Link a repository and import its GitHub issues | ❌ CLI (`mugen github link`, `import`) | ❌ CLI (`mugen github link`, `import`) | ❌ CLI (`mugen github link`, `import`) |
-| Two-way sync with GitHub issues | ◐ runs once a minute while the app is open; linking, status, and Create GitHub Issue are CLI only (`mugen github sync`, `create`) | ❌ CLI (`mugen github sync --follow`, `create`) | ❌ CLI (`mugen github sync --follow`, `create`) |
-| Start Work (a branch in its own folder) | ❌ CLI (`mugen start`, `remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) |
-| Pull request state on a task, Done when it merges | ◐ merged ones finish their task while the app is open; the state shows only in `mugen show` | ❌ CLI (`mugen github sync --follow`, `show`) | ❌ CLI (`mugen github sync --follow`, `show`) |
+| GitHub sign-in | ❌ CLI (`mugen github login`, `status`, `logout`) | ❌ CLI (`mugen github login`, `status`, `logout`) | ✅ Settings › GitHub, with the code to copy |
+| Link a repository and import its GitHub issues | ❌ CLI (`mugen github link`, `import`) | ❌ CLI (`mugen github link`, `import`) | ✅ Project Settings › GitHub: search, tick issues, filter by label |
+| Two-way sync with GitHub issues | ◐ runs once a minute while the app is open; linking, status, and Create GitHub Issue are CLI only (`mugen github sync`, `create`) | ❌ CLI (`mugen github sync --follow`, `create`) | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
+| Start Work (a branch in its own folder) | ❌ CLI (`mugen start`, `remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
+| Pull request state on a task, Done when it merges | ◐ merged ones finish their task while the app is open; the state shows only in `mugen show` | ❌ CLI (`mugen github sync --follow`, `show`) | ✅ on cards and in the task panel |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
 | Commit ID set/view/unlink in GUI | ✅ field with resolve, unlink, copy full hash; Show/Hide Commit Date ⌥⌘D | ✅ link, change, unlink, and copy full hash in the task panel | ❌ GUI; values preserved untouched through edits / CLI |
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |

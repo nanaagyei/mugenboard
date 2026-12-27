@@ -1,10 +1,13 @@
 //! The selected work item beside the page: Details and History.
 
+mod github;
+
 use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use gtk4 as gtk;
+use openboard_core::github::import::CONNECTOR;
 use openboard_core::{AgentSession, Attachment, Lane, Module, OutsideLink, TaskItem, TaskLabel};
 
 use crate::due::{DueField, Leaving};
@@ -43,6 +46,9 @@ pub struct Key {
     attachments_slot: gtk::Box,
     links: Vec<OutsideLink>,
     link_slot: gtk::Box,
+    /// Issue, pull request, and branch, redrawn in place as a sync or Start Work changes them.
+    github: github::Shown,
+    github_slot: gtk::Box,
 }
 
 /// The Agent row, or nothing when no agent ever held the item.
@@ -507,7 +513,9 @@ pub fn build(app: &A) {
     };
 
     let attachments = if what.history { Ok(Vec::new()) } else { load_attachments(app, &what.task.id) };
-    let links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
+    let github = github::Shown::read(app, &what.task);
+    let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
+    links.retain(|link| link.connector != CONNECTOR);
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
     // only take in a title or notes that changed elsewhere (an agent) while the field is idle.
     let same = match app.panel_key.borrow().as_ref() {
@@ -532,6 +540,12 @@ pub fn build(app: &A) {
         {
             fill_links(&shown.link_slot, &links);
             shown.links = links;
+        }
+        if let Some(shown) = app.panel_key.borrow_mut().as_mut()
+            && shown.github != github
+        {
+            github::fill(app, &shown.github_slot, &what.task, &github);
+            shown.github = github;
         }
         if let Some(slot) = agent_changed {
             if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
@@ -566,6 +580,7 @@ pub fn build(app: &A) {
     attachments_slot.add_css_class("ob-attachments");
     attachments_slot.set_margin_top(6);
     let link_slot = ui::vbox(4);
+    let github_slot = ui::vbox(0);
     body.set_size_request(360, -1);
     body.set_margin_top(12);
     body.set_margin_bottom(12);
@@ -756,6 +771,8 @@ pub fn build(app: &A) {
         ));
         fill_agent(app, &agent_slot, &task);
         body.append(&agent_slot);
+        github::fill(app, &github_slot, &task, &github);
+        body.append(&github_slot);
         fill_links(&link_slot, &links);
         body.append(&link_slot);
 
@@ -800,6 +817,8 @@ pub fn build(app: &A) {
         attachments_slot,
         links,
         link_slot,
+        github,
+        github_slot,
     }));
 }
 
