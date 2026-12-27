@@ -44,7 +44,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
-pub(crate) const FORK_MIGRATIONS: &[Migration] = &[];
+pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -323,6 +323,17 @@ fn add_project_themes(conn: &Connection) -> Result<(), CoreError> {
     add_column(conn, "project", "theme_mode", "TEXT NOT NULL DEFAULT 'auto'")?;
     add_column(conn, "project", "theme_intensity", "INTEGER NOT NULL DEFAULT 50")?;
     add_column(conn, "project", "theme_grain", "INTEGER NOT NULL DEFAULT 0")
+}
+
+/// The repository on GitHub whose issues a project shares. Not synced or exported.
+fn add_project_github(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE project_github (
+            project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+            repository TEXT NOT NULL UNIQUE COLLATE NOCASE
+        );",
+    )?;
+    Ok(())
 }
 
 /// Archived tasks leave the board but stay in the store, ready to restore.
