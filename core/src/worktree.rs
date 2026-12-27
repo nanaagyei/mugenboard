@@ -163,6 +163,10 @@ pub fn start(
         None => add(&repository, branch, offline)?,
     };
     save(store, &task.id, &started.branch, &started.folder)?;
+    if known.is_none_or(|known| known.branch != started.branch) {
+        // A branch that was there before may have a pull request already.
+        crate::github::pulls::look_again(&store.connection(), &project.id)?;
+    }
     if task.status != TaskStatus::Doing {
         store.move_task(task.id.clone(), lane.id, 0)?;
     }

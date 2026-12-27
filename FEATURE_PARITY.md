@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (132 feature rows; a cell's first
+Counts generated mechanically from the tables below (133 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 104 | 12 | 16 | 132 |
-| Windows | 96 | 21 | 15 | 132 |
-| Linux | 42 | 53 | 37 | 132 |
+| macOS | 104 | 13 | 16 | 133 |
+| Windows | 96 | 21 | 16 | 133 |
+| Linux | 42 | 53 | 38 | 133 |
 
 Headline gaps:
 
@@ -179,6 +179,7 @@ Headline gaps:
 | Link a repository and import its GitHub issues | ❌ CLI (`mugen github link`, `import`) | ❌ CLI (`mugen github link`, `import`) | ❌ CLI (`mugen github link`, `import`) |
 | Two-way sync with GitHub issues | ◐ runs once a minute while the app is open; linking, status, and Create GitHub Issue are CLI only (`mugen github sync`, `create`) | ❌ CLI (`mugen github sync --follow`, `create`) | ❌ CLI (`mugen github sync --follow`, `create`) |
 | Start Work (a branch in its own folder) | ❌ CLI (`mugen start`, `remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) | ❌ CLI (`mugen start`, `remove-folder`) |
+| Pull request state on a task, Done when it merges | ◐ merged ones finish their task while the app is open; the state shows only in `mugen show` | ❌ CLI (`mugen github sync --follow`, `show`) | ❌ CLI (`mugen github sync --follow`, `show`) |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
 | Commit ID set/view/unlink in GUI | ✅ field with resolve, unlink, copy full hash; Show/Hide Commit Date ⌥⌘D | ✅ link, change, unlink, and copy full hash in the task panel | ❌ GUI; values preserved untouched through edits / CLI |
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use crate::error::CoreError;
+use crate::github::pulls::pull_requests;
 use crate::model::{
     AgentSession, Attachment, ItemLink, Lane, LinkKind, Module, OutsideLink, Priority, Project, TaskItem, TaskKind,
     TaskLabel, TaskStatus, normalize_agent,
@@ -1053,6 +1054,9 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         if !work.folder.is_empty() {
             value["folder"] = json!(work.folder);
         }
+    }
+    if let Some(pull) = pull_requests(store, &context.project.id)?.remove(&task.id) {
+        value["pull_request"] = json!(pull);
     }
     let attachments = store.attachments(task.id.clone())?;
     value["attachments"] =

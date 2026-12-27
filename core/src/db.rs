@@ -44,7 +44,8 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
-pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github, add_github_sync, add_task_work];
+pub(crate) const FORK_MIGRATIONS: &[Migration] =
+    &[add_project_github, add_github_sync, add_task_work, add_pull_requests];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -362,6 +363,27 @@ fn add_task_work(conn: &Connection) -> Result<(), CoreError> {
             task_id TEXT PRIMARY KEY REFERENCES task(id) ON DELETE CASCADE,
             branch TEXT NOT NULL,
             folder TEXT NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
+/// Pull requests of tasks as last seen. `finished`: this one has moved its task to Done, or had its
+/// chance to. This device only: every device asks GitHub itself.
+fn add_pull_requests(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "ALTER TABLE project_github ADD COLUMN pulls_until TEXT NOT NULL DEFAULT '';
+         ALTER TABLE project_github ADD COLUMN pulls_etag TEXT NOT NULL DEFAULT '';
+         CREATE TABLE task_pull (
+            task_id TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+            repository TEXT NOT NULL COLLATE NOCASE,
+            number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            state TEXT NOT NULL,
+            by_branch INTEGER NOT NULL,
+            finished INTEGER NOT NULL,
+            PRIMARY KEY (task_id, repository, number)
          );",
     )?;
     Ok(())

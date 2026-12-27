@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::auth::{GitHub, signed_out};
 use super::import::{CONNECTOR, INSTALL, Issue, Label, nearest_color, outside_id};
+use super::pulls;
 use crate::connector::is_in_memory;
 use crate::connector::runner::format_time;
 use crate::error::CoreError;
@@ -24,7 +25,7 @@ use crate::model::{OutsideLink, Project, TaskItem, TaskStatus};
 use crate::store::ProjectStore;
 
 /// Read again from this long before the newest change seen, in case GitHub lists one late.
-const OVERLAP_MS: i64 = 2 * 60 * 1000;
+pub(super) const OVERLAP_MS: i64 = 2 * 60 * 1000;
 /// How often the apps look, and the longest they wait while it keeps failing.
 const EVERY: Duration = Duration::from_secs(60);
 const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -69,6 +70,8 @@ pub struct Report {
     /// Tasks that took something from GitHub, and those that sent something to it.
     pub received: Vec<String>,
     pub sent: Vec<String>,
+    /// Tasks moved to Done because their pull request was merged.
+    pub finished: Vec<String>,
     /// Tasks whose issue is gone or out of reach.
     pub disconnected: Vec<String>,
     /// Tasks sent with a picture that only exists on this computer.
@@ -140,7 +143,7 @@ impl Fields {
 /// Reads everything again from the oldest linked issue on.
 pub(super) fn start_over(connection: &Connection, project_id: &str) -> Result<(), CoreError> {
     connection.execute("UPDATE project_github SET read_until = '', etag = '' WHERE project_id = ?1", [project_id])?;
-    Ok(())
+    pulls::look_again(connection, project_id)
 }
 
 /// Why the last sync of the project failed; empty when it didn't.
@@ -188,6 +191,20 @@ impl GitHub {
         // With nothing tied yet no request is made, so this wouldn't show by itself.
         if again && self.account()?.is_none() {
             return Err(signed_out());
+        }
+        if again {
+            pulls::look_again(&store.connection(), &project.id)?;
+        }
+        // Before the issues, so a task that a merge finishes closes its issue in the same round.
+        let issues = pulls::by_issue(&links(store, project, &repository)?);
+        if let Err(error) = self.sync_pulls(store, project, &repository, issues, &mut report) {
+            if self.waiting().is_some() {
+                return Err(error);
+            }
+            // Their own permission may be missing, which is no reason to leave the issues.
+            if again {
+                report.problems.push(format!("Pull requests: {error}"));
+            }
         }
         let links = links(store, project, &repository)?;
         let oldest = links
@@ -572,6 +589,7 @@ impl GitHub {
             store.connect_task(task.id.clone(), CONNECTOR.into(), id.clone(), issue.url.clone())?;
             // What the issue has now; anything that differs here goes out with the next sync.
             store.set_outside_state(task.id.clone(), CONNECTOR.into(), Agreed::with(&issue).to_text())?;
+            pulls::look_again(&store.connection(), &project.id)?;
             forget_creating(store, &task.id)
         })?;
         Ok(id)
@@ -670,7 +688,7 @@ fn merged_labels(base: &[String], ours: &[String], theirs: &[String]) -> Vec<Str
     merged
 }
 
-fn first_lane(store: &ProjectStore, project: &Project, closed: bool) -> Result<String, CoreError> {
+pub(super) fn first_lane(store: &ProjectStore, project: &Project, closed: bool) -> Result<String, CoreError> {
     let wanted = if closed { [TaskStatus::Done, TaskStatus::Done] } else { [TaskStatus::Todo, TaskStatus::Backlog] };
     let lanes = store.lanes(project.id.clone())?;
     let lane = wanted.iter().find_map(|status| lanes.iter().find(|lane| lane.status == *status));
@@ -747,7 +765,7 @@ pub(super) fn github_time(millis: i64) -> String {
 }
 
 /// Milliseconds since 1970 of a time as GitHub writes it.
-fn millis(time: &str) -> Option<i64> {
+pub(super) fn millis(time: &str) -> Option<i64> {
     let number = |from: usize, to: usize| time.get(from..to)?.parse::<i64>().ok();
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     // A civil date to days since 1970 (Howard Hinnant's algorithm).
@@ -844,7 +862,9 @@ fn next_wait(last: Duration, good: bool, resting: i64) -> Duration {
 
 impl Report {
     pub fn did_something(&self) -> bool {
-        [&self.received, &self.sent, &self.disconnected, &self.problems].iter().any(|list| !list.is_empty())
+        [&self.received, &self.sent, &self.finished, &self.disconnected, &self.problems]
+            .iter()
+            .any(|list| !list.is_empty())
     }
 }
 
@@ -948,9 +968,9 @@ mod tests {
         let before = crate::feed::latest(&pair.store.connection()).unwrap();
         pair.fake.repo().asked.clear();
         pair.sync();
-        assert_eq!(pair.fake.repo().asked, ["GET /repos/ama/site/issues"]);
+        assert_eq!(pair.fake.repo().asked, ["GET /repos/ama/site/pulls", "GET /repos/ama/site/issues"]);
         assert_eq!(crate::feed::latest(&pair.store.connection()).unwrap(), before);
-        // That one request was answered with "not changed".
+        // They were answered with "not changed".
         let (read_until, etag): (String, String) = pair
             .store
             .connection()
