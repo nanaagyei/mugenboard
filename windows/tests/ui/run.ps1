@@ -542,12 +542,20 @@ foreach ($theme in @('light', 'dark')) {
             Invoke-Ui 'connector-switch-s3'
             Start-Sleep -Seconds 1
             if (-not (Agent connector show s3).enabled) { throw 'S3 Sync is not on' }
-            Invoke-Ui 'connector-run-s3'
+            # Turning it on runs it at once; the button says Stop until that ends.
             $run = $null
-            foreach ($try in 1..30) {
-                Start-Sleep -Seconds 1
-                $run = (Agent connector show s3).last_run
-                if ($run -and $run.call -eq 'run') { break }
+            foreach ($first in $true, $false) {
+                $before = $run.started
+                if (-not $first) {
+                    Wait 'connector-run-s3' 30000
+                    Invoke-Ui 'connector-run-s3'
+                }
+                foreach ($try in 1..30) {
+                    Start-Sleep -Seconds 1
+                    $run = (Agent connector show s3).last_run
+                    if ($run -and $run.call -eq 'run' -and $run.started -ne $before) { break }
+                }
+                if ($run.started -eq $before) { throw 'S3 Sync did not run' }
             }
             if (-not $run -or $run.exit_code -ne 0 -or $run.error) { throw "S3 Sync did not run: $($run | ConvertTo-Json)" }
             Write-Host "S3 Sync: $($run.status)"
