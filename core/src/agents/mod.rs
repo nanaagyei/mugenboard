@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::CoreError;
@@ -39,7 +39,7 @@ pub const BRIEF: &str = "{brief}";
 pub const SESSION: &str = "{session}";
 
 /// How to start an agent. Plain data: each word is one argument, and no shell reads any of it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct AgentProfile {
     /// Also the name it claims tasks with.
     pub id: String,
@@ -122,7 +122,7 @@ fn is_built_in(id: &str) -> bool {
 }
 
 /// What the person chose in the Start with Agent window. The brief is sent as it was shown there.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
 pub struct AgentStart {
     pub task_id: String,
     pub agent: String,
