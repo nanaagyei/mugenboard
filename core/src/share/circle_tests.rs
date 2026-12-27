@@ -155,11 +155,22 @@ fn people_join_work_together_and_leave() {
     assert_eq!(ama.members(Some(project.id.clone())).unwrap().len(), 3);
     let history = ama.task_history(task.id.clone()).unwrap();
     assert!(history.iter().any(|change| change.new_value == "By Ben" && change.who == "Ben"), "{history:#?}");
+    let (ama_id, ben_id) = (ama.device().unwrap(), ben.device().unwrap());
+    let mut stored = 0;
     for text in route.entries.iter().chain(&route.copies).chain(&route.batches) {
-        for word in ["Launch", "By Ben", "Ama", project.id.as_str(), &ama.device().unwrap(), &ben.device().unwrap()] {
-            assert!(!text.contains(word), "{word} is readable where the project is stored");
+        stored += text.len();
+        // What is written as text there is looked at the way someone who wants to know would.
+        let parts: serde_json::Value = serde_json::from_str(text).unwrap();
+        let parts = parts.as_object().unwrap().values().filter_map(|part| crypto::bytes(part.as_str()?).ok());
+        for readable in parts.chain([text.clone().into_bytes()]) {
+            // In quotes, since three letters turn up in random text sooner or later.
+            for word in ["Launch", "By Ben", "\"Ama\"", "\"Ben\"", &project.id, &ama_id, &ben_id] {
+                let found = readable.windows(word.len()).any(|at| at == word.as_bytes());
+                assert!(!found, "{word} is readable where the project is stored");
+            }
         }
     }
+    println!("{stored} characters stored");
 
     // Ben is taken out: his open task is free again, and he reads nothing new.
     let ben_id = me(&ben, &project.id);
