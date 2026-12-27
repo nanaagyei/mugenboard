@@ -50,6 +50,8 @@ public sealed class SettingsWindow : Window
     };
     private readonly Dictionary<string, Border> settingCards = new();
     private readonly DispatcherTimer highlightTimer = new() { Interval = TimeSpan.FromMilliseconds(1800) };
+    private readonly HashSet<string> openConnectors = new(StringComparer.Ordinal);
+    private ConnectorsPage? connectorsPage;
     private SettingsTab? renderedTab;
     private string? revealedSettingId;
     private bool suppressSearch;
@@ -78,6 +80,8 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(MainWindow shell)
     {
         this.shell = shell;
+        // Rows that need a look open on their own.
+        openConnectors.UnionWith(Model.Connectors.All.Where(one => one.Attention.Length > 0).Select(one => one.Id));
         Title = "Mugen Settings";
         ExtendsContentIntoTitleBar = true;
         SystemBackdrop = new MicaBackdrop();
@@ -116,7 +120,7 @@ public sealed class SettingsWindow : Window
             if (isSearchComposing()) return;
             if (e.Key == VirtualKey.Enter)
             {
-                var first = SettingEntry.Matching(searchBox.Text).FirstOrDefault();
+                var first = SettingEntry.Matching(searchBox.Text, Model.Connectors.All).FirstOrDefault();
                 if (first is not null)
                 {
                     Reveal(first.Pane, first.IsPane ? null : first.Id);
@@ -197,6 +201,7 @@ public sealed class SettingsWindow : Window
         Closed += (_, _) =>
         {
             closed = true;
+            connectorsPage?.Commit();
             highlightTimer.Stop();
             Settings.Changed -= OnSettingChanged;
             if (!shell.IsClosing) shell.Activate();
@@ -268,6 +273,8 @@ public sealed class SettingsWindow : Window
     private void RenderPage()
     {
         settingCards.Clear();
+        connectorsPage?.Commit();
+        connectorsPage = null;
         var query = searchBox.Text.Trim();
         if (query.Length > 0)
         {
@@ -283,7 +290,7 @@ public sealed class SettingsWindow : Window
             SettingsTab.Sidebar => SidebarPage(),
             SettingsTab.Board => Board(),
             SettingsTab.Data => Data(),
-            SettingsTab.Connectors => new FrameworkElement[] { new ConnectorPanel(Model.Store, this) },
+            SettingsTab.Connectors => new FrameworkElement[] { connectorsPage = new ConnectorsPage(shell, this, openConnectors, revealedSettingId) },
             _ => IconPage(),
         })
         {
@@ -301,7 +308,7 @@ public sealed class SettingsWindow : Window
 
     private void RenderSearchResults(string query)
     {
-        var matches = SettingEntry.Matching(query);
+        var matches = SettingEntry.Matching(query, Model.Connectors.All);
         var column = Ui.Column(6, Ui.Title("Search results").Margin(0, 0, 0, 16));
         if (matches.Count == 0)
         {

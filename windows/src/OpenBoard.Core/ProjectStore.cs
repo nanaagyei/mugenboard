@@ -27,8 +27,44 @@ public sealed class ProjectStore : IDisposable
 
     public static string AgentGuide() => Native.Guide();
 
-    public JsonElement Hub(string operation, System.Text.Json.Nodes.JsonObject? args = null) =>
-        Call<JsonElement>("hub_" + operation, args);
+    /// A call on the connector hub.
+    public T Hub<T>(string operation, object? args = null) => Call<T>("hub_" + operation, args);
+
+    private sealed record JobState
+    {
+        public bool Done { get; init; }
+        public string Status { get; init; } = "";
+        public double? Progress { get; init; }
+        public JsonElement Answer { get; init; }
+    }
+
+    private static readonly TimeSpan JobPause = TimeSpan.FromMilliseconds(100);
+
+    /// Runs any call that can take a while on a thread of the core's, and asks how it's going until
+    /// it's done, so whoever awaits it never blocks. `going` gets the newest status line and progress
+    /// (0 to 1) each time. Cancelling asks the call to stop; its answer, or its error, still comes back.
+    public async Task<T> RunAsync<T>(string method, object? args = null, Action<string, double?>? going = null,
+        CancellationToken cancel = default)
+    {
+        var job = Call<ulong>("job_start", new { method, args });
+        var cancelled = false;
+        while (true)
+        {
+            if (cancel.IsCancellationRequested && !cancelled)
+            {
+                cancelled = true;
+                Run("job_cancel", new { job });
+            }
+            var state = Call<JobState>("job_state", new { job });
+            if (state.Done)
+            {
+                var answer = System.Text.Encoding.UTF8.GetBytes(state.Answer.GetRawText());
+                return ParseAnswer<T>(method, answer, expectValue: true)!;
+            }
+            going?.Invoke(state.Status, state.Progress);
+            await Task.Delay(JobPause);
+        }
+    }
 
     public void Dispose() => handle.Dispose();
 

@@ -5,6 +5,11 @@ request's signature), three stores in a temporary folder, and the `openboard` co
     python3 samples/connector/s3/test.py [path/to/openboard]
 
 The default command is core/target/debug/openboard (`cd core && cargo build`).
+
+    python3 samples/connector/s3/test.py --serve PORT
+
+only runs that server (bucket "boards", keys "test-access" and "test-secret/key+1"), for trying
+the connector in an app; the Windows app's UI tests do.
 """
 import hashlib
 import http.server
@@ -398,4 +403,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--serve"]:
+        http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), FakeS3).serve_forever()
     main()

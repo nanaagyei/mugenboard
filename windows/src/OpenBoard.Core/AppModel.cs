@@ -63,7 +63,7 @@ public sealed record PinnedItem(Pin Pin, TaskItem? Task, Module? Module);
 public enum Presentation
 {
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
-    ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList,
+    ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
 }
 
 public interface IPager
@@ -94,6 +94,7 @@ public sealed class AppModel : INotifyPropertyChanged
     public ProjectStore Store { get; }
     public string StorePath { get; }
     public AppSettings Settings { get; }
+    public ConnectorsModel Connectors { get; }
     public IPager Pager { get; set; } = new InstantPager();
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -121,6 +122,7 @@ public sealed class AppModel : INotifyPropertyChanged
         Store = store;
         StorePath = storePath;
         Settings = settings;
+        Connectors = new ConnectorsModel(store, message => ErrorMessage = message);
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -330,24 +332,6 @@ public sealed class AppModel : INotifyPropertyChanged
     }
 
     public bool IsBlocked(string taskId) => blockedTaskIds.Contains(taskId);
-
-    public void RunAllConnectors()
-    {
-        try
-        {
-            var errors = new List<string>();
-            foreach (var info in Store.Hub("list").EnumerateArray())
-            {
-                if (!info.GetProperty("enabled").GetBoolean() || info.GetProperty("running").GetBoolean()
-                    || info.GetProperty("question").ValueKind != System.Text.Json.JsonValueKind.Null) continue;
-                var id = info.GetProperty("id").GetString();
-                try { Store.Hub("run", new System.Text.Json.Nodes.JsonObject { ["id"] = id }); }
-                catch (CoreException error) { errors.Add($"{id} · {error.UserMessage}"); }
-            }
-            if (errors.Count > 0) ErrorMessage = string.Join(Environment.NewLine, errors);
-        }
-        catch (CoreException error) { ErrorMessage = error.UserMessage; }
-    }
 
     public List<ItemLink> LinksFor(string taskId)
     {
@@ -757,6 +741,20 @@ public sealed class AppModel : INotifyPropertyChanged
         set { if (Set(ref isShowingProjectList, value) && value) Opened(Presentation.ProjectList); }
     }
 
+    private ConnectorInfo? connectorAsking;
+    /// The connector whose question shows over the window (S3 Sync's Send or Discard).
+    public ConnectorInfo? ConnectorAsking
+    {
+        get => connectorAsking;
+        set { if (Set(ref connectorAsking, value) && value is not null) Opened(Presentation.ConnectorQuestion); }
+    }
+
+    /// Shows a connector's question when nothing else is open and it wasn't put off.
+    public void OfferConnectorQuestion()
+    {
+        if (OpenPresentation is null && Connectors.Asking is { } asking) ConnectorAsking = asking;
+    }
+
     private string? archiveProjectId;
     public string? ArchiveProjectId
     {
@@ -846,6 +844,7 @@ public sealed class AppModel : INotifyPropertyChanged
         : ModuleBeingEdited is not null ? Presentation.ModuleEditor
         : IsCreatingModule ? Presentation.NewModule
         : IsShowingProjectList ? Presentation.ProjectList
+        : ConnectorAsking is not null ? Presentation.ConnectorQuestion
         : null;
 
     private bool isClosingPresentations;
@@ -872,6 +871,7 @@ public sealed class AppModel : INotifyPropertyChanged
             if (kept != Presentation.ModuleEditor) ModuleBeingEdited = null;
             if (kept != Presentation.NewModule) IsCreatingModule = false;
             if (kept != Presentation.ProjectList) IsShowingProjectList = false;
+            if (kept != Presentation.ConnectorQuestion) ConnectorAsking = null;
         }
         finally
         {
@@ -898,6 +898,7 @@ public sealed class AppModel : INotifyPropertyChanged
         ModuleBeingEdited = null;
         IsCreatingModule = false;
         IsShowingProjectList = false;
+        ConnectorAsking = null;
         Changed(nameof(OpenPresentation));
     }
 

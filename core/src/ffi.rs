@@ -14,6 +14,9 @@
 //! A call answers `{"ok": <value>}` or `{"error": {"kind": "...", "message": "..."}}`. Kinds are
 //! `storage`, `not_found`, `invalid_input`, `import` (the [`CoreError`] cases), and `bad_call` for a
 //! method or argument the bridge doesn't know.
+//!
+//! Methods starting with `hub_` are the connector hub's. Any call that can take a while goes through
+//! `job_start` with `{"method", "args"}` instead, which answers at once ([`jobs`]).
 
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -31,13 +34,70 @@ use crate::people::{Member, Profile};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
+mod jobs;
+
+use jobs::{Job, Jobs};
+
 /// Bumped when a function here changes signature or a call changes meaning.
 pub const ABI_VERSION: u32 = 1;
 
 /// An open store, as the caller holds it.
 pub struct StoreHandle {
-    hub: Arc<ConnectorHub>,
+    core: Core,
+    jobs: Jobs,
+}
+
+/// What the calls reach; a job keeps a copy of its own.
+#[derive(Clone)]
+struct Core {
     store: Arc<ProjectStore>,
+    hub: Arc<ConnectorHub>,
+}
+
+impl StoreHandle {
+    fn open(path: String) -> Result<StoreHandle, CoreError> {
+        let store = ProjectStore::open(path.clone())?;
+        let hub = ConnectorHub::new(Arc::clone(&store), path);
+        Ok(StoreHandle { core: Core { store, hub }, jobs: Jobs::default() })
+    }
+
+    fn call(&self, method: &str, args: &Value) -> Value {
+        match method.strip_prefix("job_") {
+            Some(op) => answer(self.job_call(op, args)),
+            None => {
+                if method == "hub_stop" {
+                    self.jobs.finish();
+                }
+                self.core.call(method, args, &Job::default())
+            }
+        }
+    }
+
+    fn job_call(&self, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+        let a = Args(args);
+        Ok(match op {
+            "start" => {
+                let (method, args) = (a.get::<String>("method")?, a.optional("args")?.unwrap_or(Value::Null));
+                let core = self.core.clone();
+                to_json(self.jobs.start(move |job| core.call(&method, &args, job)))
+            }
+            "state" => self.jobs.state(a.get("job")?),
+            "cancel" => {
+                self.jobs.cancel(a.get("job")?);
+                Ok(json!(true))
+            }
+            _ => return Err(format!("Unknown job operation '{op}'.")),
+        })
+    }
+}
+
+impl Core {
+    fn call(&self, method: &str, args: &Value, job: &Job) -> Value {
+        match method.strip_prefix("hub_") {
+            Some(op) => answer(hub_call(&self.hub, op, args, job)),
+            None => call(&self.store, method, args),
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -56,10 +116,10 @@ pub unsafe extern "C" fn ob_store_open(path: *const c_char, error: *mut *mut c_c
     let opened = catch_unwind(|| {
         // SAFETY: the caller passes null or a NUL-terminated string.
         let path = unsafe { text(path) }.map_err(|message| CoreError::InvalidInput { message })?;
-        ProjectStore::open(path.clone()).map(|store| StoreHandle { hub: ConnectorHub::new(store.clone(), path), store })
+        StoreHandle::open(path)
     });
     let failure = match opened {
-        Ok(Ok(store)) => return Box::into_raw(Box::new(store)),
+        Ok(Ok(handle)) => return Box::into_raw(Box::new(handle)),
         Ok(Err(error)) => error.to_string(),
         Err(_) => "The store panicked while opening.".to_string(),
     };
@@ -109,13 +169,9 @@ pub unsafe extern "C" fn ob_store_call(
             Ok(value) => value.unwrap_or(Value::Null),
             Err(error) => return bad_call(&format!("The arguments are not JSON: {error}")),
         };
-        if let Some(op) = method.strip_prefix("hub_") {
-            answer(hub_call(&handle.hub, op, &arguments))
-        } else {
-            call(&handle.store, &method, &arguments)
-        }
+        handle.call(&method, &arguments)
     }))
-    .unwrap_or_else(|_| json!({ "error": { "kind": "panic", "message": "The store panicked." } }));
+    .unwrap_or_else(|_| panicked());
     owned(answer.to_string())
 }
 
@@ -148,10 +204,15 @@ pub fn call(store: &Arc<ProjectStore>, method: &str, arguments: &Value) -> Value
     answer(dispatch(store, method, arguments))
 }
 
+fn panicked() -> Value {
+    json!({ "error": { "kind": "panic", "message": "The store panicked." } })
+}
+
 /// Runs `op` (a method without its `hub_`) on the connector hub the Mac app uses through UniFFI.
-fn hub_call(h: &ConnectorHub, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+/// `job` is what stops it and sees how it goes. A secret goes in through `set` and never comes out.
+fn hub_call(h: &ConnectorHub, op: &str, args: &Value, job: &Job) -> Result<Result<Value, CoreError>, String> {
     let a = Args(args);
-    let id = || a.get("id");
+    let id = || a.get::<String>("id");
     Ok(match op {
         "start" => Ok(json!(h.start())),
         "stop" => {
@@ -176,9 +237,11 @@ fn hub_call(h: &ConnectorHub, op: &str, args: &Value) -> Result<Result<Value, Co
             h.stop_run(id()?);
             Ok(json!(true))
         }
-        "check" => to_json(h.check(id()?)),
-        "options" => to_json(h.options(id()?, a.get("name")?)),
-        "action" => to_json(h.run_action(id()?, a.get("action")?, a.optional("input")?)),
+        "check" => to_json(h.check_until(&id()?, &job.stop)),
+        "options" => to_json(h.options_until(&id()?, a.get("name")?, &job.stop)),
+        "action" => {
+            to_json(h.run_action_until(&id()?, a.get("action")?, a.optional("input")?, &job.stop, |line| job.saw(line)))
+        }
         "log" => to_json(h.log(id()?)),
         _ => return Err(format!("Unknown connector operation '{op}'.")),
     })
@@ -651,10 +714,9 @@ mod tests {
         });
         std::fs::write(folder.join("connector.json"), manifest.to_string()).unwrap();
         let path = root.join("OpenBoard.sqlite").to_string_lossy().into_owned();
-        let store = ProjectStore::open(path.clone()).unwrap();
-        let project = store.create_project("Web".into()).unwrap().id;
-        let hub = ConnectorHub::new(store, path);
-        let run = |op: &str, args: Value| answer(hub_call(&hub, op, &args));
+        let handle = StoreHandle::open(path).unwrap();
+        let project = handle.core.store.create_project("Web".into()).unwrap().id;
+        let run = |op: &str, args: Value| handle.call(&format!("hub_{op}"), &args);
 
         assert_eq!(ok(run("inspect", json!({ "folder": folder })))["id"], "echo");
         assert_eq!(ok(run("add", json!({ "folder": folder })))["enabled"], false);
@@ -690,6 +752,103 @@ mod tests {
         assert_eq!(ok(run("list", Value::Null)), json!([]));
         // Windows keeps the open store's file.
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A connector whose program is `script`, added to a store of its own.
+    #[cfg(unix)]
+    fn with_connector(script: &str) -> (StoreHandle, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("openboard-ffi-jobs-{}", uuid::Uuid::new_v4()));
+        let folder = root.join("source");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("run"), script).unwrap();
+        std::fs::set_permissions(folder.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let manifest = json!({
+            "id": "echo", "name": "Echo", "version": "1.0.0", "contract": 1, "mode": "manual", "check": true,
+            "run": { "macos": "run", "linux": "run" }, "permissions": ["read"],
+            "settings": [{ "key": "repo", "label": "Repository", "type": "choice", "options_from": "repos" }],
+            "actions": [{ "id": "import", "label": "Import" }]
+        });
+        std::fs::write(folder.join("connector.json"), manifest.to_string()).unwrap();
+        let handle = StoreHandle::open(root.join("Mugen.sqlite").to_string_lossy().into_owned()).unwrap();
+        ok(handle.call("hub_add", &json!({ "folder": folder })));
+        (handle, root)
+    }
+
+    /// Asks for a job's state until `until` likes it.
+    #[cfg(unix)]
+    fn wait_for(handle: &StoreHandle, job: &Value, until: impl Fn(&Value) -> bool) -> Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let state = ok(handle.call("job_state", &json!({ "job": job })));
+            if until(&state) {
+                return state;
+            }
+            assert!(std::time::Instant::now() < deadline, "it never came: {state}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(unix)]
+    const SLOW: &str = "#!/bin/sh\ncat > /dev/null\ncase \"$1\" in\n  options) echo '{\"options\": [\"o/r\"]}' ;;\n  *) echo '{\"status\": \"Halfway\", \"progress\": 0.5}'; exec sleep 30 ;;\nesac\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_answers_at_once_says_how_it_goes_and_can_be_cancelled() {
+        let (handle, root) = with_connector(SLOW);
+        let start =
+            |method: &str, args: Value| ok(handle.call("job_start", &json!({ "method": method, "args": args })));
+
+        // An answer is handed over once.
+        let job = start("hub_options", json!({ "id": "echo", "name": "repos" }));
+        let done = wait_for(&handle, &job, |state| state["done"] == true);
+        assert_eq!(ok(done["answer"].clone())[0]["value"], "o/r");
+        assert_eq!(handle.call("job_state", &json!({ "job": job }))["error"]["kind"], "not_found");
+
+        // An action: its status shows, other calls go on meanwhile, and it stops when asked.
+        let asked = std::time::Instant::now();
+        let action = json!({ "id": "echo", "action": "import" });
+        let job = start("hub_action", action.clone());
+        let going = wait_for(&handle, &job, |state| state["status"] == "Halfway");
+        assert_eq!((going["done"].clone(), going["progress"].clone()), (json!(false), json!(0.5)));
+        let info = ok(handle.call("hub_get", &json!({ "id": "echo" })));
+        assert_eq!((info["running"].clone(), info["progress"].clone()), (json!(true), json!(0.5)));
+        ok(handle.call("job_cancel", &json!({ "job": job })));
+        let done = wait_for(&handle, &job, |state| state["done"] == true);
+        assert_eq!(ok(done["answer"].clone()), json!({ "ok": false, "message": "Stopped.", "setting": "" }));
+        assert_eq!(ok(handle.call("hub_get", &json!({ "id": "echo" })))["running"], false);
+
+        // The connector's own Stop ends an action too, and so does Validate's Cancel.
+        let job = start("hub_action", action);
+        wait_for(&handle, &job, |state| state["status"] == "Halfway");
+        ok(handle.call("hub_cancel", &json!({ "id": "echo" })));
+        wait_for(&handle, &job, |state| state["done"] == true);
+        let job = start("hub_check", json!({ "id": "echo" }));
+        ok(handle.call("job_cancel", &json!({ "job": job })));
+        let done = wait_for(&handle, &job, |state| state["done"] == true);
+        assert_eq!(ok(done["answer"].clone())["message"], "Stopped.");
+
+        // A refusal comes back as the answer, the same as from a call that waits.
+        let job = start("hub_check", json!({ "id": "nobody" }));
+        assert!(wait_for(&handle, &job, |state| state["done"] == true)["answer"]["error"].is_object());
+        assert_eq!(handle.call("job_pause", &Value::Null)["error"]["kind"], "bad_call");
+        assert!(asked.elapsed() < std::time::Duration::from_secs(20), "nothing waited for the program");
+        drop(handle);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_the_store_stops_what_is_going_on() {
+        let (handle, root) = with_connector(SLOW);
+        let action = json!({ "method": "hub_action", "args": { "id": "echo", "action": "import" } });
+        let job = ok(handle.call("job_start", &action));
+        wait_for(&handle, &job, |state| state["status"] == "Halfway");
+        let hub = Arc::clone(&handle.core.hub);
+        drop(handle);
+        let last = hub.get("echo".into()).unwrap().last_run.unwrap();
+        assert_eq!((last.exit_code, last.error.as_str()), (None, "Stopped."), "it ended before the store closed");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

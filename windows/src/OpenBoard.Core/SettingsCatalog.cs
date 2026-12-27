@@ -142,7 +142,8 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         Keywords: "taskbar style " + Options<AppIconStyle>(v => v.Title()));
 
     public static readonly IReadOnlyList<SettingEntry> All = Enum.GetValues<SettingsTab>()
-        .Select(pane => new SettingEntry(PaneId(pane), pane, $"{pane} Settings", Keywords: "preferences"))
+        .Select(pane => new SettingEntry(PaneId(pane), pane, $"{pane} Settings",
+            Keywords: pane == SettingsTab.Connectors ? "preferences sync integrations add install run" : "preferences"))
         .Concat(new[]
         {
             LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, CommandPath, CopyMcpCommand,
@@ -154,11 +155,25 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         })
         .ToList();
 
-    public static List<SettingEntry> Matching(string query)
+    /// The id of a connector's row in Settings, or of one of its settings.
+    public static string ConnectorId(string connector, string key = "") => $"connector.{connector}.{key}";
+
+    /// The connector an id of `ConnectorId` belongs to.
+    public static string? ConnectorOf(string? id) => id?.Split('.') is ["connector", var connector, ..] ? connector : null;
+
+    /// Each installed connector's settings, so search finds "bucket" or "S3 Sync".
+    public static IEnumerable<SettingEntry> ForConnectors(IEnumerable<ConnectorInfo> connectors) =>
+        connectors.SelectMany(connector => connector.Settings
+            .Select(field => new SettingEntry(ConnectorId(connector.Id, field.Key), SettingsTab.Connectors, field.Label,
+                connector.Name, $"connector {connector.Name} {field.Help}"))
+            .Prepend(new SettingEntry(ConnectorId(connector.Id), SettingsTab.Connectors, connector.Name,
+                Keywords: "connector sync integration schedule validate log permissions")));
+
+    public static List<SettingEntry> Matching(string query, IEnumerable<ConnectorInfo>? connectors = null)
     {
         var words = Words(query);
         if (words.Count == 0) return new List<SettingEntry>();
-        var found = All.Where(entry => Matches(words, $"{entry.Title} {entry.Section ?? ""} {entry.Keywords}")).ToList();
+        var found = All.Concat(ForConnectors(connectors ?? Array.Empty<ConnectorInfo>())).Where(entry => Matches(words, $"{entry.Title} {entry.Section ?? ""} {entry.Keywords}")).ToList();
         var inTitle = found.Where(entry => Matches(words, entry.Title)).ToList();
         var inTitleIds = inTitle.Select(entry => entry.Id).ToHashSet();
         return inTitle.Concat(found.Where(entry => !inTitleIds.Contains(entry.Id))).ToList();
