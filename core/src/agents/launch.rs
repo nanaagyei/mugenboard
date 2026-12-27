@@ -3,15 +3,60 @@
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use super::find::Finder;
 use super::runs::{self, Alive};
+#[cfg(windows)]
+use super::windows::{Job, Keys, SUSPENDED};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
+
+/// A brief that stands in a file while its agent runs, and how the agent is told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct BriefFile {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+impl BriefFile {
+    /// What the agent gets as its argument. Only words of ours and the path, which must not mean
+    /// anything to `cmd` either.
+    pub fn pointer(&self) -> Result<String, CoreError> {
+        let path = self.path.to_string_lossy();
+        if path.contains(['%', '"', '!', '^', '\n', '\r']) {
+            return Err(CoreError::invalid(format!(
+                "This agent is a script, and Windows can't safely give it a path with one of % ! ^ in it: {path}. \
+                 Use the agent's own .exe instead."
+            )));
+        }
+        Ok(format!("What I ask of you is in the file {path} - read all of it first, then do what it says."))
+    }
+
+    fn write(&self) -> Result<Written<'_>, CoreError> {
+        if let Some(folder) = self.path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let mut options = std::fs::File::options();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&self.path)?.write_all(self.text.as_bytes())?;
+        Ok(Written(&self.path))
+    }
+}
+
+/// Takes the file away again when the agent has ended.
+struct Written<'a>(&'a Path);
+
+impl Drop for Written<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.0);
+    }
+}
 
 /// One start of an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +65,9 @@ pub(super) struct Launch {
     pub name: String,
     pub program: String,
     pub args: Vec<String>,
+    /// The brief, when the program is a script and `args` only say where to read it.
+    #[serde(default)]
+    pub brief: Option<BriefFile>,
     pub folder: String,
     /// The PATH, the store, and the actor for History.
     pub env: Vec<(String, String)>,
@@ -65,21 +113,41 @@ impl Launch {
                 self.folder
             )));
         }
+        let _brief = self.brief.as_ref().map(BriefFile::write).transpose()?;
         let mut command = Command::new(&self.program);
         command.args(&self.args).current_dir(&self.folder).envs(self.env.iter().cloned());
         #[cfg(unix)]
         let _keys = keys_for_child(&mut command);
-        let mut child = super::find::spawn(&mut command)
-            .map_err(|error| CoreError::invalid(format!("{} couldn't start ({}): {error}", self.name, self.program)))?;
+        #[cfg(windows)]
+        let (_keys, job) = (Keys::for_child(), Job::new()?);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, SUSPENDED);
+        let failed = |error| CoreError::invalid(format!("{} couldn't start ({}): {error}", self.name, self.program));
+        let mut child = super::find::spawn(&mut command).map_err(failed)?;
+        #[cfg(windows)]
+        if let Err(error) = job.take(&child) {
+            let _ = child.kill();
+            return Err(failed(error));
+        }
         let mut asked: Option<Instant> = None;
         loop {
             if let Some(status) = child.try_wait()? {
+                // Windows gives one it ended an exit code too, which would read as a failure.
+                #[cfg(windows)]
+                if asked.is_some() {
+                    return Ok(None);
+                }
+                #[cfg(windows)]
+                job.let_go();
                 return Ok(status.code());
             }
             match asked {
                 None if alive.is_some_and(Alive::should_stop) => {
                     asked = Some(Instant::now());
-                    ask_to_end(&mut child);
+                    #[cfg(unix)]
+                    ask_to_end(&child);
+                    #[cfg(windows)]
+                    job.end();
                 }
                 Some(at) if at.elapsed() > Duration::from_secs(5) => child.kill()?,
                 _ => {}
@@ -91,6 +159,7 @@ impl Launch {
     /// Writes it to a folder only this person can read. Its opener removes the folder.
     fn save(&self) -> Result<PathBuf, CoreError> {
         let folder = std::env::temp_dir().join(format!("mugen-agent-{}", uuid::Uuid::new_v4()));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -120,15 +189,13 @@ impl Launch {
     }
 }
 
-/// Lets it put its things in order first, where the system has a way to ask.
-fn ask_to_end(child: &mut Child) {
-    #[cfg(unix)]
+/// Lets it put its things in order first. Windows has no way to ask, so there its job just ends.
+#[cfg(unix)]
+fn ask_to_end(child: &std::process::Child) {
     if let Ok(id @ 2..) = libc::pid_t::try_from(child.id()) {
         // SAFETY: a plain system call; the child hasn't been waited for, so the id is still its own.
         unsafe { libc::kill(id, libc::SIGTERM) };
     }
-    #[cfg(not(unix))]
-    let _ = child.kill();
 }
 
 /// Only a folder `save` made, and only what it put there.
@@ -208,6 +275,9 @@ const LINUX: &[(&str, &[&str])] = &[
     ("xterm", &["-e"]),
 ];
 
+/// Windows Terminal, in a window of its own.
+const WINDOWS: &[(&str, &[&str])] = &[("wt", &["-w", "new", "new-tab"])];
+
 /// How to open a terminal here.
 #[derive(Debug)]
 pub(super) enum Terminal {
@@ -215,11 +285,11 @@ pub(super) enum Terminal {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     App(String),
     /// Commands to try in turn; what to run goes after their words.
-    #[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Commands(Vec<Vec<String>>),
-    /// On Windows: a console window of its own, in the terminal the person chose there.
+    /// On Windows: Windows Terminal when it's there, else a console window of its own.
     #[cfg_attr(not(windows), allow(dead_code))]
-    Console,
+    Console(Vec<Vec<String>>),
 }
 
 impl Terminal {
@@ -228,8 +298,8 @@ impl Terminal {
         if cfg!(target_os = "macos") {
             return Ok(Terminal::App(own.trim().into()));
         }
-        if cfg!(windows) {
-            return Ok(Terminal::Console);
+        if cfg!(windows) && own.trim().is_empty() {
+            return Ok(Terminal::Console(Terminal::known(WINDOWS, finder, shell_path)));
         }
         Terminal::command(own, LINUX, finder, shell_path)
     }
@@ -240,7 +310,11 @@ impl Terminal {
         finder: &Finder,
         shell_path: Option<&str>,
     ) -> Result<Terminal, CoreError> {
-        let mut words: Vec<String> = own.split_whitespace().map(str::to_string).collect();
+        let mut words = words_of(own);
+        // `C:\Program Files\…` is one program, with or without quotes around it.
+        if words.len() > 1 && finder.locate(own.trim(), shell_path).is_some() {
+            words = vec![own.trim().to_string()];
+        }
         if let Some(program) = words.first_mut() {
             let found = finder.locate(program, shell_path).ok_or_else(|| {
                 CoreError::invalid(format!("The terminal {program} wasn't found. Change it in Settings › Agents."))
@@ -248,13 +322,7 @@ impl Terminal {
             *program = found.to_string_lossy().into_owned();
             return Ok(Terminal::Commands(vec![words]));
         }
-        let found: Vec<Vec<String>> = known
-            .iter()
-            .filter_map(|(program, words)| {
-                let program = finder.locate(program, shell_path)?.to_string_lossy().into_owned();
-                Some(std::iter::once(program).chain(words.iter().map(|word| word.to_string())).collect())
-            })
-            .collect();
+        let found = Terminal::known(known, finder, shell_path);
         if found.is_empty() {
             return Err(CoreError::invalid(
                 "No terminal was found. Give the command that opens yours in Settings › Agents.",
@@ -263,11 +331,25 @@ impl Terminal {
         Ok(Terminal::Commands(found))
     }
 
+    /// Those of `known` that are here, with their words.
+    fn known(known: &[(&str, &[&str])], finder: &Finder, shell_path: Option<&str>) -> Vec<Vec<String>> {
+        let here = known.iter().filter_map(|(program, words)| {
+            let program = finder.locate(program, shell_path)?.to_string_lossy().into_owned();
+            Some(std::iter::once(program).chain(words.iter().map(|word| word.to_string())).collect())
+        });
+        here.collect()
+    }
+
     /// Runs `helper agents open file` in a new window.
     fn open(&self, helper: &Path, file: &Path) -> Result<(), CoreError> {
         match self {
             Terminal::App(app) => open_script(app, helper, file),
-            Terminal::Console => {
+            Terminal::Console(commands) => {
+                // Windows Terminal takes a `;` for the end of a command.
+                let plain = |path: &Path| PathBuf::from(path.to_string_lossy().replace(';', r"\;"));
+                if in_one_of(commands, &plain(helper), &plain(file)).is_ok() {
+                    return Ok(());
+                }
                 let mut command = Command::new(helper);
                 command.args(["agents", "open"]).arg(file);
                 #[cfg(windows)]
@@ -275,20 +357,32 @@ impl Terminal {
                 command.spawn()?;
                 Ok(())
             }
-            Terminal::Commands(commands) => {
-                let mut problem = String::new();
-                for words in commands {
-                    let mut command = Command::new(&words[0]);
-                    command.args(&words[1..]).arg(helper).args(["agents", "open"]).arg(file);
-                    match start_window(command) {
-                        Ok(()) => return Ok(()),
-                        Err(error) => problem = format!("{} {error}", words[0]),
-                    }
-                }
-                Err(CoreError::invalid(format!("The terminal didn't open: {problem}")))
-            }
+            Terminal::Commands(commands) => in_one_of(commands, helper, file)
+                .map_err(|problem| CoreError::invalid(format!("The terminal didn't open: {problem}"))),
         }
     }
+}
+
+/// The first word may be in quotes, for a path with spaces in it.
+fn words_of(own: &str) -> Vec<String> {
+    let own = own.trim();
+    let quoted = own.strip_prefix('"').and_then(|rest| rest.split_once('"'));
+    let (first, rest) = quoted.map_or((None, own), |(program, rest)| (Some(program.to_string()), rest));
+    first.into_iter().chain(rest.split_whitespace().map(str::to_string)).collect()
+}
+
+/// Opens the first of these terminals that works, or says what was wrong with the last.
+fn in_one_of(commands: &[Vec<String>], helper: &Path, file: &Path) -> Result<(), String> {
+    let mut problem = String::from("none was found");
+    for words in commands {
+        let mut command = Command::new(&words[0]);
+        command.args(&words[1..]).arg(helper).args(["agents", "open"]).arg(file);
+        match start_window(command) {
+            Ok(()) => return Ok(()),
+            Err(error) => problem = format!("{} {error}", words[0]),
+        }
+    }
+    Err(problem)
 }
 
 /// Starts a terminal that outlives Mugen. Some stay until their window closes and some hand over and
@@ -342,6 +436,7 @@ mod tests {
             name: "Claude Code".into(),
             program: "claude".into(),
             args: vec!["Say \"hi\" to `whoami` $(id)\n'now'".into()],
+            brief: None,
             folder: folder.to_string_lossy().into_owned(),
             env: vec![("OPENBOARD_ACTOR".into(), "claude".into())],
             run: "a".into(),
@@ -367,6 +462,138 @@ mod tests {
     fn a_folder_that_is_gone_starts_nothing() {
         let gone = std::env::temp_dir().join(format!("mugen-gone-{}", uuid::Uuid::new_v4()));
         assert!(launch(&gone).run_here().unwrap_err().to_string().contains("is gone"));
+    }
+
+    #[test]
+    fn a_brief_is_not_put_where_a_script_would_misread_its_path() {
+        let at = |path: &str| BriefFile { path: path.into(), text: String::new() }.pointer();
+        assert!(at(r"C:\Users\Ama & Ben (home)\AppData\Roaming\Mugen\AgentRuns\a.md").is_ok());
+        assert!(at(r"C:\100%\a.md").unwrap_err().to_string().contains(".exe"));
+    }
+
+    #[test]
+    fn your_own_terminal_may_stand_in_a_folder_with_spaces() {
+        assert_eq!(
+            words_of(r#" "C:\Program Files\Alacritty\alacritty.exe"  -e "#),
+            [r"C:\Program Files\Alacritty\alacritty.exe", "-e"]
+        );
+        assert_eq!(words_of("kitty -1"), ["kitty", "-1"]);
+        assert!(words_of(" ").is_empty());
+    }
+
+    /// An agent as npm installs it on Windows: a script. It copies what it can read at the brief's place.
+    #[cfg(unix)]
+    #[test]
+    fn a_script_finds_its_brief_in_a_file_that_goes_with_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("mugen script {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("agent.cmd");
+        let brief = BriefFile { path: folder.join("runs/a.md"), text: "Fix \"%PATH%\" & more\nnow".into() };
+        std::fs::write(&program, "#!/bin/sh\ncp runs/a.md said\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let start = Launch {
+            program: program.to_string_lossy().into(),
+            args: vec![brief.pointer().unwrap()],
+            brief: Some(brief.clone()),
+            ..launch(&folder)
+        };
+        assert_eq!(start.run(None).unwrap(), Some(0));
+        assert_eq!(std::fs::read_to_string(folder.join("said")).unwrap(), brief.text);
+        assert!(!brief.path.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(windows)]
+    mod on_windows {
+        use super::*;
+
+        /// Writes down its words, then starts another program and waits, when it's told to.
+        const FAKE: &str = r#"
+            use std::{env, fs, process, thread, time::Duration};
+            fn main() {
+                let words: Vec<String> = env::args().skip(1).collect();
+                if words.first().is_some_and(|word| word == "--wait") {
+                    thread::sleep(Duration::from_secs(60));
+                    return;
+                }
+                fs::write("said.new", words.join("\u{1}")).unwrap();
+                if let Ok(other) = env::var("FAKE_STARTS") {
+                    process::Command::new(other).arg("--wait").spawn().unwrap();
+                }
+                fs::rename("said.new", "said").unwrap();
+                if env::var("FAKE_STARTS").is_ok() {
+                    thread::sleep(Duration::from_secs(60));
+                }
+            }
+        "#;
+        const BRIEF: &str = "Fix \"quotes\" & %PATH% ^ (now)\nand 'this' | more";
+
+        /// `agent.exe`, and `agent.cmd` as npm writes them: it hands its words on with `%*`.
+        fn fakes() -> PathBuf {
+            let folder = std::env::temp_dir().join(format!("mugen fakes {}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("agent.rs"), FAKE).unwrap();
+            let made = Command::new("rustc").current_dir(&folder).args(["--edition", "2024", "agent.rs"]).status();
+            assert!(made.unwrap().success());
+            std::fs::copy(folder.join("agent.exe"), folder.join("other.exe")).unwrap();
+            let script = "@ECHO off\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || \
+                          title %COMSPEC% & \"%~dp0\\agent.exe\" %*\r\n";
+            std::fs::write(folder.join("agent.cmd"), script).unwrap();
+            folder
+        }
+
+        #[test]
+        fn a_program_gets_the_brief_and_a_script_the_place_of_it() {
+            let folder = fakes();
+            let said = |start: Launch| {
+                assert_eq!(start.run(None).unwrap(), Some(0));
+                let said = std::fs::read_to_string(folder.join("said")).unwrap();
+                said.split('\u{1}').map(str::to_string).collect::<Vec<_>>()
+            };
+            let at = |name: &str| folder.join(name).to_string_lossy().into_owned();
+            let words = |last: &str| vec!["--session-id".to_string(), "s-1".into(), last.into()];
+            let start = Launch { program: at("agent.exe"), args: words(BRIEF), ..launch(&folder) };
+            assert_eq!(said(start), words(BRIEF));
+            let brief = BriefFile { path: folder.join("Ama & Ben (home).md"), text: BRIEF.into() };
+            let pointer = brief.pointer().unwrap();
+            let start =
+                Launch { program: at("agent.cmd"), args: words(&pointer), brief: Some(brief), ..launch(&folder) };
+            assert_eq!(said(start), words(&pointer));
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+
+        #[test]
+        fn stopping_ends_what_the_agent_started_too() {
+            let folder = fakes();
+            let store = ProjectStore::open(folder.join("b.sqlite").to_string_lossy().into()).unwrap();
+            let start = Launch {
+                program: folder.join("agent.cmd").to_string_lossy().into(),
+                args: vec!["go".into()],
+                env: vec![("FAKE_STARTS".into(), folder.join("other.exe").to_string_lossy().into())],
+                ..launch(&folder)
+            };
+            let alive = Alive::hold(&store, "a").unwrap().unwrap();
+            std::thread::scope(|scope| {
+                let running = scope.spawn(|| start.run(Some(&alive)));
+                let until = Instant::now() + Duration::from_secs(20);
+                while !folder.join("said").exists() {
+                    assert!(Instant::now() < until && !running.is_finished(), "it never started");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                assert!(std::fs::remove_file(folder.join("other.exe")).is_err(), "the other one runs");
+                assert!(runs::ask_to_stop(&store, "a").unwrap());
+                assert_eq!(running.join().unwrap().unwrap(), None);
+            });
+            // Windows lets go of a program's file a moment after it ended.
+            let until = Instant::now() + Duration::from_secs(5);
+            while std::fs::remove_file(folder.join("other.exe")).is_err() {
+                assert!(Instant::now() < until, "the other one still runs");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            drop((alive, store));
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
     }
 
     #[test]

@@ -374,6 +374,12 @@ fn stop_file(folder: &Path, id: &str) -> PathBuf {
     folder.join(format!("{id}.stop"))
 }
 
+/// Where the brief of a run stands for an agent that can't take it as an argument.
+pub(super) fn brief_file(store: &ProjectStore, id: &str) -> PathBuf {
+    let folder = locks(&store.connection()).unwrap_or_else(std::env::temp_dir);
+    folder.join(format!("{id}.md"))
+}
+
 /// Shared, so two windows that look at once don't take each other for the run.
 pub(super) fn is_locked(folder: &Path, id: &str) -> bool {
     let Ok(file) = File::open(lock_file(folder, id)) else { return false };

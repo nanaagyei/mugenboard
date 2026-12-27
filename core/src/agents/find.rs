@@ -34,6 +34,9 @@ impl Finder {
                 .into();
         if cfg!(windows) {
             usual.extend(std::env::var_os("APPDATA").map(|folder| PathBuf::from(folder).join("npm")));
+            // Programs from the Store, Windows Terminal among them.
+            let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+            usual.extend(local.map(|folder| folder.join(r"Microsoft\WindowsApps")));
         } else {
             usual.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
         }
@@ -142,8 +145,17 @@ fn with_extensions(path: PathBuf) -> Vec<PathBuf> {
     ["exe", "cmd", "bat"].map(|ending| path.with_extension(ending)).into()
 }
 
+/// Whether it's a script that `cmd` runs, as npm makes for every tool. `cmd` reads the words after it a
+/// second time, so `%PATH%` or a quote in one would mean something there.
+pub(super) fn is_batch(program: &str) -> bool {
+    let ending = Path::new(program).extension().and_then(|ending| ending.to_str());
+    ending.is_some_and(|ending| ending.eq_ignore_ascii_case("cmd") || ending.eq_ignore_ascii_case("bat"))
+}
+
 pub(super) fn is_program(path: &Path) -> bool {
-    let Ok(file) = path.metadata() else { return false };
+    // A program from the Windows Store is a link that can be started but not opened.
+    let file = path.metadata().or_else(|error| if cfg!(windows) { path.symlink_metadata() } else { Err(error) });
+    let Ok(file) = file else { return false };
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
