@@ -54,6 +54,12 @@ mugen claim WEB-12 --agent claude [--force]     take it before you start: moves 
 mugen release WEB-12 [--agent claude --claim KEY]
                                                     hand it back unfinished, for another agent
 mugen move WEB-12 "In Progress"                 same as edit --status
+mugen start WEB-12 [--branch NAME] [--offline]  make a branch in a folder of its own beside the linked
+                                                    repository and move the item to In Progress; prints
+                                                    the folder (again: the same one). --offline doesn't
+                                                    fetch first
+mugen remove-folder WEB-12 [--yes]              remove that folder and keep the branch; refused with
+                                                    uncommitted or unpushed work in it
 mugen done WEB-12                               move to the Done lane
 mugen archive WEB-12                            hide it from the board; kept, with its history
 mugen restore WEB-12                            bring an archived item back to its lane

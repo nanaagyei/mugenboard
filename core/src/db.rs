@@ -44,7 +44,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
 /// numbers `MIGRATIONS` by position, so an entry of ours there would take the number of upstream's
 /// next one, and stores would skip it. They run after upstream's. Keep what they add in tables of
 /// our own: upstream may rebuild one of its tables, which would drop a column we added to it.
-pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github, add_github_sync];
+pub(crate) const FORK_MIGRATIONS: &[Migration] = &[add_project_github, add_github_sync, add_task_work];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
     ("Backlog", TaskStatus::Backlog),
@@ -349,6 +349,19 @@ fn add_github_sync(conn: &Connection) -> Result<(), CoreError> {
             after INTEGER NOT NULL,
             title TEXT NOT NULL,
             body TEXT NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
+/// The branch Start Work made for a task, and its folder. The folder means nothing on another
+/// computer, so neither is synced or exported.
+fn add_task_work(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE task_work (
+            task_id TEXT PRIMARY KEY REFERENCES task(id) ON DELETE CASCADE,
+            branch TEXT NOT NULL,
+            folder TEXT NOT NULL
          );",
     )?;
     Ok(())

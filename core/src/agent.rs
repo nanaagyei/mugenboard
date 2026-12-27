@@ -17,6 +17,7 @@ use crate::model::{
 };
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
+use crate::worktree;
 
 const AGENTS_MD: &str = include_str!("../../AGENTS.md");
 /// Where the guide ends in `AGENTS.md`; what follows is for people and agents changing OpenBoard's code.
@@ -410,6 +411,9 @@ fn batch_call(
         .get("tool")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::invalid("Each line is {\"tool\": …, \"args\": {…}}."))?;
+    if ["start_work", "remove_work_folder"].contains(&tool) {
+        return Err(CoreError::invalid(format!("'{tool}' changes a repository, so it isn't batched.")));
+    }
     if ["delete_task", "remove_attachment", "export_data", "import_data", "import_file"].contains(&tool) {
         return Err(CoreError::invalid(format!(
             "'{tool}' isn't batched: archive instead of deleting, and detach, export, or import on their own."
@@ -516,6 +520,22 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
             Ok(json!({ "restored": change }))
         }
         "delete_task" => delete_task(store, &args),
+        "start_work" => {
+            let (project, task) = task_by_key(store, &args.required("id")?)?;
+            let started =
+                worktree::start(store, &project, &task, args.text("branch").as_deref(), args.flag("offline"))?;
+            Ok(json!({ "id": format!("{}-{}", project.key, task.number), "branch": started.branch,
+                       "folder": started.folder, "created": started.created }))
+        }
+        "remove_work_folder" => {
+            let (project, task) = task_by_key(store, &args.required("id")?)?;
+            let removal = worktree::remove(store, &project, &task, args.flag("yes"))?;
+            let mut value = json!(removal);
+            if !removal.removed {
+                value["next"] = json!("Nothing was removed. Run it again with --yes to remove the folder.");
+            }
+            Ok(value)
+        }
         "export_data" => export_data(store, &args),
         "import_data" => import_data(store, &args),
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
@@ -1027,6 +1047,12 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
                 .map(|link| json!({ "connector": link.connector, "outside_id": link.outside_id, "url": link.url }))
                 .collect::<Vec<_>>()
         );
+    }
+    if let Some(work) = worktree::work(store, &task.id)? {
+        value["branch"] = json!(work.branch);
+        if !work.folder.is_empty() {
+            value["folder"] = json!(work.folder);
+        }
     }
     let attachments = store.attachments(task.id.clone())?;
     value["attachments"] =
@@ -1878,7 +1904,8 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "brief" if command == "show" || command == "changes" => {
                     options.insert(key, json!(true));
                 }
-                "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear" => {
+                "all" | "top" | "yes" | "archived" | "force" | "replace" | "follow" | "blocked" | "clear"
+                | "offline" => {
                     options.insert(key, json!(true));
                 }
                 "no_due" => {
@@ -2145,6 +2172,16 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             options.insert("id".into(), json!(positional[0]));
             options.insert("connector".into(), json!(positional[1]));
             "disconnect_task"
+        }
+        "start" => {
+            exactly(1, "start <ID> [--branch NAME] [--offline]")?;
+            options.insert("id".into(), json!(positional[0]));
+            "start_work"
+        }
+        "remove-folder" => {
+            exactly(1, "remove-folder <ID> [--yes]")?;
+            options.insert("id".into(), json!(positional[0]));
+            "remove_work_folder"
         }
         "delete" => {
             exactly(1, "delete <ID> --yes")?;
