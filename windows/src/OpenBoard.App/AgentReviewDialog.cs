@@ -187,6 +187,9 @@ internal sealed class AgentReviewDialog
         {
             Say(failure);
             Buttons();
+            // Left on Close, the focus would take the highlight from the main button.
+            var first = step == Step.Committing ? message : step == Step.Asking ? comment : (bottom.Content as Grid)?.Children[0] as Control;
+            first?.Focus(FocusState.Programmatic);
         }
         model.Reload();
     }

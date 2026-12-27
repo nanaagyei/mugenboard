@@ -309,7 +309,7 @@ internal static class GitHubPrompts
     public static ContentDialog StartWork(AppModel model, TaskItem task)
     {
         var hub = model.GitHub;
-        var branch = new TextBox { Header = "Branch", FontFamily = Ui.Mono }.Id("start-work-branch");
+        var branch = new TextBox { Header = Ui.FieldName("Branch"), FontFamily = Ui.Mono }.Id("start-work-branch", "Branch");
         var offline = new CheckBox { Content = "Start from what is already here, without fetching" }
             .Tip("For when you’re offline. The branch may miss the newest commits.").Id("start-work-offline");
         var status = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };

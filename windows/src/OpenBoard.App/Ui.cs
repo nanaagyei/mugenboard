@@ -245,6 +245,14 @@ public static class Ui
         return block;
     }
 
+    /// The name over a field whose text is in the code font, which the name would take too.
+    public static TextBlock FieldName(string text)
+    {
+        var header = Text(text);
+        header.FontFamily = (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
+        return header;
+    }
+
     public static TextBlock Caption(string text, Brush? brush = null) => Text(text, 13, null, brush ?? TextSecondary);
     public static TextBlock BodyStrong(string text) => Text(text, 14, FontWeights.SemiBold);
     public static TextBlock Subtitle(string text) => Text(text, 20, FontWeights.SemiBold);

@@ -1,7 +1,7 @@
 # A pretend AI agent for the UI tests. It claims its item, changes files, and reports with `mugen`, the
 # way its brief asks. `mode` beside this file says whether it finishes or keeps working.
 $ErrorActionPreference = 'Stop'
-$isAgain = $args[0] -eq '--resume'
+$isAgain = $args[0] -eq 'again'
 $said = "$($args[-1])"
 # A script gets the place of its brief instead of the brief itself.
 if ($said -match 'is in the file (.+\.md) - ') { $said = Get-Content -Raw -LiteralPath $Matches[1] }

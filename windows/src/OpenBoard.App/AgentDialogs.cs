@@ -26,7 +26,7 @@ internal static class AgentDialogs
 
         var agent = AgentParts.Picker(null, agents.Profiles, choice.Agent, id => choose((id ?? "", choice.Branch)), "start-agent-agent");
         agent.Header = "Agent";
-        var branch = new TextBox { Header = "Branch", FontFamily = Ui.Mono, Text = choice.Branch, IsSpellCheckEnabled = false }.Id("start-agent-branch");
+        var branch = new TextBox { Header = Ui.FieldName("Branch"), FontFamily = Ui.Mono, Text = choice.Branch, IsSpellCheckEnabled = false }.Id("start-agent-branch", "Branch");
         branch.TextChanged += (_, _) => choose((choice.Agent, branch.Text.Trim()));
         var offline = new CheckBox { Content = "Start from what is already here, without fetching" }
             .Tip("For when you’re offline. The branch may miss the newest commits.").Id("start-agent-offline");
@@ -121,6 +121,8 @@ internal static class AgentDialogs
             {
                 status.Content = AgentParts.Problem(problem);
                 Ready();
+                // Left on Cancel, the focus would take the highlight from Start.
+                agent.Focus(FocusState.Programmatic);
             }
         }
     }
@@ -148,9 +150,9 @@ internal static class AgentDialogs
         {
             var box = new TextBox
             {
-                Header = header, PlaceholderText = hint, AcceptsReturn = lines, IsSpellCheckEnabled = false,
+                Header = Ui.FieldName(header), PlaceholderText = hint, AcceptsReturn = lines, IsSpellCheckEnabled = false,
                 MaxHeight = lines ? 120 : double.PositiveInfinity,
-            }.Id(id);
+            }.Id(id, header);
             box.Text = text;
             if (lines) box.FontFamily = Ui.Mono;
             box.TextChanged += (_, _) =>

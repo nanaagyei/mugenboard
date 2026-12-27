@@ -18,7 +18,10 @@ function Wait-Run([string] $id, [string] $state, [int] $seconds = 60) {
 # Start can be pressed once the brief for what is chosen is there; until then this fails and tries again.
 function Start-Shown {
     Until 'Start' { Invoke-Ui 'PrimaryButton'; $true } | Out-Null
-    Gone 'start-agent-brief' 60000
+    try { Gone 'start-agent-brief' 30000 } catch {
+        $problem = try { Ui get-property 'agent-problem' --property Name } catch { 'nothing' }
+        throw "The agent did not start. The dialog says: $problem"
+    }
 }
 
 foreach ($theme in 'light', 'dark') {
@@ -68,7 +71,7 @@ foreach ($theme in 'light', 'dark') {
                 Shot 'agents-add'
                 Set-UiValue 'add-agent-name' 'Fake Agent'
                 Set-UiValue 'add-agent-program' (Join-Path $fake 'agent.cmd')
-                Set-UiValue 'add-agent-resume' "--resume`r{session}`r{brief}"
+                Set-UiValue 'add-agent-resume' "again`r{session}`r{brief}"
                 Invoke-Ui 'PrimaryButton'
                 Wait 'agent-tool-fake-agent' 30000
                 Shot 'agents-settings'
@@ -79,11 +82,14 @@ foreach ($theme in 'light', 'dark') {
                 $pwsh = (Get-Command pwsh).Source
                 $words = '-NoProfile', '-File', (Join-Path $fake 'agent.ps1')
                 $open = $words + '{brief}' | ForEach-Object { '--open', $_ }
-                $resume = $words + '--resume', '{session}', '{brief}' | ForEach-Object { '--resume', $_ }
+                $resume = $words + 'again', '{session}', '{brief}' | ForEach-Object { '--resume', $_ }
                 Agent agents add 'Fake Agent' $pwsh @open @resume | Out-Null
             }
             Agent agents default fake-agent | Out-Null
         }
+
+        # Without the agent every step below would only wait and fail.
+        if ($script:failures -contains "$theme settings: agents on this computer") { continue }
 
         Step 'project settings: checks' {
             Invoke-Ui 'spacebar-project-WEB'
@@ -97,7 +103,8 @@ foreach ($theme in 'light', 'dark') {
             Shot 'agents-project'
             Keys 'esc'
             Gone 'project-agent'
-            $checks = Agent agents checks WEB | Out-String
+            # Plain text, not JSON.
+            $checks = & $command --store $script:store agents checks WEB | Out-String
             if ($checks -notmatch 'git --version' -or $checks -notmatch 'format=%s') { throw "The checks are $checks" }
         }
 

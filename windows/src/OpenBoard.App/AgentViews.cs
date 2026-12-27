@@ -162,7 +162,7 @@ internal sealed partial class AgentToolsView : UserControl
         var (glyph, brush) = tool.State switch
         {
             AgentToolState.Installed => ("\uE73E", Ui.Success),
-            AgentToolState.Missing => ("\uEA3A", Ui.TextTertiary),
+            AgentToolState.Missing => ("\uE738", Ui.TextTertiary),
             _ => ("\uE7BA", Ui.Caution),
         };
         var path = tool.State == AgentToolState.Missing ? null : Ui.Text(tool.Program, 12, null, Ui.TextSecondary).Tip(tool.Program);
@@ -232,7 +232,7 @@ internal sealed partial class ProjectAgentView : UserControl
         brief.Header = "Lines for the brief";
         var commands = AgentParts.Field(checks, "cargo test", true,
             text => Try(() => agents.SetChecks(projectId, text)), "project-agent-checks", "Checks");
-        commands.Header = "Checks";
+        commands.Header = Ui.FieldName("Checks");
         commands.FontFamily = Ui.Mono;
         commands.IsSpellCheckEnabled = false;
         ToolTipService.SetToolTip(commands, "Commands that check an agent’s work, one per line. They run in the branch’s folder when an agent says it’s finished, for up to 10 minutes each.");
