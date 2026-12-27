@@ -216,7 +216,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Connector management GUI (install, fields, secrets, permissions, schedule, test, actions, log, run/stop, reset) | ✅ Settings › Connectors, full manifest-field rendering | ❌ CLI (`bin\openboard.exe connector …`) | ◐ Settings lists installed connectors, missing settings and Run now for enabled one-shot jobs; Ctrl+K → Configure connectors edits global scalar fields and secrets. Other operations use the CLI |
+| Connector management GUI (install, fields, secrets, permissions, schedule, test, actions, log, run/stop, reset) | ✅ Settings › Connectors, full manifest-field rendering | ❌ CLI (`bin\mugen.exe connector …`) | ◐ Settings lists installed connectors, missing settings and Run now for enabled one-shot jobs; Ctrl+K → Configure connectors edits global scalar fields and secrets. Other operations use the CLI |
 | Per-project connector enable + settings | ✅ in Project Settings | ❌ CLI (`connector enable/set … --project`) | ❌ CLI (`connector enable/set … --project`) |
 | Scheduler runs while the app is open | ✅ in-process hub, 1s generation poll | ❌ run `connector serve` separately | ❌ run `connector serve` separately |
 | Attention indicator outside Settings | ✅ puzzle button appears in the bottom bar while a connector needs attention | ❌ | ❌ |
@@ -231,10 +231,10 @@ Headline gaps:
 | Keyboard Shortcuts help | ❌ | ✅ Ctrl+/ dialog renders the command table | ❌ |
 | Shortcut on every menu/context action | ◐ 4 menu items have none (Archived Work Items, Delete Project, Archive Task, Delete Task); context-menu actions have none | ◐ 7 menu commands have none (Exit, Archived Work Items, Delete Project, Archive Task, Delete Task, Agents guide, About); context-menu actions have none | ◐ limited global set (Ctrl+0, Ctrl+,, Ctrl+Shift+I/E, Esc, …; no tab, lane-create, or module shortcuts) |
 | Live reload when CLI/agent writes externally | ✅ 1s `data_version` poll; skips during a drag, inline rename, or New Project form; panel merges edits | ✅ same poll, same skips; panel protects unsaved text | ◐ 1s poll, never pauses; each reload rebuilds page and sidebar, dropping half-typed inline entries, open popovers, and a drag in flight |
-| CLI available from shipped install | ✅ app binary itself, via `Contents/Helpers/openboard` symlink | ◐ separate `bin\openboard.exe`; GUI ignores its own argv | ✅ same binary: any argument runs the CLI |
-| MCP server (`openboard mcp`) | ✅ same binary | ✅ `bin\openboard.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |
+| CLI available from shipped install | ✅ app binary itself, via `Contents/Helpers/mugen` symlink | ◐ separate `bin\mugen.exe`; GUI ignores its own argv | ✅ same binary: any argument runs the CLI |
+| MCP server (`mugen mcp`) | ✅ same binary | ✅ `bin\mugen.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |
 | Sync feed `changes` / `apply` / `batch` | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
-| Install `openboard` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/openboard` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
+| Install `mugen` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/mugen` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

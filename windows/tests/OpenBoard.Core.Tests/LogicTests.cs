@@ -438,16 +438,16 @@ public class AppIconTests
     [Fact]
     public void BuildsWindowsAndWslMcpCommands()
     {
-        Assert.Equal("/mnt/c/Users/Omar/Mugen/bin/openboard.exe",
-            McpCommand.WslPath(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
-        Assert.Equal("/mnt/d/tools/openboard.exe",
-            McpCommand.WslPath(@"D:\tools\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- \"C:\\Users\\Omar\\Mugen\\bin\\openboard.exe\" mcp",
-            McpCommand.Windows(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- /mnt/c/Users/Omar/Mugen/bin/openboard.exe mcp",
-            McpCommand.Wsl(@"C:\Users\Omar\Mugen\bin\openboard.exe"));
-        Assert.Equal("claude mcp add openboard -- \"/mnt/c/Program Files/Mugen/bin/openboard.exe\" mcp",
-            McpCommand.Wsl(@"C:\Program Files\Mugen\bin\openboard.exe"));
+        Assert.Equal("/mnt/c/Users/Omar/Mugen/bin/mugen.exe",
+            McpCommand.WslPath(@"C:\Users\Omar\Mugen\bin\mugen.exe"));
+        Assert.Equal("/mnt/d/tools/mugen.exe",
+            McpCommand.WslPath(@"D:\tools\mugen.exe"));
+        Assert.Equal("claude mcp add mugen -- \"C:\\Users\\Omar\\Mugen\\bin\\mugen.exe\" mcp",
+            McpCommand.Windows(@"C:\Users\Omar\Mugen\bin\mugen.exe"));
+        Assert.Equal("claude mcp add mugen -- /mnt/c/Users/Omar/Mugen/bin/mugen.exe mcp",
+            McpCommand.Wsl(@"C:\Users\Omar\Mugen\bin\mugen.exe"));
+        Assert.Equal("claude mcp add mugen -- \"/mnt/c/Program Files/Mugen/bin/mugen.exe\" mcp",
+            McpCommand.Wsl(@"C:\Program Files\Mugen\bin\mugen.exe"));
     }
 }
 

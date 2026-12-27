@@ -521,7 +521,7 @@ impl ConnectorHub {
                 scheduler.run_now(&id);
                 Ok(())
             }
-            None => Err(CoreError::invalid("Connectors run in `openboard connector serve` now, not in the app.")),
+            None => Err(CoreError::invalid("Connectors run in `mugen connector serve` now, not in the app.")),
         }
     }
 

@@ -125,10 +125,11 @@ cp "$bin" "$app/Contents/MacOS/$name"
 [[ $config == release ]] && /usr/bin/strip "$app/Contents/MacOS/$name"
 cp "$icon" "$app/Contents/Resources/AppIcon.icns"
 cp -R Resources/TilePictures "$app/Contents/Resources/"
-# The command agents use (`openboard help`): a link to the app's own executable, which runs the
+# The command agents use (`mugen help`; `openboard`, its first name, still works): a link to the app's own executable, which runs the
 # command when started under that name (Entry.swift), so the core ships once. It sits in
 # Helpers/, apart from the app's own executable.
 mkdir -p "$app/Contents/Helpers"
+ln -s "../MacOS/$name" "$app/Contents/Helpers/mugen"
 ln -s "../MacOS/$name" "$app/Contents/Helpers/openboard"
 sed -e "s/__VERSION__/$version/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__ICON__/$icon_style/" -e "s/__ICON_LOOK__/$icon_look/" Info.plist.in > "$app/Contents/Info.plist"
 xattr -cr "$app"
@@ -144,11 +145,18 @@ if [[ -z $identity && " $* " != *" --dmg "* ]]; then
 fi
 codesign --force --sign "${identity:--}" "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app ($(du -sh "$app" | cut -f1))"
-# A link on PATH so any shell or agent can run `openboard`.
-cli_link="$HOME/.local/bin/openboard"
-mkdir -p "${cli_link:h}"
-[[ -L "$cli_link" || ! -e "$cli_link" ]] && ln -sf "$app/Contents/Helpers/openboard" "$cli_link"
-[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo "note: add ~/.local/bin to PATH to run openboard from anywhere"
+# Links on PATH so any shell or agent can run `mugen`, or `openboard` unless that is OpenBoard's own.
+cli_folder="$HOME/.local/bin"
+mkdir -p "$cli_folder"
+for command in mugen openboard; do
+  cli_link="$cli_folder/$command"
+  if [[ ! -e "$cli_link" && ! -L "$cli_link" ]] || [[ "$(readlink "$cli_link")" == */$name.app/* ]]; then
+    ln -sf "$app/Contents/Helpers/$command" "$cli_link"
+  else
+    echo "note: left $cli_link alone, it isn't Mugen's"
+  fi
+done
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo "note: add ~/.local/bin to PATH to run mugen from anywhere"
 
 if [[ " $* " == *" --dmg "* ]]; then
   mkdir -p "$dist"

@@ -565,11 +565,9 @@ fn connectors(app: &A, parent: &gtk::Window) {
     let rows = ui::vbox(12);
     match hub.list() {
         Err(error) => rows.append(&ui::wrapped(&error.to_string(), "dim", 48)),
-        Ok(list) if list.is_empty() => rows.append(&ui::wrapped(
-            "No connectors installed. Add one with openboard connector add FOLDER.",
-            "dim",
-            48,
-        )),
+        Ok(list) if list.is_empty() => {
+            rows.append(&ui::wrapped("No connectors installed. Add one with mugen connector add FOLDER.", "dim", 48))
+        }
         Ok(list) => {
             for item in list {
                 let row = ui::hbox(8);

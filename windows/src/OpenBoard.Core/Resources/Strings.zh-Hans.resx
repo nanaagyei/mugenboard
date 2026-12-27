@@ -785,7 +785,7 @@
     <comment>Help command</comment>
   </data>
   <data name="Cmd_AgentGuide" xml:space="preserve">
-    <value>智能体与 openboard 命令…</value>
+    <value>智能体与 mugen 命令…</value>
     <comment>Help command</comment>
   </data>
   <data name="Cmd_About" xml:space="preserve">
@@ -1640,15 +1640,15 @@
     <comment>{0} = version, {1} = store path</comment>
   </data>
   <data name="Help_AgentsTitle" xml:space="preserve">
-    <value>智能体与 openboard 命令</value>
+    <value>智能体与 mugen 命令</value>
     <comment>Agent guide dialog title</comment>
   </data>
   <data name="Help_AgentsBody" xml:space="preserve">
-    <value>Mugen 随附 openboard 命令。智能体可通过该命令或其 MCP 服务器读取和更改工作项。
+    <value>Mugen 随附 mugen 命令。智能体可通过该命令或其 MCP 服务器读取和更改工作项。
 
 {0}
 
-在“设置 › 常规”中启用“将 openboard 添加到 PATH”，即可在任何终端中使用它。每次更改都会在一秒内显示在应用中，并保存到工作项的历史记录中。</value>
+在“设置 › 常规”中启用“将 mugen 添加到 PATH”，即可在任何终端中使用它。每次更改都会在一秒内显示在应用中，并保存到工作项的历史记录中。</value>
     <comment>{0} = LTR MCP command</comment>
   </data>
   <data name="Help_ShortcutsTitle" xml:space="preserve">
@@ -1880,11 +1880,11 @@
     <comment>Setting title</comment>
   </data>
   <data name="Setting_CommandPath" xml:space="preserve">
-    <value>将 openboard 添加到 PATH</value>
+    <value>将 mugen 添加到 PATH</value>
     <comment>Setting title</comment>
   </data>
   <data name="Setting_CommandPath_Desc" xml:space="preserve">
-    <value>允许智能体和终端运行 openboard 命令及其 MCP 服务器 (openboard mcp)。文件夹：{0}</value>
+    <value>允许智能体和终端运行 mugen 命令及其 MCP 服务器 (mugen mcp)。文件夹：{0}</value>
     <comment>{0} = bin folder path</comment>
   </data>
   <data name="Setting_CopyMcpCommand" xml:space="preserve">

@@ -19,16 +19,16 @@ line you write into a text file becomes a work item.
 
 ```bash
 touch ~/inbox.txt
-openboard connector add samples/connector/inbox --yes
-openboard connector set inbox file ~/inbox.txt
-openboard connector set inbox project WEB
-openboard connector set inbox lane "In Progress"   # optional
-openboard connector enable inbox
+mugen connector add samples/connector/inbox --yes
+mugen connector set inbox file ~/inbox.txt
+mugen connector set inbox project WEB
+mugen connector set inbox lane "In Progress"   # optional
+mugen connector enable inbox
 echo "Call the printer people" >> ~/inbox.txt
-openboard connector run inbox
+mugen connector run inbox
 ```
 
-The app (or `openboard connector serve`) then runs it every minute. `openboard connector log inbox`
+The app (or `mugen connector serve`) then runs it every minute. `mugen connector log inbox`
 shows what each run did.
 
 ## How it's built
