@@ -78,6 +78,14 @@ public static class ProjectSettingsDialog
             }
         }
 
+        // Another dialog can only open once this one is closed.
+        bool SaveAndLeave()
+        {
+            if (!SaveSettings()) return false;
+            dialog.Hide();
+            return true;
+        }
+
         var theme = Ui.Button("Edit Theme…", () =>
         {
             if (!SaveSettings()) return;
@@ -138,12 +146,8 @@ public static class ProjectSettingsDialog
             Section("Icon", icons),
             Section("Theme", Ui.Column(6, theme, Ui.Caption("Opens beside the sidebar: colors, light or dark, intensity, and grain, shown live."))),
             Section("Labels", labels),
-            Section("GitHub", new ProjectGitHubView(model, project, () =>
-            {
-                if (!SaveSettings()) return false;
-                dialog.Hide();
-                return true;
-            }).Id("project-github")),
+            Section("People", new ProjectPeopleView(model, project, SaveAndLeave)),
+            Section("GitHub", new ProjectGitHubView(model, project, SaveAndLeave).Id("project-github")),
             Section("Agent", new ProjectAgentView(model.Agents, project.Id)),
             ProjectConnectors.Shown(model).Any() ? Section("Connectors", new ProjectConnectors(shell, project.Id)) : null,
             error);

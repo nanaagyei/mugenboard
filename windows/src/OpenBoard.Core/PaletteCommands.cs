@@ -46,6 +46,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("home", "Go to Home", "", "Ctrl+0", "", m => m.Destination = Destination.Home),
             C("agents", "Go to Agents", "\uE99A", "Ctrl+Shift+J", "ai runs waiting review claude codex", m => m.Destination = Destination.Agents),
             C("all-projects", "All Projects…", "", "Ctrl+P", "list switch go projects", m => m.ShowProjectList()),
+            C("join", "Join a Shared Project…", "\uE716", "Ctrl+Alt+J", "invitation link paste people", m => m.SharingSheet = new SharingSheet.Join("")),
             C("manage", "Manage Projects…", "", "Ctrl+Alt+P", "archive restore reorder", m => m.IsManagingProjects = true),
             C("sidebar", model.IsSidebarVisible ? "Hide Sidebar" : "Show Sidebar", "", "Ctrl+S", "toggle", m => m.ToggleSidebar()),
             C("frame", model.ShowsPageFrame ? "Hide Page Frame" : "Show Page Frame", "", "Ctrl+Alt+F", "toggle border window",
@@ -69,6 +70,15 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             if (model.CanSyncGitHub(project))
                 commands.Add(C("github-sync", $"Sync {name} with GitHub Now", "\uE895", "Ctrl+Alt+Y", "refresh issues pull requests",
                     m => _ = m.SyncGitHubAndTell(project)));
+            commands.Add(C("people", $"People in {name}…", "\uE716", "Ctrl+Shift+H", "shared invite members add person", m => m.SharingSheet = new SharingSheet.People(project)));
+            if (model.CanInvite(project))
+                commands.Add(C("invite", $"Invite Someone to {name}…", "\uE8FA", "Ctrl+Alt+H", "share link people",
+                    m => m.SharingSheet = new SharingSheet.Invite(project, ForMe: false)));
+            if (model.CanSyncShared(project))
+                commands.Add(C("sync-shared", $"Sync {name} Now", "\uE895", "Ctrl+Alt+S", "shared send get", m => _ = m.SyncShared(project)));
+            commands.Add(model.IsShared(project)
+                ? C("leave", $"Leave {name}…", "\uE89B", null, "stop sharing", m => m.SharingSheet = new SharingSheet.Leave(project))
+                : C("share", $"Share {name}…", "\uE72D", "Ctrl+Shift+S", "people invite project", m => m.ShowSharing(project)));
             for (var index = 0; index < ProjectTabs.All.Length; index++)
             {
                 var tab = ProjectTabs.All[index];
@@ -112,6 +122,15 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 C("task-archive", $"Archive {id}", "", null, "hide remove task", m => m.ArchiveTask(task)),
                 C("task-delete", $"Delete {id}…", "", null, "remove task", m => m.RequestDelete(task)),
             });
+            if (!model.IsMine(task))
+                commands.Add(C("task-assign-me", $"Assign {id} to Me", "\uE77B", "Ctrl+Shift+M", "assignee person take", m => m.AssignToMe(task)));
+            foreach (var member in model.PeopleIn(task.ProjectId).Where(member => !member.IsMe && member.Id != task.AssigneeId))
+                commands.Add(C($"task-assign-{member.Id}", $"Assign {id} to {member.Name}", "\uE77B", null, "assignee person give", m => m.Assign(task, member.Id)));
+            if (task.AssigneeId is not null)
+                commands.Add(C("task-unassign", $"Unassign {id}", "\uE77B", null, "assignee person no one", m => m.Assign(task, null)));
+            foreach (var clash in model.ClashesOf(task))
+                commands.Add(C($"both-{clash.Field}", $"View Both Versions of the {clash.Field} of {id}…", "\uE8D4", "Ctrl+Alt+V", $"changed too {clash.Who}",
+                    m => m.SharingSheet = new SharingSheet.Both(task, clash)));
             if (model.CanStartWork(task))
                 commands.Add(C("start-work", $"Start Work on {id}…", "\uE768", "Ctrl+Alt+B", "git branch folder worktree", m => m.TaskStartingWork = task));
             if (model.CanStartAgent(task))

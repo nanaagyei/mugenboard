@@ -37,6 +37,11 @@ public class PeopleTests
         var ben = model.PeopleIn(project.Id).Single(member => !member.IsMe);
         model.Assign(model.Tasks.Single(), ben.Id);
         Assert.Equal("Ben", model.AssigneeOf(model.Tasks.Single())?.Name);
+        model.PersonFilter = new() { ben.Id };
+        Assert.True(model.HasActiveFilters && model.MatchesFilters(model.Tasks.Single()));
+        model.PersonFilter = new() { "" };
+        Assert.False(model.MatchesFilters(model.Tasks.Single()));
+        model.ClearFilters();
         Assert.Contains(model.History(model.Tasks.Single()), change => change is { Field: "assignee", Who: "Ama Mensah" });
         model.RemovePerson(ben);
         Assert.Null(model.Tasks.Single().AssigneeId);
@@ -92,7 +97,7 @@ public class SharingTests
         Assert.True(ama.CanInvite(project));
         // Shared now, so the same command shows who is in.
         ama.ShowSharing(project);
-        Assert.Equal((Presentation.ProjectSettings, null), (ama.OpenPresentation, ama.SharingSheet));
+        Assert.IsType<SharingSheet.People>(ama.SharingSheet);
 
         var link = await ama.Sharing.Invite(project.Id, forMe: false);
         Assert.Single(ama.Sharing.People(project.Id)!.Invitations);
@@ -113,7 +118,7 @@ public class SharingTests
         Assert.Equal((code, "Ben", true), (request.Code, request.Name, request.CanLetIn));
         ama.Sharing.Poll();
         Assert.Equal("1 asks to join", ama.Sharing.Of(project.Id)!.Words);
-        Assert.True(await ama.TellOthers(project.Id, "Letting Ben in…", () => ama.Sharing.LetIn(project.Id, code, null)));
+        Assert.Null(await ama.TellOthers(project.Id, "Letting Ben in…", () => ama.Sharing.LetIn(project.Id, code, null)));
         await ben.Sharing.Sync(joining.Number);
         ben.Reload();
         ben.Destination = Destination.Project(project.Id);
@@ -139,9 +144,41 @@ public class SharingTests
         ben.RequestDelete(project);
         Assert.IsType<SharingSheet.Leave>(ben.SharingSheet);
         Assert.Null(ben.ProjectPendingDeletion);
-        Assert.True(await ben.TellOthers(project.Id, "Leaving…", () => ben.Sharing.Leave(project.Id, delete: true, onlyHere: false)));
+        Assert.Null(await ben.TellOthers(project.Id, "Leaving…", () => ben.Sharing.Leave(project.Id, delete: true, onlyHere: false)));
         Assert.Empty(ben.Projects);
         Assert.Empty(ben.Sharing.Projects);
+    }
+
+    [Fact]
+    public async Task ALinkGoesToTheOpenWindowAndWaitsForItsDialog()
+    {
+        using var temp = new TempStore();
+        var model = temp.Model();
+        Assert.False(await LinkDoor.Send(model.StorePath, "mugen://join#1"));
+        var opened = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        using (new LinkDoor(model.StorePath, link => opened.Writer.TryWrite(link)))
+        {
+            Assert.False(await LinkDoor.Send(model.StorePath, "https://example.com"));
+            Assert.False(await LinkDoor.Send(model.StorePath + "2", "mugen://join#1"));
+            foreach (var link in new[] { "mugen://join#1", "MUGEN://join#é" })
+            {
+                Assert.True(await LinkDoor.Send(model.StorePath, link));
+                Assert.Equal(link, await opened.Reader.ReadAsync());
+            }
+        }
+
+        var project = temp.Store.CreateProject("Launch");
+        model.Reload();
+        model.Destination = Destination.Project(project.Id);
+        model.BeginNewTask();
+        Assert.True(model.OpenLink("mugen://join#1"));
+        Assert.Equal(Presentation.NewTask, model.OpenPresentation);
+        model.TaskDraft = null;
+        model.OfferLink();
+        Assert.Equal(new SharingSheet.Join("mugen://join#1"), model.SharingSheet);
+        model.SharingSheet = null;
+        model.OfferLink();
+        Assert.Null(model.SharingSheet);
     }
 
     [Fact]

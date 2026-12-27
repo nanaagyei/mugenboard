@@ -186,6 +186,8 @@ public sealed record LeaveQuestion
 /// A dialog about sharing. One is open at a time (`AppModel.SharingSheet`).
 public abstract record SharingSheet
 {
+    /// Who is in the project, shared or not.
+    public sealed record People(Project Project) : SharingSheet;
     public sealed record Share(Project Project) : SharingSheet;
     public sealed record Invite(Project Project, bool ForMe) : SharingSheet;
     public sealed record LetIn(Project Project, SharingRequest Request) : SharingSheet;
@@ -199,6 +201,7 @@ public abstract record SharingSheet
     /// The same while it's about the same thing, so a reload doesn't open it anew.
     public string Key => this switch
     {
+        People one => $"people-{one.Project.Id}",
         Share one => $"share-{one.Project.Id}",
         Invite one => $"invite-{one.Project.Id}-{one.ForMe}",
         LetIn one => $"let-in-{one.Project.Id}-{one.Request.Code}",
@@ -324,19 +327,26 @@ public sealed partial class AppModel
     public bool IsShared(Project? project) => Sharing.Of(project?.Id) is not null;
 
     /// Share Project…, or who is in it once it's shared.
-    public void ShowSharing(Project project)
-    {
-        // People are a section of Project Settings.
-        if (IsShared(project)) ProjectBeingEdited = project;
-        else SharingSheet = new SharingSheet.Share(project);
-    }
+    public void ShowSharing(Project project) =>
+        SharingSheet = IsShared(project) ? new SharingSheet.People(project) : new SharingSheet.Share(project);
+
+    private string? waitingLink;
 
     /// Only shows what the invitation is for: joining takes a click there. False when it's no link of ours.
     public bool OpenLink(string link)
     {
-        if (!link.StartsWith("mugen:", StringComparison.OrdinalIgnoreCase)) return false;
-        SharingSheet = new SharingSheet.Join(link);
+        if (!LinkDoor.IsLink(link)) return false;
+        waitingLink = link;
+        OfferLink();
         return true;
+    }
+
+    /// Shows a link that was opened. It waits while a dialog is open, which may hold unsaved text.
+    public void OfferLink()
+    {
+        if (waitingLink is not { } link || OpenPresentation is not (null or Presentation.Search)) return;
+        waitingLink = null;
+        SharingSheet = new SharingSheet.Join(link);
     }
 
     public bool CanInvite(Project? project) => Sharing.Of(project?.Id) is { IsOwner: true, IsOut: false };
@@ -346,23 +356,23 @@ public sealed partial class AppModel
 
     public async Task SyncShared(Project project)
     {
-        if (Sharing.Of(project.Id) is { } shared) await TellOthers(project.Id, "Syncing…", () => Sharing.Sync(shared.Number));
+        if (Sharing.Of(project.Id) is not { } shared) return;
+        if (await TellOthers(project.Id, "Syncing…", () => Sharing.Sync(shared.Number)) is { } problem) ErrorMessage = problem;
     }
 
-    /// Something the others have to hear of. `said` shows meanwhile. Returns whether it went well.
-    public async Task<bool> TellOthers(string projectId, string said, Func<Task> work)
+    /// Something the others have to hear of. `said` shows meanwhile. Returns what went wrong, or nothing.
+    public async Task<string?> TellOthers(string projectId, string said, Func<Task> work)
     {
-        if (Sharing.Working.ContainsKey(projectId)) return false;
+        if (Sharing.Working.ContainsKey(projectId)) return "Something else is on its way. Try again in a moment.";
         Sharing.Say(projectId, said);
         try
         {
             await work();
-            return true;
+            return null;
         }
         catch (CoreException error)
         {
-            ErrorMessage = error.UserMessage;
-            return false;
+            return error.UserMessage;
         }
         finally
         {

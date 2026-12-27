@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -46,6 +47,11 @@ public sealed class TaskPanel
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private FrameworkElement? agentRow;
+    private readonly ComboBox assignee = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly FrameworkElement assigneeRow;
+    /// What someone else changed at the same time.
+    private readonly StackPanel clashes = new() { Spacing = 6 };
+    private readonly Border clashesCard;
     private readonly Button saveNotes;
     private readonly Button attachImage;
     private readonly StackPanel noteImages = new() { Spacing = 8, Visibility = Visibility.Collapsed };
@@ -166,6 +172,12 @@ public sealed class TaskPanel
         priority.Id("panel-priority");
         module.Id("panel-module");
         due.Id("panel-due");
+        assignee.Id("panel-assignee");
+        assignee.SelectionChanged += (_, _) =>
+        {
+            if (syncing || Model.SelectedTask is not { } task || assignee.SelectedItem is not ComboBoxItem item) return;
+            Model.Assign(task, item.Tag as string);
+        };
         status.SelectionChanged += (_, _) =>
         {
             if (syncing || Model.SelectedTask is not { } task || status.SelectedItem is not ComboBoxItem { Tag: Lane lane } || lane.Id == task.LaneId) return;
@@ -214,6 +226,7 @@ public sealed class TaskPanel
             Property("Labels", "", labels),
             Property("Due date", "", Ui.Columns("*,auto,auto", due, today, clearDue)),
             Property("Module", "", module),
+            assigneeRow = Property("Assignee", "\uE77B", assignee),
             agentRow = Property("Agent", "\uE945", agent));
         var notesGroup = Ui.Column(6,
             Ui.Columns("*,auto,auto", notesHeading, attachImage, saveNotes),
@@ -242,7 +255,8 @@ public sealed class TaskPanel
         {
             if (taskId is not null && Model.SelectedTask is { } task && task.Id == taskId) TaskGitHub.Render(shell, gitHubCard, gitHub, task);
         };
-        var details = Ui.Column(10, Group(head), Group(properties), gitHubCard, Group(notesGroup), attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
+        clashesCard = Group(clashes).Id("panel-clashes", "Changed by two people");
+        var details = Ui.Column(10, clashesCard, Group(head), Group(properties), gitHubCard, Group(notesGroup), attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         details.VerticalAlignment = VerticalAlignment.Top;
         detailsScroll.Content = details;
@@ -451,6 +465,8 @@ public sealed class TaskPanel
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
             GitDialogs.RenderCommit(shell, commit, task);
             RenderLabels(task);
+            RenderAssignee(task);
+            RenderClashes(task);
             RenderAgent(task);
             RenderAttachments(task);
             RenderOutsideLinks(task);
@@ -465,6 +481,39 @@ public sealed class TaskPanel
         {
             syncing = false;
         }
+    }
+
+    /// A project with one person shows nothing about people until something is assigned.
+    private void RenderAssignee(TaskItem task)
+    {
+        var people = Model.PeopleIn(task.ProjectId);
+        assigneeRow.Visibility = people.Count > 1 || task.AssigneeId is not null ? Visibility.Visible : Visibility.Collapsed;
+        assignee.Items.Clear();
+        var noOne = new ComboBoxItem { Content = Ui.Text("No one", 14, null, Ui.TextSecondary) };
+        assignee.Items.Add(noOne);
+        assignee.SelectedItem = noOne;
+        foreach (var member in people.OrderByDescending(member => member.IsMe))
+        {
+            var item = new ComboBoxItem
+            {
+                Content = Ui.Row(8, PersonParts.Picture(member, 18), Ui.Text(member.IsMe ? $"{member.Name} (you)" : member.Name)), Tag = member.Id,
+            };
+            AutomationProperties.SetName(item, member.Name);
+            assignee.Items.Add(item);
+            if (member.Id == task.AssigneeId) assignee.SelectedItem = item;
+        }
+    }
+
+    private void RenderClashes(TaskItem task)
+    {
+        clashes.Children.Clear();
+        foreach (var clash in Model.ClashesOf(task))
+        {
+            clashes.Children.Add(Ui.Columns("auto,*,auto", Ui.Icon(PersonParts.Glyph, 14, Ui.AccentText).Margin(0, 0, 8, 0),
+                Ui.Text($"{clash.Who} changed the {clash.Field} too", 13, wrap: true).Id($"panel-clash-{clash.Field}"),
+                Ui.Button("View Both", () => Model.SharingSheet = new SharingSheet.Both(task, clash)).Id("panel-view-both").Margin(8, 0, 0, 0)));
+        }
+        clashesCard.Visibility = clashes.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// Who holds the item. Agents claim; here a person can only hand a held item back.
@@ -621,7 +670,8 @@ public sealed class TaskPanel
         foreach (var change in changes.OrderByDescending(change => change.At).ThenByDescending(change => change.Seq))
         {
             var heading = change.Field == "created" ? "Created" : char.ToUpperInvariant(change.Field[0]) + change.Field[1..];
-            var actor = string.IsNullOrWhiteSpace(change.Actor) ? "" : $"{change.Actor} · ";
+            var who = change.Who.Length > 0 ? change.Who : change.Actor;
+            var actor = string.IsNullOrWhiteSpace(who) ? "" : $"{who} · ";
             var headerRight = Ui.Row(4);
             headerRight.VerticalAlignment = VerticalAlignment.Center;
             Button? revert = null;

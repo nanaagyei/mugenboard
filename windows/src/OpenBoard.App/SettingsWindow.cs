@@ -468,11 +468,24 @@ public sealed class SettingsWindow : Window
 
     private IEnumerable<FrameworkElement> General()
     {
+        yield return Card(SettingEntry.You, "Shows in History on what you and your agents do, and on work items assigned to you. It stays on this computer until you share a project.",
+            new ProfileView(shell), "\uE77B");
         yield return Card(SettingEntry.LaunchPage, null, Choice(SettingKey.LaunchPage, LaunchPage.LastProject, value => value.Title(), "setting-launch-page"), "");
         yield return Card(SettingEntry.NewTaskPosition, null, Choice(SettingKey.NewTaskPosition, NewTaskPosition.Bottom, value => value.Title(), "setting-new-task-position"), "");
         yield return Card(SettingEntry.ConfirmDeletes, null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "");
         yield return Card(SettingEntry.DismissDialogsOnOutsideClick, "Click the dimmed backdrop to dismiss dialogs and overlays.",
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");
+        var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
+        links.Toggled += (_, _) =>
+        {
+            if (links.IsOn == LinkScheme.IsOurs()) return;
+            if (!(links.IsOn ? LinkScheme.Register() : LinkScheme.Remove())) shell.ShowError("Windows didn’t let Mugen change which app opens its links.");
+            // Turned off, it stays off the next time Mugen starts.
+            Settings.Set(SettingKey.OpensLinks, LinkScheme.IsOurs());
+            links.IsOn = LinkScheme.IsOurs();
+        };
+        yield return Card(SettingEntry.OpensLinks, "An invitation to a shared project is such a link. Opening one shows it here and never joins by itself. Turn it off before you delete Mugen.",
+            links, "\uE71B");
         yield return Heading("Agents");
         var path = new ToggleSwitch { IsOn = CommandPath.IsInstalled(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-command-path");
         path.Toggled += (_, _) =>
@@ -568,6 +581,7 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.ShowLabels, null, Switch(SettingKey.ShowLabels, "setting-show-labels"));
         yield return Card(SettingEntry.ShowDueDate, null, Switch(SettingKey.ShowDueDate, "setting-show-due"));
         yield return Card(SettingEntry.ShowModule, null, Switch(SettingKey.ShowModule, "setting-show-module"));
+        yield return Card(SettingEntry.ShowAssignee, null, Switch(SettingKey.ShowAssignee, "setting-show-assignee"));
         yield return Heading("Lanes");
         yield return Card(SettingEntry.ShowBacklogColumn, null, Switch(SettingKey.ShowBacklogColumn, "setting-show-backlog"));
         yield return Card(SettingEntry.DoneDisplay, "Collapse Done lanes into a compact rail or hide them from the board and list.",

@@ -36,6 +36,12 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     private static string Options<T>(Func<T, string> title) where T : struct, Enum =>
         string.Join(' ', Enum.GetValues<T>().Select(title));
 
+    public static readonly SettingEntry You = new(
+        "you", SettingsTab.General, "Your name and picture",
+        Keywords: "person people profile me avatar emoji color assignee share");
+    public static readonly SettingEntry OpensLinks = new(
+        SettingKey.OpensLinks, SettingsTab.General, "Open mugen:// links in Mugen",
+        Keywords: "invitation join share project browser register scheme url");
     public static readonly SettingEntry LaunchPage = new(
         SettingKey.LaunchPage, SettingsTab.General, "Open at launch",
         Keywords: "start startup open " + Options<OpenBoard.Core.LaunchPage>(v => v.Title()));
@@ -111,6 +117,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry ShowModule = new(
         SettingKey.ShowModule, SettingsTab.Board, "Module", ShowOnCardsSection,
         Keywords: "card");
+    public static readonly SettingEntry ShowAssignee = new(
+        SettingKey.ShowAssignee, SettingsTab.Board, "Assignee", ShowOnCardsSection,
+        Keywords: "card person people picture");
     public static readonly SettingEntry ShowBacklogColumn = new(
         SettingKey.ShowBacklogColumn, SettingsTab.Board, "Show the Backlog as the first Kanban column", LanesSection,
         Keywords: "lane hide");
@@ -169,10 +178,10 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             Keywords: pane == SettingsTab.Connectors ? "preferences sync integrations add install run" : "preferences"))
         .Concat(new[]
         {
-            LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, CommandPath, CopyMcpCommand,
+            You, LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, OpensLinks, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
-            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,
+            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
             GitHubAccount, GitHubProjects, AgentTools, DefaultAgent, AgentTerminal, AgentOffer, AppIconLook, AppIcon,
         })

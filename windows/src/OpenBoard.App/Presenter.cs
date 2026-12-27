@@ -61,6 +61,8 @@ public sealed class Presenter
         Presentation.StartAgent => $"start-agent:{Model.TaskStartingAgent?.Id}",
         Presentation.AgentReview => $"review-agent:{Model.RunBeingReviewed?.Id}",
         Presentation.StopAgent => $"stop-agent:{Model.RunBeingStopped?.Id}",
+        Presentation.AskName => $"ask-name:{Model.TaskWaitingForName?.Id}",
+        Presentation.Sharing => $"sharing:{Model.SharingSheet?.Key}",
         _ => null,
     };
 
@@ -106,6 +108,8 @@ public sealed class Presenter
         Presentation.StartAgent when Model.TaskStartingAgent is { } task => AgentDialogs.Start(Model, task),
         Presentation.AgentReview when Model.RunBeingReviewed is { } run => AgentReviewDialog.Build(shell, run),
         Presentation.StopAgent when Model.RunBeingStopped is { } run => AgentDialogs.Stop(Model, run),
+        Presentation.AskName when Model.TaskWaitingForName is { } task => PersonParts.AskName(Model, task),
+        Presentation.Sharing when Model.SharingSheet is { } sheet => SharingDialogs.Build(shell, sheet),
         _ => null,
     };
 
@@ -173,6 +177,8 @@ public sealed class Presenter
             case "start-agent": Model.TaskStartingAgent = null; break;
             case "review-agent": Model.RunBeingReviewed = null; break;
             case "stop-agent": Model.RunBeingStopped = null; break;
+            case "ask-name": Model.TaskWaitingForName = null; break;
+            case "sharing": Model.SharingSheet = null; break;
         }
     }
 
@@ -294,7 +300,7 @@ public sealed class Presenter
         return true;
     }
 
-    private static FrameworkElement? FindNamedDescendant(DependencyObject root, string name)
+    internal static FrameworkElement? FindNamedDescendant(DependencyObject root, string name)
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)

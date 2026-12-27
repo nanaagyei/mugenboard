@@ -77,6 +77,10 @@ public sealed partial class AppModel
         ReloadTasks();
     }
 
+    private HashSet<string> personFilter = new();
+    /// Member ids; the empty one stands for items that are nobody's.
+    public HashSet<string> PersonFilter { get => personFilter; set { personFilter = value; FiltersChanged(); } }
+
     /// Asks for their name first when it isn't set yet.
     public void AssignToMe(TaskItem task)
     {

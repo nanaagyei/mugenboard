@@ -158,6 +158,13 @@ jobs:
         run: |
           $winapp = "$env:RUNNER_TEMP/openboard-winapp/node_modules/@microsoft/winappcli/bin/win-x64/winapp.exe"
           ./windows/tests/ui/agents.ps1 -App "$PWD/dist/Mugen-windows-x64" -Out "$PWD/artifacts/screenshots/agents" -WinApp $winapp
+      - name: UI tests of the sharing screens
+        if: ${{ !cancelled() && hashFiles('dist/Mugen-windows-x64/Mugen.exe') != '' }}
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $winapp = "$env:RUNNER_TEMP/openboard-winapp/node_modules/@microsoft/winappcli/bin/win-x64/winapp.exe"
+          ./windows/tests/ui/sharing.ps1 -App "$PWD/dist/Mugen-windows-x64" -Out "$PWD/artifacts/screenshots/sharing" -WinApp $winapp
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

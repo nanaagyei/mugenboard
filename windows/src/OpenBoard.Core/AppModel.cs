@@ -579,13 +579,14 @@ public sealed partial class AppModel : INotifyPropertyChanged
         Changed("Filters");
     }
 
-    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
+    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || PersonFilter.Count > 0 || ModuleFilter is not null;
 
     public void ClearFilters()
     {
         priorityFilter = new();
         labelFilter = new();
         kindFilter = new();
+        personFilter = new();
         moduleFilter = null;
         FiltersChanged();
     }
@@ -595,6 +596,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (PriorityFilter.Count > 0 && !PriorityFilter.Contains(task.Priority)) return false;
         if (LabelFilter.Count > 0 && !task.LabelIds.Any(LabelFilter.Contains)) return false;
         if (KindFilter.Count > 0 && !KindFilter.Contains(task.Kind)) return false;
+        if (PersonFilter.Count > 0 && !PersonFilter.Contains(task.AssigneeId ?? "")) return false;
         if (ModuleFilter is { } module && task.ModuleId != module) return false;
         return true;
     }
