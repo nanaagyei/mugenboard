@@ -169,6 +169,7 @@ public static class Parts
             Ui.Item("Edit Theme…", () => model.EditTheme(project), "", "project-menu-theme"),
             Ui.Item("Project Settings…", () => model.ProjectBeingEdited = project, "", "project-menu-settings"),
             Ui.Item("Git Repository…", () => _ = GitDialogs.Repository(shell, project), "", "project-menu-repository"),
+            Ui.Item("GitHub…", () => model.ShowGitHub(project), GitHubParts.Glyph, "project-menu-github"),
             Ui.Separator(),
             Ui.Item("New Module…", () => model.NewModule(project), "", "project-menu-module"),
             Ui.Separator(),
@@ -218,6 +219,8 @@ public static class Parts
             {
                 if (pinned) model.Unpin(PinKind.Task, task.Id); else model.PinItem(PinKind.Task, task.Id);
             }, pinned ? "" : "", "task-menu-pin"),
+            model.CanStartWork(task) ? Ui.Item("Start Work…", () => model.TaskStartingWork = task, "\uE768", "task-menu-start-work") : null,
+            model.CanCreateGitHubIssue(task) ? Ui.Item("Create GitHub Issue…", () => model.TaskBecomingIssue = task, GitHubParts.Glyph, "task-menu-create-issue") : null,
             task.AgentSession.Holds() ? Ui.Item($"Release from {task.Agent}", () => model.ReleaseTask(task), "\uE945", "task-menu-release") : null,
             Ui.Item("Archive", () => model.ArchiveTask(task), "", "task-menu-archive"),
             Ui.Item("Delete Task…", () => model.RequestDelete(task), "", "task-menu-delete"));

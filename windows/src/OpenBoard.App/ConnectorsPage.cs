@@ -18,7 +18,6 @@ internal sealed partial class ConnectorsPage : UserControl
     private readonly string? revealed;
     private readonly StackPanel column = Ui.Column(8);
     private readonly Dictionary<string, ConnectorRow> rows = new(StringComparer.Ordinal);
-    private bool isAsking;
 
     /// `expanded` is the window's, so rows stay open when the page is drawn again; `revealed` is the
     /// search result to point out.
@@ -112,22 +111,7 @@ internal sealed partial class ConnectorsPage : UserControl
         Connectors.Add(folder, proposal);
     }
 
-    /// Shows a dialog over this window; one at a time.
-    private async Task<ContentDialogResult> Ask(ContentDialog dialog)
-    {
-        if (isAsking || XamlRoot is null) return ContentDialogResult.None;
-        isAsking = true;
-        dialog.XamlRoot = XamlRoot;
-        dialog.RequestedTheme = ActualTheme;
-        dialog.Style ??= (Style)Application.Current.Resources["DefaultContentDialogStyle"];
-        try { return await dialog.ShowAsync(); }
-        // The window closed under it.
-        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
-        {
-            return ContentDialogResult.None;
-        }
-        finally { isAsking = false; }
-    }
+    private Task<ContentDialogResult> Ask(ContentDialog dialog) => Dialogs.ShowOver(this, dialog);
 }
 
 /// One connector: its name, how it's doing, and a switch; open, its settings and buttons.

@@ -174,6 +174,12 @@ public static class Ui
         return element;
     }
 
+    public static Button Clicked(this Button button, Action click)
+    {
+        button.Click += (_, _) => click();
+        return button;
+    }
+
     /// Tracks whether an input method is composing uncommitted text in <paramref name="box"/>.
     public static Func<bool> TrackComposition(TextBox box, Action? onCompleted = null)
     {

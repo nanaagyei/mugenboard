@@ -64,6 +64,10 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 C("archived-items", $"Archived Work Items in {name}…", "", null, "restore", m => m.ArchiveProjectId = project.Id),
                 C("archive", $"Archive {name}", "", "Ctrl+Alt+A", "", m => m.ArchiveProject(project)),
             });
+            commands.Add(C("github", $"GitHub for {name}…", "\uE943", "Ctrl+Alt+G", "connect repository import issues link", m => m.ShowGitHub(project)));
+            if (model.CanSyncGitHub(project))
+                commands.Add(C("github-sync", $"Sync {name} with GitHub Now", "\uE895", "Ctrl+Alt+Y", "refresh issues pull requests",
+                    m => _ = m.SyncGitHubAndTell(project)));
             for (var index = 0; index < ProjectTabs.All.Length; index++)
             {
                 var tab = ProjectTabs.All[index];
@@ -107,6 +111,10 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 C("task-archive", $"Archive {id}", "", null, "hide remove task", m => m.ArchiveTask(task)),
                 C("task-delete", $"Delete {id}…", "", null, "remove task", m => m.RequestDelete(task)),
             });
+            if (model.CanStartWork(task))
+                commands.Add(C("start-work", $"Start Work on {id}…", "\uE768", "Ctrl+Alt+B", "git branch folder worktree", m => m.TaskStartingWork = task));
+            if (model.CanCreateGitHubIssue(task))
+                commands.Add(C("create-issue", $"Create GitHub Issue of {id}…", "\uE943", "Ctrl+Alt+U", "send", m => m.TaskBecomingIssue = task));
             if (task.AgentSession.Holds())
                 commands.Add(C("task-release", $"Release {id} from {task.Agent}", "\uE945", "Ctrl+Alt+L", "agent claim unclaim",
                     m => m.ReleaseTask(task)));

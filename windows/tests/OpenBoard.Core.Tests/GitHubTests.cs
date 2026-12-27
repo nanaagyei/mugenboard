@@ -182,6 +182,14 @@ public class GitHubTests
         foreach (var file in Directory.EnumerateFiles(temp.Folder, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
     }
 
+    [Theory]
+    [InlineData(@"\\wsl$\Ubuntu\home\ama\site", true)]
+    [InlineData("//WSL.localhost/Debian/srv", true)]
+    [InlineData(@"C:\Work\wsl$\site", false)]
+    [InlineData(@"\\server\share\site", false)]
+    [InlineData("", false)]
+    public void KnowsAFolderInsideWsl(string path, bool isInWsl) => Assert.Equal(isInWsl, RepositoryPath.IsInWsl(path));
+
     [Fact]
     public void OneDialogAtATime()
     {

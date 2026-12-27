@@ -26,6 +26,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         SettingsTab.Sidebar => "\uE89F",
         SettingsTab.Board => "\uE8A1",
         SettingsTab.Connectors => "\uE71B",
+        SettingsTab.GitHub => "\uE943",
         SettingsTab.Data => "\uE8B7",
         _ => "\uE91B",
     };
@@ -134,6 +135,13 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         "transfer", SettingsTab.Data, "Import or export", MoveDataSection,
         Keywords: "json move copy another computer mac migrate");
 
+    public static readonly SettingEntry GitHubAccount = new(
+        "gitHubAccount", SettingsTab.GitHub, "Account",
+        Keywords: "github sign in out login connect disconnect gh");
+    public static readonly SettingEntry GitHubProjects = new(
+        "gitHubProjects", SettingsTab.GitHub, "Linked projects",
+        Keywords: "github repository repositories issues sync import");
+
     public static readonly SettingEntry AppIconLook = new(
         SettingKey.AppIconLook, SettingsTab.Icon, "Look", AppIconSection,
         Keywords: "taskbar icon " + Options<OpenBoard.Core.AppIconLook>(v => v.Title()));
@@ -151,7 +159,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
-            AppIconLook, AppIcon,
+            GitHubAccount, GitHubProjects, AppIconLook, AppIcon,
         })
         .ToList();
 

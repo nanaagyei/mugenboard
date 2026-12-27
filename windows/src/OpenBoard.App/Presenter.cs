@@ -54,6 +54,10 @@ public sealed class Presenter
         Presentation.ModuleEditor => $"module:{Model.ModuleBeingEdited?.Id}",
         Presentation.NewModule => "new-module",
         Presentation.ConnectorQuestion => $"connector:{Model.ConnectorAsking?.Id}",
+        Presentation.GitHub => $"github:{Model.GitHubProject?.Id}",
+        Presentation.StartWork => $"start-work:{Model.TaskStartingWork?.Id}",
+        Presentation.CreateIssue => $"create-issue:{Model.TaskBecomingIssue?.Id}",
+        Presentation.GitHubNotice => "github-notice",
         _ => null,
     };
 
@@ -92,6 +96,10 @@ public sealed class Presenter
             Dialogs.ModuleEditor(shell, new Module { ProjectId = project.Id }, isNew: true),
         Presentation.ConnectorQuestion when Model.ConnectorAsking is { Question: { } question } connector =>
             Dialogs.ConnectorQuestion(shell, connector, question),
+        Presentation.GitHub when Model.GitHubProject is { } project => GitHubDialog.Build(Model, project),
+        Presentation.StartWork when Model.TaskStartingWork is { } task => GitHubPrompts.StartWork(Model, task),
+        Presentation.CreateIssue when Model.TaskBecomingIssue is { } task => GitHubPrompts.CreateIssue(Model, task),
+        Presentation.GitHubNotice when Model.GitHubNotice is { } message => GitHubPrompts.Notice(message),
         _ => null,
     };
 
@@ -152,6 +160,10 @@ public sealed class Presenter
             case "module": Model.ModuleBeingEdited = null; break;
             case "new-module": Model.IsCreatingModule = false; break;
             case "connector": Model.ConnectorAsking = null; break;
+            case "github": Model.GitHubProject = null; break;
+            case "start-work": Model.TaskStartingWork = null; break;
+            case "create-issue": Model.TaskBecomingIssue = null; break;
+            case "github-notice": Model.GitHubNotice = null; break;
         }
     }
 

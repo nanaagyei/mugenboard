@@ -370,6 +370,16 @@ public sealed class ProjectView
                 actions.Children.Add(Ui.Button("Edit Project…", () => Model.ProjectBeingEdited = project, glyph: "").Id("overview-edit-project"));
                 break;
             case ProjectTab.WorkItems:
+                // While the project's sync fails.
+                if (Model.GitHubLinkOf(project.Id)?.Problem is { } notSyncing)
+                {
+                    actions.Children.Add(new Button
+                    {
+                        Content = compact ? Ui.Icon("\uE7BA", 14, Ui.Caution)
+                            : Ui.Row(8, Ui.Icon("\uE7BA", 14, Ui.Caution), Ui.Text("GitHub isn’t syncing")),
+                        MinHeight = 32,
+                    }.Id("github-not-syncing", "GitHub isn’t syncing").Tip(notSyncing.Message).Clicked(() => Model.ProjectBeingEdited = project));
+                }
                 var addButton = iconAdd
                     ? new Button
                     {
@@ -977,6 +987,7 @@ public sealed class ProjectView
         if (Model.IsBlocked(task.Id)) chips.Children.Add(Parts.BlockedChip());
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
+        if (GitHubParts.Chip(Model.GitHubOf(task)) is { } gitHub) chips.Children.Add(gitHub);
         if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
         var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
         FrameworkElement title;
