@@ -6,11 +6,11 @@
 pub mod app;
 mod auth;
 pub mod command;
-mod http;
+pub(crate) mod http;
 pub mod import;
 pub mod pulls;
 pub mod sync;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 pub use auth::{Account, DeviceCode, GitHub, Poll, SignIn};

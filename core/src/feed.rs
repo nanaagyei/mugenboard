@@ -133,6 +133,21 @@ pub(crate) fn current_clock(conn: &Connection, entity: &str, id: &str, key: &str
     Ok(conn.prepare_cached(sql)?.query_row(params![entity, id, key], |row| row.get(0))?)
 }
 
+/// The clock of the row's create or delete, `""` when neither is known.
+pub(crate) fn whole_clock(conn: &Connection, entity: &str, id: &str) -> Result<String, CoreError> {
+    let sql = "SELECT COALESCE(MAX(clock), '') FROM field_clock WHERE entity = ?1 AND entity_id = ?2 AND field = ''";
+    Ok(conn.prepare_cached(sql)?.query_row(params![entity, id], |row| row.get(0))?)
+}
+
+/// For a deleted row that comes back with the clocks of its own.
+pub(crate) fn forget_clocks(conn: &Connection, entity: &str, id: &str) -> Result<(), CoreError> {
+    let entities = if entity == "task" { ["task", "assignee"] } else { [entity, entity] };
+    for entity in entities {
+        conn.prepare_cached("DELETE FROM field_clock WHERE entity = ?1 AND entity_id = ?2")?.execute([entity, id])?;
+    }
+    Ok(())
+}
+
 /// A change line from another device, kept as it came (its id as `origin`, its device, clock, and
 /// actor), so it goes on to the next device unchanged. Moves the field's clock if it's newer.
 pub(crate) fn insert_line(conn: &Connection, line: &crate::apply::Line) -> Result<(), CoreError> {

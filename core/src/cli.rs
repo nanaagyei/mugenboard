@@ -103,6 +103,13 @@ pub fn run(mut args: Vec<String>) -> i32 {
                 Err(error) => fail(&error.to_string()),
             }
         }
+        Command::Share(words) => match crate::share::command::run(&store, &store_path, &words) {
+            Ok(value) => {
+                println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+                0
+            }
+            Err(error) => fail(&error.to_string()),
+        },
         Command::Connector(words) => match crate::connector::command::run(&store, &store_path, &words) {
             Ok(Value::String(text)) => {
                 print!("{text}");
@@ -163,6 +170,7 @@ fn check_command(manifest: &crate::connector::Manifest, command: &Command) -> Re
         Command::Connector(_) => Err(guard::refuse(manifest, "add, change, or run connectors")),
         Command::Agents(_) => Err(guard::refuse(manifest, "see or choose the agents on this computer")),
         Command::GitHub(_) => Err(guard::refuse(manifest, "use the GitHub sign-in")),
+        Command::Share(_) => Err(guard::refuse(manifest, "see who projects are shared with")),
         Command::Batch | Command::Help | Command::Refused(_) => Ok(()),
     }
 }

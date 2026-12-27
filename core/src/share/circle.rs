@@ -5,7 +5,7 @@
 //! An entry this computer writes counts only once it comes back through `share_take`, after the
 //! storing place took it. That way everyone goes by the same list.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -70,22 +70,24 @@ pub(super) struct Circle {
     pub me: String,
     /// Every computer that is or was in, and whose it is.
     pub computers: BTreeMap<String, String>,
+    /// The computers that are in now.
+    pub current: BTreeSet<String>,
     /// Everyone who joined with a computer, and whether they are still in.
     pub people: BTreeMap<String, bool>,
 }
 
 /// A row of `share_circle`, with its member list read and checked.
-struct Saved {
-    number: String,
-    project_id: Option<String>,
-    first: Public,
-    computer: String,
+pub(super) struct Saved {
+    pub number: String,
+    pub project_id: Option<String>,
+    pub first: Public,
+    pub computer: String,
     keys: String,
-    problem: String,
-    members: Members,
+    pub problem: String,
+    pub members: Members,
 }
 
-fn load(conn: &Connection, column: &str, key: &str) -> Result<Option<Saved>, CoreError> {
+pub(super) fn load(conn: &Connection, column: &str, key: &str) -> Result<Option<Saved>, CoreError> {
     let sql =
         format!("SELECT number, project_id, first, computer, keys, problem FROM share_circle WHERE {column} = ?1");
     let row: Option<(String, Option<String>, String, String, String, String)> = conn
@@ -102,13 +104,13 @@ fn load(conn: &Connection, column: &str, key: &str) -> Result<Option<Saved>, Cor
     Ok(Some(Saved { number, project_id, first, computer, keys, problem, members }))
 }
 
-fn saved(conn: &Connection, number: &str) -> Result<Saved, CoreError> {
+pub(super) fn saved(conn: &Connection, number: &str) -> Result<Saved, CoreError> {
     load(conn, "number", number)?.ok_or_else(|| CoreError::invalid("This project isn't shared."))
 }
 
 impl Saved {
     /// `None` until the project arrived.
-    fn circle(&self) -> Option<Circle> {
+    pub fn circle(&self) -> Option<Circle> {
         self.project_id.as_deref().map(|project_id| self.circle_of(project_id))
     }
 
@@ -117,7 +119,8 @@ impl Saved {
             self.members.computers.iter().map(|(id, computer)| (id.clone(), computer.person.clone())).collect();
         let people =
             computers.values().map(|person| (person.clone(), self.members.people.contains_key(person))).collect();
-        Circle { project_id: project_id.into(), me: self.computer.clone(), computers, people }
+        let current = self.members.current().map(|(id, _)| id.clone()).collect();
+        Circle { project_id: project_id.into(), me: self.computer.clone(), computers, current, people }
     }
 
     /// For what needs the project here and a member list that adds up.
@@ -159,7 +162,7 @@ pub(super) fn forget_circle(conn: &Connection, project_id: &str) -> Result<(), C
 }
 
 fn forget_number(conn: &Connection, number: &str) -> Result<(), CoreError> {
-    for table in ["share_circle", "share_entry", "share_seen", "share_outbox"] {
+    for table in ["share_circle", "share_entry", "share_seen", "share_outbox", "share_sync", "share_route"] {
         conn.execute(&format!("DELETE FROM {table} WHERE number = ?1"), [number])?;
     }
     Ok(())
@@ -292,6 +295,12 @@ pub enum Received {
     ListIsOld,
     /// The starting copy has to come first.
     NoProject,
+    /// It builds on a batch that isn't here yet. Try again after that one.
+    Missing,
+    /// A newer Mugen sent it. Try again after an update.
+    Newer,
+    /// Damaged, or not from who it says. It's no use to try again.
+    Refused(String),
 }
 
 /// Who is in a shared project, for people to see.
@@ -330,6 +339,34 @@ struct Copy {
     /// The batches that are in it already.
     seen: BTreeMap<String, Seen>,
     lines: Vec<Value>,
+    /// How far the sender had read where the project is stored.
+    #[serde(default)]
+    place: String,
+    /// Changes the sender's version can't read. Another one may.
+    #[serde(default)]
+    waiting: Vec<Value>,
+}
+
+/// What a batch holds.
+#[derive(Serialize, Deserialize)]
+struct Changes {
+    /// The batches the sender had from everyone else. Its changes build on them, and places keep
+    /// the batches of one computer in order, not those of all.
+    after: BTreeMap<String, u64>,
+    lines: Vec<Value>,
+}
+
+/// Whether everything the sender had is here too.
+fn is_ready(conn: &Connection, saved: &Saved, after: &BTreeMap<String, u64>) -> Result<bool, CoreError> {
+    for (id, n) in after {
+        let Some(computer) = saved.members.computers.get(id) else { continue };
+        // What a removed computer sent after its last batch that counts never comes.
+        let wanted = computer.until.map_or(*n, |(_, last)| last.min(*n));
+        if seen(conn, &saved.number, id)?.n < wanted {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 impl ProjectStore {
@@ -654,7 +691,9 @@ impl ProjectStore {
             let circle = saved.ready()?;
             shared(conn, &circle.project_id)?;
             let lines = scope::starting_copy(conn, &circle)?.lines;
-            let copy = Copy { project_id: circle.project_id, seen: all_seen(conn, number)?, lines };
+            let waiting = scope::all_waiting(conn, &circle.project_id)?;
+            let place = super::sync::place(conn, number)?;
+            let copy = Copy { project_id: circle.project_id, seen: all_seen(conn, number)?, lines, place, waiting };
             Ok(batch::seal(&saved.members, keys, Kind::Copy, &Seen::default(), write_json(&copy)?.as_bytes())?.0)
         })
     }
@@ -676,11 +715,14 @@ impl ProjectStore {
             let mut limit = limit.max(1);
             let (batch, contents) = loop {
                 let before = shared(conn, &circle.project_id)?.place;
-                let batch = scope::going_out(conn, &circle, limit)?;
-                let contents = write_json(&batch.lines)?;
+                let mut batch = scope::going_out(conn, &circle, limit)?;
+                let after = all_seen(conn, number)?.into_iter().filter(|(id, _)| *id != saved.computer);
+                let after = after.map(|(id, seen)| (id, seen.n)).collect();
+                let is_empty = batch.lines.is_empty();
+                let contents = write_json(&Changes { after, lines: std::mem::take(&mut batch.lines) })?;
                 if contents.len() > MAX_CONTENTS && limit > 1 {
                     limit /= 2;
-                } else if !batch.lines.is_empty() {
+                } else if !is_empty {
                     break (batch, contents);
                 } else {
                     // Changes to other projects only.
@@ -722,10 +764,14 @@ impl ProjectStore {
     pub fn share_receive(&self, number: &str, storage: &StorageKey, text: &str) -> Result<Received, CoreError> {
         self.in_circle(number, storage, |conn, saved, keys| {
             let last = |computer: &str| seen(conn, number, computer);
-            let opened = match batch::open(&saved.members, keys, last, text)? {
-                Read::Known => return Ok(Received::Known),
-                Read::ListIsOld => return Ok(Received::ListIsOld),
-                Read::New(opened) => opened,
+            let opened = match batch::open(&saved.members, keys, last, text) {
+                Ok(Read::Known) => return Ok(Received::Known),
+                Ok(Read::ListIsOld) => return Ok(Received::ListIsOld),
+                Ok(Read::Missing) => return Ok(Received::Missing),
+                Ok(Read::Newer) => return Ok(Received::Newer),
+                Ok(Read::New(opened)) => opened,
+                Err(CoreError::InvalidInput { message }) => return Ok(Received::Refused(message)),
+                Err(error) => return Err(error),
             };
             if opened.kind == Kind::Copy {
                 return if saved.project_id.is_some() {
@@ -742,17 +788,21 @@ impl ProjectStore {
                     .query_row("SELECT seen FROM share_outbox WHERE number = ?1", [number], |row| row.get(0))
                     .optional()?;
                 if waiting != Some(write_json(&opened.seen)?) {
-                    return Err(CoreError::invalid(
-                        "Mugen's data here is older than what this computer sent before. Stop sharing the project \
-                         here, and ask to join again.",
-                    ));
+                    let problem = "Mugen's data here is older than what this computer sent before. Stop sharing the \
+                                   project here, and ask to join again.";
+                    conn.execute("UPDATE share_circle SET problem = ?2 WHERE number = ?1", [number, problem])?;
+                    return Ok(Received::Refused(problem.into()));
                 }
                 stored(conn, number, &saved.computer, &circle.project_id)?;
                 return Ok(Received::Known);
             }
             // Contents that make no sense are one refused change, not the end of all that follow.
-            let lines = serde_json::from_slice(&opened.contents).unwrap_or_else(|_| vec![Value::Null]);
-            let summary = scope::coming_in(conn, &circle, &opened.by, &lines, false)?;
+            let changes = serde_json::from_slice(&opened.contents)
+                .unwrap_or_else(|_| Changes { after: BTreeMap::new(), lines: vec![Value::Null] });
+            if !is_ready(conn, saved, &changes.after)? {
+                return Ok(Received::Missing);
+            }
+            let summary = scope::coming_in(conn, &circle, &opened.by, &changes.lines, false)?;
             save_seen(conn, number, &opened.by, &opened.seen)?;
             Ok(Received::Applied(summary))
         })
@@ -791,23 +841,34 @@ fn arrive(conn: &Connection, saved: &Saved, opened: &batch::Opened) -> Result<Su
     begin(conn, &copy.project_id, false)?;
     conn.execute("UPDATE share_circle SET project_id = ?2 WHERE number = ?1", [&saved.number, &copy.project_id])?;
     let circle = saved.circle_of(&copy.project_id);
+    scope::keep_all_waiting(conn, &copy.project_id, &copy.waiting)?;
     let summary = {
         let _held = people::NotJoining::start();
         scope::coming_in(conn, &circle, &opened.by, &copy.lines, true)?
     };
-    let member = people::member(conn, person).ok().filter(|member| member.project_id == copy.project_id);
-    let (true, Some(member)) = (db::project_exists(conn, &copy.project_id)?, member) else {
+    if !db::project_exists(conn, &copy.project_id)? {
         return Err(CoreError::invalid("The copy of the project isn't whole."));
-    };
-    // From here on this device's person is that member, whatever others are called.
-    people::remember_me(conn, &copy.project_id, person)?;
-    if let Some(people::Profile { name, color, icon }) = people::profile(conn)? {
-        people::upsert_member(conn, &Member { name, color, icon, ..member })?;
     }
+    // From here on this device's person is that member, whatever others are called. The name can be
+    // missing in a copy that was made for someone else who joined at the same time.
+    let profile = people::profile(conn)?.ok_or_else(people::no_profile)?;
+    let member = match people::member(conn, person) {
+        Ok(member) if member.project_id == copy.project_id => member,
+        Ok(_) => return Err(CoreError::invalid("The copy of the project isn't whole.")),
+        Err(_) => {
+            let member = people::new_member(person.into(), &copy.project_id, &profile.name)?;
+            people::write_member(conn, &member)?;
+            member
+        }
+    };
+    people::remember_me(conn, &copy.project_id, person)?;
+    let people::Profile { name, color, icon } = profile;
+    people::upsert_member(conn, &Member { name, color, icon, ..member })?;
     follow_list(conn, &circle)?;
     for (computer, seen) in copy.seen.iter().filter(|(computer, _)| **computer != saved.computer) {
         save_seen(conn, &saved.number, computer, seen)?;
     }
+    super::sync::save_place(conn, &saved.number, &copy.place)?;
     Ok(summary)
 }
 

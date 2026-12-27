@@ -75,6 +75,8 @@ impl Route {
             match store.share_receive(&self.number, &key(), text) {
                 Ok(Received::Applied(summary)) => refused.extend(summary.refusals.into_iter().map(|one| one.reason)),
                 Ok(Received::Known) => {}
+                Ok(Received::Refused(reason)) => refused.push(reason),
+                Ok(Received::Missing) => refused.push("Something before it is missing.".into()),
                 Ok(other) => panic!("{other:?}"),
                 Err(error) => refused.push(error.to_string()),
             }
@@ -153,11 +155,22 @@ fn people_join_work_together_and_leave() {
     assert_eq!(ama.members(Some(project.id.clone())).unwrap().len(), 3);
     let history = ama.task_history(task.id.clone()).unwrap();
     assert!(history.iter().any(|change| change.new_value == "By Ben" && change.who == "Ben"), "{history:#?}");
+    let (ama_id, ben_id) = (ama.device().unwrap(), ben.device().unwrap());
+    let mut stored = 0;
     for text in route.entries.iter().chain(&route.copies).chain(&route.batches) {
-        for word in ["Launch", "By Ben", "Ama", project.id.as_str(), &ama.device().unwrap(), &ben.device().unwrap()] {
-            assert!(!text.contains(word), "{word} is readable where the project is stored");
+        stored += text.len();
+        // What is written as text there is looked at the way someone who wants to know would.
+        let parts: serde_json::Value = serde_json::from_str(text).unwrap();
+        let parts = parts.as_object().unwrap().values().filter_map(|part| crypto::bytes(part.as_str()?).ok());
+        for readable in parts.chain([text.clone().into_bytes()]) {
+            // In quotes, since three letters turn up in random text sooner or later.
+            for word in ["Launch", "By Ben", "\"Ama\"", "\"Ben\"", &project.id, &ama_id, &ben_id] {
+                let found = readable.windows(word.len()).any(|at| at == word.as_bytes());
+                assert!(!found, "{word} is readable where the project is stored");
+            }
         }
     }
+    println!("{stored} characters stored");
 
     // Ben is taken out: his open task is free again, and he reads nothing new.
     let ben_id = me(&ben, &project.id);
@@ -305,7 +318,7 @@ fn an_owner_sees_who_asks_and_decides() {
     // Before anyone lets her in she can read nothing, not even with everything that is stored.
     zoe.share_take(&route.number, &route.entries).unwrap();
     for text in route.copies.iter().chain(&route.batches) {
-        assert!(zoe.share_receive(&route.number, &key(), text).is_err());
+        assert!(matches!(zoe.share_receive(&route.number, &key(), text), Ok(Received::Refused(_))));
     }
     // Ama had written her name down before. Zoe becomes that person.
     let typed = ama.add_member(project.id.clone(), "Zoe M.".into()).unwrap();
@@ -471,7 +484,13 @@ fn only_an_owner_hands_out_the_project() {
         let saved = saved(&conn, &route.number).unwrap();
         let keys = key().open(&route.number, &saved.keys).unwrap();
         let circle = Circle { project_id: "another".into(), ..saved.circle().unwrap() };
-        let copy = Copy { project_id: circle.project_id, seen: BTreeMap::new(), lines: Vec::new() };
+        let copy = Copy {
+            project_id: circle.project_id,
+            seen: BTreeMap::new(),
+            lines: Vec::new(),
+            place: String::new(),
+            waiting: Vec::new(),
+        };
         let contents = write_json(&copy).unwrap();
         batch::seal(&saved.members, &keys, Kind::Copy, &Seen::default(), contents.as_bytes()).unwrap().0
     };
