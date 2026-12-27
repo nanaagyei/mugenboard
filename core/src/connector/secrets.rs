@@ -3,7 +3,8 @@
 //! "Mugen connectors", holding a JSON map of `connector/account` to value, so the system asks
 //! for access once, not once per field. Each change reads, edits, and writes that item back under a
 //! lock file beside it (`.secrets.lock`), so two processes (the app, the command, `connector
-//! serve`) can't lose each other's writes; the write itself replaces the item at once.
+//! serve`) can't lose each other's writes; the write itself replaces the item at once. Credential
+//! Manager's entries are small, so there a long map is kept in parts (`parts.rs`).
 //!
 //! A file only its owner can read, `secrets.json` (the same map), takes the item's place when
 //! `OPENBOARD_SECRETS=file` says so (tests, headless use), and on Linux when there is no Secret
@@ -18,10 +19,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::parts::{self, Entries};
 use crate::error::CoreError;
 
 const SERVICE: &str = "Mugen connectors";
-const ACCOUNT: &str = "secrets";
 
 /// Where the shared item lives: the system's password store, or a stand-in in tests.
 pub trait Vault: Send + Sync {
@@ -35,27 +36,44 @@ pub trait Vault: Send + Sync {
     fn legacy_delete(&self, connector: &str, account: &str) -> keyring::Result<()>;
 }
 
-/// The system's password store, through `keyring`.
-struct SystemVault;
+/// The system's password store, through `keyring`: the entries of one service.
+struct SystemVault(&'static str);
 
-impl Vault for SystemVault {
-    fn read(&self) -> keyring::Result<Option<Vec<u8>>> {
-        match keyring::Entry::new(SERVICE, ACCOUNT)?.get_secret() {
+/// What one entry holds. Only Credential Manager's are small.
+const ENTRY_LIMIT: usize = if cfg!(windows) { 2560 } else { usize::MAX };
+
+impl Entries for SystemVault {
+    fn get(&self, account: &str) -> keyring::Result<Option<Vec<u8>>> {
+        match keyring::Entry::new(self.0, account)?.get_secret() {
             Ok(contents) => Ok(Some(contents)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => Err(error),
         }
     }
 
-    fn write(&self, contents: &[u8]) -> keyring::Result<()> {
-        keyring::Entry::new(SERVICE, ACCOUNT)?.set_secret(contents)
+    fn set(&self, account: &str, contents: &[u8]) -> keyring::Result<()> {
+        keyring::Entry::new(self.0, account)?.set_secret(contents)
     }
 
-    fn clear(&self) -> keyring::Result<()> {
-        match keyring::Entry::new(SERVICE, ACCOUNT)?.delete_credential() {
+    fn delete(&self, account: &str) -> keyring::Result<()> {
+        match keyring::Entry::new(self.0, account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+}
+
+impl Vault for SystemVault {
+    fn read(&self) -> keyring::Result<Option<Vec<u8>>> {
+        parts::read(self)
+    }
+
+    fn write(&self, contents: &[u8]) -> keyring::Result<()> {
+        parts::write(self, contents, ENTRY_LIMIT)
+    }
+
+    fn clear(&self) -> keyring::Result<()> {
+        parts::clear(self)
     }
 
     fn legacy_get(&self, connector: &str, account: &str) -> keyring::Result<Option<String>> {
@@ -103,7 +121,7 @@ impl Secrets {
         let file = root.join("secrets.json");
         match std::env::var("OPENBOARD_SECRETS").as_deref() {
             Ok("file") => Secrets::File(file),
-            _ => Secrets::System { vault: Arc::new(SystemVault), fallback: file },
+            _ => Secrets::System { vault: Arc::new(SystemVault(SERVICE)), fallback: file },
         }
     }
 
@@ -238,7 +256,6 @@ impl Secrets {
                 let written = if secrets.is_empty() {
                     vault.clear()
                 } else {
-                    // Compact: Credential Manager holds at most 2,560 bytes.
                     vault.write(serde_json::to_string(secrets).unwrap_or_default().as_bytes())
                 };
                 match written {
@@ -476,6 +493,20 @@ mod tests {
         assert!(secrets.get("s3", "token").is_err());
         assert!(!root.join("secrets.json").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Against the real one of this computer, under a name of its own.
+    #[cfg(windows)]
+    #[test]
+    fn credential_manager_keeps_more_than_one_entry_holds() {
+        let vault = SystemVault(Box::leak(format!("Mugen test {}", uuid::Uuid::new_v4()).into_boxed_str()));
+        let session = "x".repeat(4000);
+        for contents in [&session[..], "short", &session[..3000]] {
+            vault.write(contents.as_bytes()).unwrap();
+            assert_eq!(vault.read().unwrap().as_deref(), Some(contents.as_bytes()));
+        }
+        vault.clear().unwrap();
+        assert_eq!(vault.read().unwrap(), None);
     }
 
     #[test]

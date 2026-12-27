@@ -548,6 +548,30 @@ mod tests {
     }
 
     #[test]
+    fn deep_files_and_spaces_fit_in_the_folder() {
+        let mut desk = Desk::new();
+        let spaced = desk.root.join("My Projects");
+        std::fs::create_dir(&spaced).unwrap();
+        let site = spaced.join("web site");
+        std::fs::rename(&desk.repository, &site).unwrap();
+        desk.store.set_project_repository(desk.project.id.clone(), Some(site.to_str().unwrap().into())).unwrap();
+        desk.repository = desk.store.project_repository(desk.project.id.clone()).unwrap().unwrap();
+        let deep = ["a-folder-with-a-rather-long-name"; 7].join("/");
+        std::fs::create_dir_all(Path::new(&desk.repository).join(&deep)).unwrap();
+        write(&desk.repository, &format!("{deep}/page.txt"), "hello");
+        git(&desk.repository, &["add", "."]);
+        git(&desk.repository, &["commit", "--quiet", "-m", "Deep"]);
+
+        let task = desk.task(&"several words in a row ".repeat(4), TaskKind::Bug);
+        let started = desk.start(&task, None, true).unwrap();
+        let page = Path::new(&started.folder).join(&deep).join("page.txt");
+        assert!(page.to_str().unwrap().len() > 260);
+        assert_eq!(std::fs::read_to_string(page).unwrap(), "hello");
+        assert!(desk.remove(&task, true).unwrap().removed);
+        assert!(!Path::new(&started.folder).exists());
+    }
+
+    #[test]
     fn a_remote_gives_its_newest_default_branch() {
         let desk = Desk::with_remote();
         // Someone else pushes; this repository doesn't know yet.

@@ -30,6 +30,8 @@ pub(crate) fn attempt(path: &str, args: &[&str]) -> Result<Result<String, String
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW: background Git lookups must not flash a console window in the GUI app.
         command.creation_flags(0x08000000);
+        // An item's folder adds to every path in it, and Windows stops at 260 characters without this.
+        command.args(["-c", "core.longpaths=true"]);
     }
     // Resolve only in the configured repository, never one injected by the launching shell.
     for (key, _) in std::env::vars_os() {

@@ -11,6 +11,7 @@ pub mod app;
 pub mod command;
 pub mod guard;
 pub mod manifest;
+mod parts;
 pub mod runner;
 pub mod schedule;
 pub mod scheduler;
