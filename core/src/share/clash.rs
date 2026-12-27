@@ -115,6 +115,13 @@ pub(super) fn forget(conn: &Connection, project_id: &str) -> Result<(), CoreErro
     Ok(())
 }
 
+/// Whose computer a History entry is from, whatever program they used there.
+fn person(conn: &Connection, change: i64) -> String {
+    let sql = "SELECT m.name FROM change_member c JOIN member m ON m.id = c.member_id
+               WHERE c.kind = 'task' AND c.seq = ?1 AND m.name != ''";
+    conn.query_row(sql, [change], |row| row.get(0)).unwrap_or_else(|_| "Someone else".into())
+}
+
 /// The clashes that are still open, with the History entry of the edit that lost.
 fn open(conn: &Connection, task_id: &str) -> Result<Vec<(Clash, i64)>, CoreError> {
     let rows: Vec<(String, i64, i64, bool)> = conn
@@ -140,8 +147,7 @@ fn open(conn: &Connection, task_id: &str) -> Result<Vec<(Clash, i64)>, CoreError
                 true => (lost.old_value.clone(), lost.new_value.clone()),
                 false => (lost.new_value.clone(), other.new_value.clone()),
             };
-            let who = if other.who.is_empty() { "Someone else".into() } else { other.who.clone() };
-            Some((Clash { field, mine, theirs, who, mine_counts }, change))
+            Some((Clash { field, mine, theirs, who: person(conn, through), mine_counts }, change))
         })
         .collect())
 }

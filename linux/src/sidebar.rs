@@ -91,6 +91,21 @@ pub fn build(app: &A) {
         list.append(&tab);
     }
 
+    if let Some(people) = crate::sharing::sidebar_row(app, &s) {
+        list.append(&people);
+    }
+    let coming: Vec<_> = s.shared.iter().filter(|shared| shared.project_id.is_none()).collect();
+    if !coming.is_empty() {
+        list.append(&ui::lbl("Joining", "section"));
+    }
+    for shared in coming {
+        let name = if shared.name.is_empty() { "A shared project" } else { &shared.name };
+        let (a, asked) = (app.clone(), shared.clone());
+        let waiting = row(&ui::icon("clock"), name, "Waiting", false, move || dialogs::share::joining(&a, &asked));
+        waiting.set_tooltip_text(Some(&shared.line));
+        list.append(&waiting);
+    }
+
     if !s.pins.is_empty() {
         list.append(&ui::lbl("Pinned", "section"));
     }
@@ -195,7 +210,10 @@ pub fn build(app: &A) {
         if project.id != s.pid {
             tile.set_opacity(0.45);
         }
-        let tip = if index < 9 { format!("{} (Alt {})", project.name, index + 1) } else { project.name.clone() };
+        let shared = crate::sharing::of(&s, &project.id);
+        let tile = crate::sharing::marked(app, tile, shared);
+        let name = if shared.is_some() { format!("{}, shared", project.name) } else { project.name.clone() };
+        let tip = if index < 9 { format!("{name} (Alt {})", index + 1) } else { name };
         let b = ui::button(&tile, "bare", &tip, move || a.open_project(&pid));
         let (a, p, target) = (app.clone(), project.clone(), b.clone());
         ui::on_right_click(&b, move |x, y| ui::context_menu(&target, x, y, dialogs::project_items(&a, &p)));

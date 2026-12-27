@@ -214,6 +214,8 @@ fn both_hear_of_an_edit_that_met_another() {
     // Neither saw the other's. Ben's is newer, and Ama's wasn't sent yet when it came.
     ama.rename(&task.id, "By Ama");
     std::thread::sleep(std::time::Duration::from_millis(5));
+    // Made with the command: it's still Ben who did it.
+    ben.store.set_actor("cli");
     ben.rename(&task.id, "By Ben");
     ben.sync();
     assert_eq!(ben.clashes(&task.id), []);

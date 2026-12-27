@@ -46,10 +46,18 @@ cat > "$data/applications/$id.desktop" <<DESKTOP
 Type=Application
 Name=Mugen
 Comment=Plan. Organize. Execute.
-Exec=$bin/mugen
+Exec=$bin/mugen %u
 Icon=$id
 Categories=Office;ProjectManagement;
 StartupWMClass=$id
+MimeType=x-scheme-handler/mugen;
 DESKTOP
+# Invitations to shared projects are mugen:// links. Without these they can still be pasted.
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q "$data/applications" || true
+fi
+if command -v xdg-mime >/dev/null 2>&1; then
+  xdg-mime default "$id.desktop" x-scheme-handler/mugen || true
+fi
 
 echo "installed $bin/mugen"

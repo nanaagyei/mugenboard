@@ -7,6 +7,7 @@ pub(crate) mod github;
 pub(crate) mod links;
 pub(crate) mod people;
 pub(crate) mod review;
+pub(crate) mod share;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -630,6 +631,15 @@ pub fn project_items(app: &A, project: &Project) -> Vec<Item> {
     items.push(ui::item("Git repository…", move || link_repository(&a, None, &p)));
     let (a, p) = (app.clone(), project.clone());
     items.push(ui::item("GitHub…", move || github::repository(&a, None, &p)));
+    let is_shared = crate::sharing::of(&app.st.borrow(), &project.id).is_some();
+    let (a, p) = (app.clone(), project.clone());
+    items.push(ui::item("People…", move || people::manage(&a, None, &p)));
+    let (a, p) = (app.clone(), project.clone());
+    if is_shared {
+        items.push(ui::item("Leave project…", move || share::leave(&a, None, &p)));
+    } else {
+        items.push(ui::item("Share project…", move || share::share(&a, None, &p)));
+    }
     let (at, count) = {
         let s = app.st.borrow();
         (s.projects.iter().position(|p| p.id == project.id).unwrap_or(0), s.projects.len())
@@ -653,6 +663,10 @@ pub fn project_items(app: &A, project: &Project) -> Vec<Item> {
     items.push(ui::item("Archive project", move || {
         a.act(a.store.set_project_archived(pid.clone(), true));
     }));
+    // A shared one is left, so that the others hear of it.
+    if is_shared {
+        return items;
+    }
     let (a, p) = (app.clone(), project.clone());
     items.push(ui::item("Delete project…", move || {
         let (b, pid) = (a.clone(), p.id.clone());
@@ -1024,13 +1038,19 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 18] = [
+            let commands: [Command; 20] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
                 ("Assign to me", "Ctrl Shift M", people::assign_selected_to_me),
                 ("Assign…", "Ctrl Shift A", people::assign_selected),
                 ("People in this project…", "", people::manage_current),
+                ("Share this project…", "", |a| {
+                    if let Some(project) = a.project() {
+                        share::share(a, None, &project);
+                    }
+                }),
+                ("Join a shared project…", "", |a| share::join(a, "")),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),

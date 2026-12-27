@@ -1,5 +1,6 @@
 //! The selected work item beside the page: Details and History.
 
+mod changed;
 pub(crate) mod github;
 mod related;
 
@@ -10,6 +11,7 @@ use gtk::{gdk, gio};
 use gtk4 as gtk;
 use openboard_core::agents::AgentRun;
 use openboard_core::github::import::CONNECTOR;
+use openboard_core::share::app::SharingClash;
 use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel};
 
 use crate::due::{DueField, Leaving};
@@ -58,6 +60,9 @@ pub struct Key {
     github_slot: gtk::Box,
     related: Vec<related::Related>,
     related_slot: gtk::Box,
+    /// What someone else changed at the same time.
+    changed: Vec<SharingClash>,
+    changed_slot: gtk::Box,
 }
 
 /// The Agent row, or nothing when no agent ever held the item.
@@ -536,6 +541,7 @@ pub fn build(app: &A) {
     let mut links = app.store.outside_links(Some(what.task.id.clone()), None).unwrap_or_default();
     links.retain(|link| link.connector != CONNECTOR);
     let related = if what.tab == Tab::Details { related::read(&app.store, &what.task.id) } else { Vec::new() };
+    let changed = changed::read(app, &what.task.id);
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
     // only take in a title or notes that changed elsewhere (an agent) while the field is idle.
     let same = match app.panel_key.borrow().as_ref() {
@@ -572,6 +578,12 @@ pub fn build(app: &A) {
         {
             related::fill(app, &shown.related_slot, &related);
             shown.related = related;
+        }
+        if let Some(shown) = app.panel_key.borrow_mut().as_mut()
+            && shown.changed != changed
+        {
+            changed::fill(app, &shown.changed_slot, &what.task.id, &changed);
+            shown.changed = changed;
         }
         if let Some(slot) = agent_changed {
             if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
@@ -677,6 +689,9 @@ pub fn build(app: &A) {
     focus.connect_leave(move |_| save_title(&field));
     title_field.add_controller(focus);
     body.append(&title_field);
+    let changed_slot = ui::vbox(4);
+    changed::fill(app, &changed_slot, &id, &changed);
+    body.append(&changed_slot);
 
     let notes_view = gtk::TextView::new();
     notes_view.buffer().set_text(&notes);
@@ -864,6 +879,8 @@ pub fn build(app: &A) {
         github_slot,
         related,
         related_slot,
+        changed,
+        changed_slot,
     }));
 }
 

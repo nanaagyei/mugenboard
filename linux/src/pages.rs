@@ -92,6 +92,9 @@ fn shell(
     head.append(&ui::icon(icon));
     head.append(&ui::lbl(title, "dim"));
     head.append(&ui::spacer());
+    if let Some(people) = crate::sharing::header(app, &app.st.borrow(), project) {
+        head.append(&people);
+    }
     head.append(&ui::menu_button(&ui::icon("dots"), "Project", dialogs::project_items(app, project)));
     page.append(&head);
     if let Some(toolbar) = toolbar {
@@ -1041,6 +1044,10 @@ fn welcome(app: &A) -> gtk::Box {
     let create = ui::text_button("New project", "pill primary", move || dialogs::edit_project(&a, None));
     create.set_halign(gtk::Align::Center);
     body.append(&create);
+    let a = app.clone();
+    let join = ui::text_button("Join a shared project…", "pill", move || dialogs::share::join(&a, ""));
+    join.set_halign(gtk::Align::Center);
+    body.append(&join);
     body
 }
 

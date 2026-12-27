@@ -14,13 +14,14 @@ mod panel;
 mod people;
 mod pickers;
 mod runs;
+mod sharing;
 mod sidebar;
 mod ui;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use gtk::prelude::*;
@@ -31,6 +32,7 @@ use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
+use openboard_core::share::app::{SharedProject, SharingHub};
 use openboard_core::{
     CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
     SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
@@ -138,6 +140,10 @@ pub struct State {
     /// Of every project, as last looked at.
     pub runs: Vec<AgentRun>,
     pub pins: Vec<Pin>,
+    /// Every shared project, and those this computer asked to join.
+    pub shared: Vec<SharedProject>,
+    /// Moves when someone asks to join, which the store doesn't know.
+    pub asked: u64,
     pub selected: Option<String>,
     pub tab: Tab,
     pub sidebar: bool,
@@ -198,6 +204,8 @@ pub struct App {
     pub github: Arc<GitHub>,
     /// Keeps linked projects and GitHub the same while the app is open.
     watcher: Watcher,
+    /// Shared projects: what people do with them, and their sync while the app is open.
+    pub sharing: Arc<SharingHub>,
     /// When Sync Now last worked, by project.
     pub synced: RefCell<HashMap<String, i64>>,
     /// Work items an issue is being made for.
@@ -371,6 +379,8 @@ impl App {
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid).unwrap_or_default();
         s.runs = runs::load(self);
+        s.asked = self.sharing.generation();
+        s.shared = self.sharing.projects().unwrap_or_default();
         s.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &s.selected
             && !s.tasks.iter().any(|t| &t.id == id)
@@ -808,7 +818,10 @@ fn build(application: &gtk::Application) {
     assets::ensure_icon(&state.icon);
     // What a sync changes comes back through the check for other connections' writes below.
     let watcher = Watcher::start(store.clone(), store_path.clone(), |_| {});
+    let sharing = SharingHub::new(store.clone(), store_path.clone());
+    sharing.start_syncing();
     let app = Rc::new(App {
+        sharing,
         github: Arc::new(GitHub::for_store(&store_path)),
         watcher,
         synced: RefCell::default(),
@@ -928,6 +941,7 @@ fn build(application: &gtk::Application) {
         let has_news = {
             let s = a.st.borrow();
             a.store.data_version().unwrap_or(0) != s.version
+                || a.sharing.generation() != s.asked
                 || runs::needs_watching(&s.runs) && (ticks.get().is_multiple_of(60) || runs::load(&a) != s.runs)
         };
         if has_news {
@@ -948,11 +962,34 @@ fn build(application: &gtk::Application) {
         glib::Propagation::Proceed
     });
     win.present();
+    WINDOW.replace(Rc::downgrade(&app));
+}
+
+thread_local! {
+    /// The window a link opens in.
+    static WINDOW: RefCell<Weak<App>> = RefCell::default();
+}
+
+/// Brings the app that is open to the front, or opens it, with an invitation when there is one.
+fn open(application: &gtk::Application, link: &str) {
+    match application.active_window() {
+        Some(window) => window.present(),
+        None => build(application),
+    }
+    if link.is_empty() {
+        return;
+    }
+    // Only shown: joining takes a click there.
+    if let Some(app) = WINDOW.with_borrow(Weak::upgrade) {
+        dialogs::share::join(&app, link);
+    }
 }
 
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if !args.is_empty() {
+    // What a browser or a chat hands over when someone clicks an invitation.
+    let link = args.first().filter(|first| args.len() == 1 && first.starts_with("mugen:")).cloned();
+    if !args.is_empty() && link.is_none() {
         std::process::exit(openboard_core::cli::run(args));
     }
     // Flat fills and text need no GPU. Measured on an RTX 5060 with a 22-item board: the default
@@ -966,10 +1003,27 @@ fn main() -> glib::ExitCode {
     // Every window, dialogs too, carries the app id, so the desktop file and window rules match.
     glib::set_prgname(Some("io.github.nanaagyei.Mugen"));
     let application = gtk::Application::builder().application_id("io.github.nanaagyei.Mugen").build();
-    application.connect_activate(|application| match application.active_window() {
-        Some(window) => window.present(),
-        None => build(application),
+    let invitation = gio::SimpleAction::new("open-link", Some(glib::VariantTy::STRING));
+    let weak = application.downgrade();
+    invitation.connect_activate(move |_, link| {
+        if let (Some(application), Some(link)) = (weak.upgrade(), link.and_then(|link| link.str())) {
+            open(&application, link);
+        }
     });
+    application.add_action(&invitation);
+    if let Some(link) = &link
+        && application.register(gio::Cancellable::NONE).is_ok()
+        && application.is_remote()
+    {
+        // Mugen is open already: it shows the link, and this one is done.
+        application.activate_action("open-link", Some(&link.to_variant()));
+        if let Some(bus) = application.dbus_connection() {
+            let _ = bus.flush_sync(gio::Cancellable::NONE);
+        }
+        return glib::ExitCode::SUCCESS;
+    }
+    let first = RefCell::new(link);
+    application.connect_activate(move |application| open(application, &first.take().unwrap_or_default()));
     application.run_with_args::<&str>(&[])
 }
 
