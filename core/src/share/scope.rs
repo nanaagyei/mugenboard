@@ -25,7 +25,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
 use super::circle::Circle;
-use super::shared;
+use super::{clash, shared};
 use crate::apply::{self, Line, Refusal, Shown, Summary, Unreadable};
 use crate::db;
 use crate::discard;
@@ -747,9 +747,13 @@ fn one(
     settle_ties(conn, circle, &line)?;
     // A new number it may get here is news to the others.
     let before = feed::latest(conn)?;
-    let applied = summary.applied;
+    let (applied, older) = (summary.applied, summary.older);
+    let meets = if copy { None } else { clash::before(conn, circle, &line, shared(conn, project_id)?.place)? };
     let comes_back = is_new && line.entity == "task" && !feed::whole_clock(conn, "task", &line.entity_id)?.is_empty();
     apply::take(conn, device, &line, summary)?;
+    if let Some(meets) = meets.filter(|_| summary.applied > applied || summary.older > older) {
+        clash::after(conn, &line, &meets, summary.older > older)?;
+    }
     if value["op"] == "delete" && line.op == "archive" && summary.applied > applied {
         apply::record(conn, &line, "applied", Shown::text("deleted", "", ""), "Kept here as archived.")?;
     }

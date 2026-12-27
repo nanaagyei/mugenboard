@@ -145,14 +145,23 @@ struct YouSection: View {
 struct ProjectPeopleSection: View {
     let model: AppModel
     let project: Project
+    /// Shows a sheet about sharing in place of this one.
+    let open: (SharingSheet) -> Void
     @ViewState private var newName = ""
     @ViewState private var removing: Member?
 
     var body: some View {
+        let shared = model.sharing.shared(project.id)
+        let joined = model.sharingPeople(of: project)?.people ?? []
         Section {
+            SharingStatusRows(model: model, project: project, open: open)
             ForEach(model.people.filter { $0.projectId == project.id }, id: \.id) { member in
-                PersonRow(model: model, member: member) { removing = member }
+                PersonRow(
+                    model: model, project: project, member: member, isShared: shared != nil,
+                    joined: joined.first { $0.id == member.id }, iAmOwner: shared?.isOwner ?? false
+                ) { removing = member }
             }
+            SharingInvitationRows(model: model, project: project)
             HStack(spacing: 8) {
                 Image(systemName: "person.badge.plus").foregroundStyle(.secondary).frame(width: 24)
                 TextField("Add someone", text: $newName, prompt: Text("Add someone by name"))
@@ -165,20 +174,29 @@ struct ProjectPeopleSection: View {
         } header: {
             Text("People")
         } footer: {
-            Text("Their names are for this board only; no one is told or invited.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SharingFootnote(isShared: shared != nil)
         }
+        .disabled(model.sharing.working[project.id] != nil)
         .confirmationDialog(
             "Remove \(removing?.name ?? "")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             presenting: removing
         ) { member in
-            Button("Remove", role: .destructive) { model.removePerson(member) }
-        } message: { _ in
-            Text("Their open work items become unassigned. Their name stays in History.")
+            Button("Remove", role: .destructive) { remove(member, hasJoined: joined.contains { $0.id == member.id }) }
+        } message: { member in
+            Text(verbatim: joined.contains { $0.id == member.id }
+                ? "\(member.name) keeps what’s already on their computer, but gets nothing new. Their open work items become unassigned. Take away their access to the repository too."
+                : "Their open work items become unassigned. Their name stays in History.")
+        }
+    }
+
+    private func remove(_ member: Member, hasJoined: Bool) {
+        guard hasJoined else { return model.removePerson(member) }
+        let person = member.id
+        Task {
+            await model.tellOthers(of: project, "Removing them and changing the key…") { hub, id in
+                try hub.remove(projectId: id, person: person)
+            }
         }
     }
 
@@ -190,14 +208,26 @@ struct ProjectPeopleSection: View {
 
 private struct PersonRow: View {
     let model: AppModel
+    let project: Project
     let member: Member
+    let isShared: Bool
+    /// What they are in the shared project, once they joined with a computer of their own.
+    let joined: SharingPerson?
+    let iAmOwner: Bool
     let remove: () -> Void
     @ViewState private var name: String
     @FocusState private var isNaming: Bool
 
-    init(model: AppModel, member: Member, remove: @escaping () -> Void) {
+    init(
+        model: AppModel, project: Project, member: Member, isShared: Bool, joined: SharingPerson?, iAmOwner: Bool,
+        remove: @escaping () -> Void
+    ) {
         self.model = model
+        self.project = project
         self.member = member
+        self.isShared = isShared
+        self.joined = joined
+        self.iAmOwner = iAmOwner
         self.remove = remove
         _name = State(initialValue: member.name)
     }
@@ -207,24 +237,27 @@ private struct PersonRow: View {
     var body: some View {
         HStack(spacing: 8) {
             PersonPicture(member, size: 24).opacity(isRemoved ? 0.5 : 1)
-            if isRemoved || member.isMe {
+            if isRemoved || member.isMe || joined != nil {
                 Text(member.name).foregroundStyle(isRemoved ? .secondary : .primary)
                 Spacer()
-                Text(isRemoved ? "Removed" : "You").foregroundStyle(.secondary)
+                Text(verbatim: standing).foregroundStyle(.secondary)
             } else {
                 TextField("Name", text: $name)
                     .labelsHidden()
                     .textFieldStyle(.plain)
                     .focused($isNaming)
                     .onSubmit(rename)
+                if isShared { Text(verbatim: standing).foregroundStyle(.secondary) }
             }
             if isRemoved {
                 Button("Bring Back") { model.returnPerson(member) }
             } else if member.isMe {
                 Button("Change…") { model.showYou() }
-            } else {
+            } else if joined == nil || iAmOwner {
                 Menu {
-                    if !model.profile.name.isEmpty {
+                    if let joined {
+                        Button(joined.isOwner ? "No Longer an Owner" : "Make an Owner") { setOwner(!joined.isOwner) }
+                    } else if !model.profile.name.isEmpty {
                         Button("This Is Me") { model.setThisIsMe(member) }
                     }
                     Button("Remove…", role: .destructive, action: remove)
@@ -239,6 +272,22 @@ private struct PersonRow: View {
         }
         .onChange(of: isNaming) { if !isNaming { rename() } }
         .onChange(of: member.name) { name = member.name }
+    }
+
+    private var standing: String {
+        if isRemoved { return "Removed" }
+        guard isShared else { return "You" }
+        let standing = joined?.standing ?? "Only on the board"
+        return member.isMe ? "You · \(standing)" : standing
+    }
+
+    private func setOwner(_ owner: Bool) {
+        let person = member.id
+        Task {
+            await model.tellOthers(of: project, "Telling the others…") { hub, id in
+                try hub.setOwner(projectId: id, person: person, owner: owner)
+            }
+        }
     }
 
     private func rename() {

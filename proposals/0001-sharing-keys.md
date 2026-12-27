@@ -144,13 +144,15 @@ sequenceDiagram
 
 The link is `mugen://join#...` and holds the address of the repository or relay, the project number, the hash of entry 0, and a random 32-byte secret. With that hash, Ben's computer can't be shown a made-up project. There's no web page in between that could see the secret, and the text can also be pasted into Mugen.
 
+It also carries the project's name and who invited, so Ben sees what he is asked to join before he does anything. Nothing proves those two: they're only words, shown as plain text and cut at 80 characters. Whoever sees the link sees them, so the link isn't quite worthless to a reader of the chat it was sent in. Opening it never joins by itself.
+
 - **It works once and for 7 days.** The owner's computer decides that when letting someone in, so nobody else's clock matters.
 - **Two requests for one invitation** show a warning: someone else has the link.
 - **The request** is also signed with Ben's own key. His name in it is locked for the computers in the project, so the storing place can't read it.
 - **The code** comes from the public keys of Ben's computer, the invitation, and entry 0, which stands for Ama's side. It has 12 characters (60 bits). With a shorter one, an attacker could try keys until the codes match. Comparing it is optional, but it's the only thing that catches a stolen link when Ben hasn't asked yet.
 - **Only an owner's copy counts,** or for a second computer, one from the same person. The copy says which batches are in it already, and it must be for the project that entry 0 names.
 - **What Ben gets** is the project as it is now, not older versions of it. He gets no older project keys either.
-- **Your own second computer** joins the same way. You let it in yourself, owner or not.
+- **Your own second computer** joins the same way. You let it in yourself, owner or not. The apps show each person only the requests and invitations they can answer.
 
 ## Removing someone
 
@@ -200,12 +202,14 @@ Two people can change the same thing while neither sees the other. Every compute
 
 | At the same time | Everyone ends with |
 |---|---|
-| Two edits of one field | The newest. The other is in History |
+| Two edits of one field | The newest. The other is in History, and the task offers both to compare |
 | A task is edited and deleted | It's archived, with the edit. Whoever deleted it doesn't have it, until someone restores it |
 | A label or module is used and deleted | It's deleted |
 | A task is put in a lane that is deleted | It's in the backlog |
 | Two tasks get one number | The older keeps it. The computer that gave out the other number changes it |
 | Two orders of a lane | The newest. Tasks it doesn't name follow by age |
+
+**Who is told that two edits met.** `share/clash.rs` compares while a batch comes in, and keeps what it finds on this computer only. It notices an edit of yours that won over someone's, and one that lost before it was sent. If yours had been sent already, only the other computer notices. Nothing gets lost then either: both values are in History everywhere.
 
 ## Through a Git repository
 
@@ -220,7 +224,7 @@ The first way to travel is a private repository, on GitHub or anywhere else, wit
 
 ## The code
 
-All of this is built, with its tests. Nothing in the apps uses it yet; `mugen share` does:
+All of this is built, with its tests. `mugen share` and the Mac and Linux apps use it:
 
 1. `share/chain.rs`: the member list and its rules, as a pure function from entries to who is in.
 2. `share/keys.rs`: making, storing, and locking keys.
@@ -230,6 +234,9 @@ All of this is built, with its tests. Nothing in the apps uses it yet; `mugen sh
 6. The three changes to `scope.rs`.
 7. `share/sync.rs`: the engine, and what a way to travel has to offer.
 8. `share/git.rs`: the Git repository. `share/hub.rs`: what a person does, for the command and the apps.
+9. `share/watch.rs`: the sync while an app is open. `share/app.rs`: what the screens show. `share/clash.rs`: two edits that met.
+
+Before a project is shared, the app tries the repository without leaving anything in it: whether it's there, empty, not public, and may be written to.
 
 `share/crypto.rs` is the only file that calls the libraries. Start there.
 

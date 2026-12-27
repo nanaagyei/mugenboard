@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (149 feature rows; a cell's first
+Counts generated mechanically from the tables below (151 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 123 | 11 | 15 | 149 |
-| Windows | 95 | 23 | 31 | 149 |
-| Linux | 60 | 55 | 34 | 149 |
+| macOS | 127 | 11 | 13 | 151 |
+| Windows | 95 | 23 | 33 | 151 |
+| Linux | 64 | 55 | 32 | 151 |
 
 Headline gaps:
 
@@ -39,7 +39,7 @@ Headline gaps:
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features but is capped by its bridge:
   `core/src/ffi.rs` has no connector hub (that is UniFFI-only), so there is no connectors UI. Its notes
-  don't draw diagrams and tables yet.
+  don't draw diagrams and tables yet, and shared projects are only in the command.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -204,8 +204,10 @@ Headline gaps:
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
-| Share a project with invited people through a private Git repository | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) |
-| Whether a shared project is up to date, and what waits to be sent | ❌ CLI (`mugen share status`) | ❌ CLI (`mugen share status`) | ❌ CLI (`mugen share status`) |
+| Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
+| Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ❌ CLI (`mugen share join`) | ✅ Ctrl+K |
+| Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ❌ CLI (`mugen share status`) | ✅ header, sidebar, People; syncs by itself, or Sync Now |
+| Both versions when two people changed one field of a work item | ✅ task panel › View Both, ⌥⌘V | ❌ no CLI either; both are in History | ✅ task panel › View Both |
 
 ## 9. Settings, appearance, themes & app icon
 
@@ -250,7 +252,7 @@ Headline gaps:
 |---|---|---|---|
 | Menu bar with the full command set | ✅ App/Edit/File/Project/View/Task menus | ✅ title-bar File/View/Project/Task/Help (no Swimlanes item: Display menu only) | ❌ no menu bar; popovers, context menus, tooltips only |
 | Keyboard Shortcuts help | ❌ | ✅ Ctrl+/ dialog renders the command table | ❌ |
-| Shortcut on every menu/context action | ◐ 4 menu items have none (Archived Work Items, Delete Project, Archive Task, Delete Task); context-menu actions have none | ◐ 7 menu commands have none (Exit, Archived Work Items, Delete Project, Archive Task, Delete Task, Agents guide, About); context-menu actions have none | ◐ limited global set (Ctrl+0, Ctrl+,, Ctrl+Shift+I/E, Esc, …; no tab, lane-create, or module shortcuts) |
+| Shortcut on every menu/context action | ◐ 5 menu items have none (Archived Work Items, Leave Project, Delete Project, Archive Task, Delete Task); context-menu actions have none | ◐ 7 menu commands have none (Exit, Archived Work Items, Delete Project, Archive Task, Delete Task, Agents guide, About); context-menu actions have none | ◐ limited global set (Ctrl+0, Ctrl+,, Ctrl+Shift+I/E, Esc, …; no tab, lane-create, or module shortcuts) |
 | Live reload when CLI/agent writes externally | ✅ 1s `data_version` poll; skips during a drag, inline rename, or New Project form; panel merges edits | ✅ same poll, same skips; panel protects unsaved text | ◐ 1s poll, never pauses; each reload rebuilds page and sidebar, dropping half-typed inline entries, open popovers, and a drag in flight |
 | CLI available from shipped install | ✅ app binary itself, via `Contents/Helpers/mugen` symlink | ◐ separate `bin\mugen.exe`; GUI ignores its own argv | ✅ same binary: any argument runs the CLI |
 | MCP server (`mugen mcp`) | ✅ same binary | ✅ `bin\mugen.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |

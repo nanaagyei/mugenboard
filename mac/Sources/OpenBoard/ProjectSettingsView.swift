@@ -45,7 +45,10 @@ struct ProjectSettingsView: View {
                         .lineLimit(2...4)
                 }
 
-                ProjectPeopleSection(model: model, project: draft)
+                ProjectPeopleSection(model: model, project: draft) { sheet in
+                    // It takes this one's place, so what was typed is saved first.
+                    if commit() { model.sharingSheet = sheet }
+                }
 
                 Section("Git repository") {
                     TextField("Local path", text: $repositoryPath, prompt: Text("/path/to/repository"))

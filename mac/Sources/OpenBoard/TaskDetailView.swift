@@ -149,6 +149,8 @@ struct TaskDetailView: View {
                     .padding(12)
                 }
 
+                TaskClashRows(model: model, task: task)
+
                 GlassGroup {
                     VStack(spacing: 0) {
                         PropertyRow("Status", symbol: "circle.dashed") {

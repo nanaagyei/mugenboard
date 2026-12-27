@@ -1,14 +1,18 @@
 //! Who a work item is assigned to, the people of a project, and this computer's person.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
 use gtk4 as gtk;
-use openboard_core::{Member, MemberState, Profile, Project, TaskItem};
+use openboard_core::share::app::{
+    SharedProject, SharingHub, SharingPeople, SharingPerson, SharingRequest, SharingState, sharing_warning,
+};
+use openboard_core::{CoreError, Member, MemberState, Profile, Project, TaskItem};
 
-use super::{ask, field, modal, prompt_over};
+use super::github::clear_on_close;
+use super::{ask, field, modal, prompt_over, share};
 use crate::people::{active, avatar, named, picture};
 use crate::ui::{self, Glyph, Item, Rgb};
 use crate::{A, State};
@@ -190,6 +194,8 @@ pub fn manage(app: &A, parent: Option<&gtk::Window>, project: &Project) {
     if let Some(parent) = parent {
         window.set_transient_for(Some(parent));
     }
+    let status = ui::vbox(10);
+    body.append(&status);
     let list = ui::vbox(4);
     let scroller = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -207,16 +213,24 @@ pub fn manage(app: &A, parent: Option<&gtk::Window>, project: &Project) {
     let problem = ui::wrapped("", "small problem", 56);
     problem.set_visible(false);
     body.append(&problem);
-    body.append(&ui::wrapped(
-        "Their names are for this board only; no one is told or invited. When someone is removed, their name stays in \
-         History and their open work items become unassigned.",
-        "dim small",
-        62,
-    ));
+    let note = ui::wrapped("", "dim small", 62);
+    body.append(&note);
+    clear_on_close(&window, &status);
+    clear_on_close(&window, &list);
 
-    let shown =
-        Rc::new(People { app: app.clone(), project: project.id.clone(), window: window.downgrade(), list, problem });
+    let shown = Rc::new(People {
+        app: app.clone(),
+        project: project.id.clone(),
+        window: window.downgrade(),
+        status,
+        list,
+        problem,
+        note,
+        seen: RefCell::default(),
+        busy: Cell::new(false),
+    });
     shown.fill();
+    shown.keep_looking();
     let (people, field) = (shown.clone(), name.clone());
     let submit = Rc::new(move || {
         if field.text().trim().is_empty() {
@@ -238,13 +252,30 @@ struct People {
     app: A,
     project: String,
     window: glib::WeakRef<gtk::Window>,
+    /// How sharing is doing, or the way to begin.
+    status: gtk::Box,
     list: gtk::Box,
     problem: gtk::Label,
+    note: gtk::Label,
+    /// What the window shows, to see whether it has to be drawn again.
+    seen: RefCell<Option<Seen>>,
+    /// Something is on its way to the others.
+    busy: Cell<bool>,
+}
+
+/// Everything the window is drawn from.
+#[derive(Clone, PartialEq)]
+struct Seen {
+    members: Vec<Member>,
+    shared: Option<SharedProject>,
+    people: Option<SharingPeople>,
+    requests: Vec<SharingRequest>,
+    named_me: bool,
 }
 
 impl People {
     /// Shows what went wrong under the list, or the list anew.
-    fn done<T>(self: &Rc<Self>, result: Result<T, openboard_core::CoreError>) -> bool {
+    fn done<T>(self: &Rc<Self>, result: Result<T, CoreError>) -> bool {
         let worked = result.is_ok();
         self.problem.set_visible(!worked);
         match result {
@@ -257,41 +288,274 @@ impl People {
         worked
     }
 
+    fn project(&self) -> Option<Project> {
+        self.app.st.borrow().projects.iter().find(|project| project.id == self.project).cloned()
+    }
+
+    fn look(&self) -> Seen {
+        let hub = &self.app.sharing;
+        let shared = hub.projects().unwrap_or_default().into_iter();
+        Seen {
+            members: self.app.store.members(Some(self.project.clone())).unwrap_or_default(),
+            shared: shared.into_iter().find(|one| one.project_id.as_ref() == Some(&self.project)),
+            people: hub.people(self.project.clone()).ok().flatten(),
+            requests: hub.requests(self.project.clone()).unwrap_or_default(),
+            named_me: !self.app.store.profile().unwrap_or_default().name.is_empty(),
+        }
+    }
+
+    /// Follows what others do while the window is open, and looks for requests more often than the
+    /// project syncs by itself.
+    fn keep_looking(self: &Rc<Self>) {
+        let (weak, ticks) = (Rc::downgrade(self), Cell::new(0u32));
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(people) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if !people.window.upgrade().is_some_and(|window| window.is_visible()) {
+                return glib::ControlFlow::Break;
+            }
+            let now = people.look();
+            if !people.busy.get() && people.seen.borrow().as_ref() != Some(&now) {
+                people.fill();
+            }
+            ticks.set(ticks.get() + 1);
+            let invites = now.people.is_some_and(|people| !people.invitations.is_empty());
+            if invites && ticks.get() % 10 == 1 && !people.busy.get() {
+                let project = people.project.clone();
+                share::work(&people.app, move |hub| hub.look(project), |_| {});
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Something the others have to hear of. The window waits for it.
+    fn send(
+        self: &Rc<Self>,
+        said: &str,
+        job: impl FnOnce(&SharingHub, String) -> Result<(), CoreError> + Send + 'static,
+    ) {
+        if self.busy.replace(true) {
+            return;
+        }
+        self.list.set_sensitive(false);
+        self.problem.set_visible(false);
+        ui::clear(&self.status);
+        self.status.append(&super::github::waiting(said));
+        let (people, project) = (self.clone(), self.project.clone());
+        share::work(&self.app, move |hub| job(hub, project), move |answer| people.sent(answer));
+    }
+
+    fn sent(self: &Rc<Self>, answer: Result<(), String>) {
+        self.busy.set(false);
+        self.list.set_sensitive(true);
+        self.fill();
+        self.problem.set_visible(answer.is_err());
+        if let Err(error) = answer {
+            self.problem.set_text(&error);
+        }
+    }
+
     fn fill(self: &Rc<Self>) {
+        // A window that was closed has nothing to show, and drawing it again would keep it alive.
+        if !self.window.upgrade().is_some_and(|window| window.is_visible() || self.seen.borrow().is_none()) {
+            return;
+        }
+        let seen = self.look();
+        self.seen.replace(Some(seen.clone()));
+        self.fill_status(&seen);
         ui::clear(&self.list);
-        let everyone = self.app.store.members(Some(self.project.clone())).unwrap_or_default();
-        if everyone.is_empty() {
+        for request in &seen.requests {
+            self.list.append(&self.request(&seen, request));
+        }
+        if seen.members.is_empty() {
             self.list.append(&ui::lbl("Only you. Set your name in Settings to show up here.", "dim"));
         }
-        let named_me = !self.app.store.profile().unwrap_or_default().name.is_empty();
-        for member in everyone {
+        for member in &seen.members {
+            self.list.append(&self.person(&seen, member));
+        }
+        for invitation in seen.people.iter().flat_map(|people| &people.invitations) {
             let row = ui::hbox(8);
-            let removed = member.state == MemberState::Removed;
-            let who = named(&member, 28);
-            who.set_hexpand(true);
-            if removed {
-                who.set_opacity(0.5);
-                who.append(&ui::lbl("Removed", "small"));
-            }
-            row.append(&who);
-            if removed {
-                let (people, id) = (self.clone(), member.id.clone());
-                row.append(&ui::text_button("Bring Back", "pill", move || {
-                    people.done(people.app.store.return_member(id.clone()));
-                }));
-            } else if member.is_me && named_me {
-                let people = self.clone();
-                row.append(&ui::text_button("Change…", "pill", move || {
-                    let again = people.clone();
-                    if let Some(window) = people.window.upgrade() {
-                        edit_me(&people.app, &window, move || again.fill());
-                    }
-                }));
-            } else {
-                row.append(&ui::menu_button(&ui::icon("dots"), "Change this person", self.items(&member, named_me)));
-            }
+            row.append(&ui::icon("clock"));
+            let of = invitation.person.as_ref().and_then(|id| seen.members.iter().find(|member| &member.id == id));
+            let whose = of.map_or("An open invitation".into(), |one| format!("Another computer of {}", one.name));
+            let text = ui::lbl(&format!("{whose}. {}", invitation.ends), "dim");
+            text.set_hexpand(true);
+            row.append(&text);
+            let (people, id) = (self.clone(), invitation.id.clone());
+            let cancel = ui::text_button("Cancel", "pill", move || {
+                let id = id.clone();
+                people.send("Canceling the invitation…", move |hub, project| hub.cancel_invitation(project, id));
+            });
+            row.append(&cancel);
             self.list.append(&row);
         }
+        self.note.set_text(if seen.shared.is_some() {
+            "Whoever joined changes their own name. Someone who is only on the board has a name here and sees nothing."
+        } else {
+            "Their names are for this board only; no one is told or invited. When someone is removed, their name \
+             stays in History and their open work items become unassigned."
+        });
+    }
+
+    fn fill_status(self: &Rc<Self>, seen: &Seen) {
+        ui::clear(&self.status);
+        let Some(shared) = &seen.shared else {
+            let row = ui::hbox(8);
+            let text = ui::wrapped("Only on this computer.", "dim", 40);
+            text.set_hexpand(true);
+            row.append(&text);
+            let people = self.clone();
+            row.append(&ui::text_button("Share Project…", "pill", move || {
+                let (Some(window), Some(project)) = (people.window.upgrade(), people.project()) else { return };
+                window.close();
+                share::share(&people.app, None, &project);
+            }));
+            self.status.append(&row);
+            return;
+        };
+        let line = ui::hbox(8);
+        match shared.state {
+            SharingState::UpToDate => line.append(&ui::icon("check")),
+            SharingState::Attention => line.append(&ui::tinted("alert", "warn", 16)),
+            _ => line.append(&ui::icon("clock")),
+        }
+        let text = ui::wrapped(&shared.line, "", 44);
+        text.set_hexpand(true);
+        line.append(&text);
+        if !shared.is_out {
+            let (people, number) = (self.clone(), shared.number.clone());
+            line.append(&ui::text_button("Sync Now", "pill", move || {
+                let number = number.clone();
+                people.send("Syncing…", move |hub, _| hub.sync(number));
+            }));
+        }
+        self.status.append(&line);
+
+        let row = ui::hbox(8);
+        if !shared.is_out {
+            // Everyone adds their own computers; other people are an owner's to invite.
+            let all = [("Invite Someone…", false), ("Add My Other Computer…", true)];
+            for (title, for_me) in all.into_iter().filter(|(_, for_me)| *for_me || shared.is_owner) {
+                let people = self.clone();
+                row.append(&ui::text_button(title, if for_me { "pill" } else { "pill primary" }, move || {
+                    if let Some(project) = people.project() {
+                        share::invite(&people.app, people.window.upgrade().as_ref(), &project, for_me);
+                    }
+                }));
+            }
+        }
+        row.append(&ui::spacer());
+        let people = self.clone();
+        let leave = if shared.people.len() > 1 { "Leave…" } else { "Stop Sharing…" };
+        row.append(&ui::text_button(leave, "pill", move || {
+            if let Some(project) = people.project() {
+                share::leave(&people.app, people.window.upgrade().as_ref(), &project);
+            }
+        }));
+        self.status.append(&row);
+        self.status.append(&ui::wrapped(&sharing_warning(), "dim small", 62));
+    }
+
+    /// Someone who asks to join, above everyone else.
+    fn request(self: &Rc<Self>, seen: &Seen, request: &SharingRequest) -> gtk::Box {
+        let row = ui::hbox(8);
+        row.add_css_class("ob-both");
+        let who = if request.name.is_empty() { "Someone" } else { &request.name };
+        let said = if request.contested {
+            "Two computers ask with one invitation, so someone else has the link. Cancel it and send a new one.".into()
+        } else if request.expired {
+            format!("{who} asks to join, but the invitation has ended. Send a new one.")
+        } else {
+            format!("{who} asks to join. Compare the code first.")
+        };
+        let text = ui::wrapped(&said, "", 40);
+        text.set_hexpand(true);
+        row.append(&text);
+        if request.contested || request.expired {
+            return row;
+        }
+        let in_already: Vec<String> =
+            seen.people.iter().flat_map(|people| &people.people).map(|person| person.id.clone()).collect();
+        let others: Vec<Member> =
+            active(&seen.members, &self.project).filter(|one| !in_already.contains(&one.id)).cloned().collect();
+        let (people, request) = (self.clone(), request.clone());
+        row.append(&ui::text_button("Let In…", "pill primary", move || {
+            let (Some(window), Some(project)) = (people.window.upgrade(), people.project()) else { return };
+            let again = people.clone();
+            share::let_in(&people.app, &window, &project, &request, others.clone(), move |answer| again.sent(answer));
+        }));
+        row
+    }
+
+    fn person(self: &Rc<Self>, seen: &Seen, member: &Member) -> gtk::Box {
+        let row = ui::hbox(8);
+        let removed = member.state == MemberState::Removed;
+        let joined = seen.people.iter().flat_map(|people| &people.people).find(|person| person.id == member.id);
+        let who = named(member, 28);
+        who.set_hexpand(true);
+        if removed {
+            who.set_opacity(0.5);
+            who.append(&ui::lbl("Removed", "small"));
+        } else if seen.shared.is_some() {
+            who.append(&ui::lbl(&standing(joined), "dim small"));
+        }
+        row.append(&who);
+        if removed {
+            let (people, id) = (self.clone(), member.id.clone());
+            row.append(&ui::text_button("Bring Back", "pill", move || {
+                people.done(people.app.store.return_member(id.clone()));
+            }));
+        } else if member.is_me && seen.named_me {
+            let people = self.clone();
+            row.append(&ui::text_button("Change…", "pill", move || {
+                let again = people.clone();
+                if let Some(window) = people.window.upgrade() {
+                    edit_me(&people.app, &window, move || again.fill());
+                }
+            }));
+        } else {
+            let items = match joined {
+                Some(person) if seen.shared.as_ref().is_some_and(|shared| shared.is_owner) => {
+                    self.joined_items(member, person)
+                }
+                Some(_) => Vec::new(),
+                None => self.items(member, seen.named_me),
+            };
+            if !items.is_empty() {
+                row.append(&ui::menu_button(&ui::icon("dots"), "Change this person", items));
+            }
+        }
+        row
+    }
+
+    /// What an owner can do about someone who joined.
+    fn joined_items(self: &Rc<Self>, member: &Member, person: &SharingPerson) -> Vec<Item> {
+        let mut items = Vec::new();
+        let (people, id, owner) = (self.clone(), member.id.clone(), !person.is_owner);
+        let title = if owner { "Make an Owner" } else { "No Longer an Owner" };
+        items.push(ui::item(title, move || {
+            let id = id.clone();
+            people.send("Telling the others…", move |hub, project| hub.set_owner(project, id, owner));
+        }));
+        let (people, m) = (self.clone(), member.clone());
+        items.push(ui::item("Remove…", move || {
+            let Some(window) = people.window.upgrade() else { return };
+            let (again, id) = (people.clone(), m.id.clone());
+            ask(
+                &window,
+                &format!("Remove {}?", m.name),
+                &format!(
+                    "{} keeps what’s already on their computer, but gets nothing new. Their open work items become \
+                     unassigned. Take away their access to the repository too.",
+                    m.name
+                ),
+                "Remove",
+                move || {
+                    let id = id.clone();
+                    again.send("Removing them and changing the key…", move |hub, project| hub.remove(project, id));
+                },
+            );
+        }));
+        items
     }
 
     fn items(self: &Rc<Self>, member: &Member, named_me: bool) -> Vec<Item> {
@@ -327,6 +591,26 @@ impl People {
         }));
         items
     }
+}
+
+/// "Owner, 2 computers", or that someone has only a name here.
+fn standing(person: Option<&SharingPerson>) -> String {
+    let Some(person) = person else { return "Only on the board".into() };
+    match (person.is_owner, person.computers) {
+        (true, ..=1) => "Owner".into(),
+        (true, many) => format!("Owner, {many} computers"),
+        (false, ..=1) => "Joined".into(),
+        (false, many) => format!("{many} computers"),
+    }
+}
+
+#[test]
+fn what_someone_is_in_a_shared_project() {
+    let person = |is_owner, computers| SharingPerson { id: String::new(), is_me: false, is_owner, computers };
+    assert_eq!(standing(None), "Only on the board");
+    assert_eq!(standing(Some(&person(true, 1))), "Owner");
+    assert_eq!(standing(Some(&person(true, 2))), "Owner, 2 computers");
+    assert_eq!(standing(Some(&person(false, 1))), "Joined");
 }
 
 /// The You row of Settings: picture and name, or a button to set them.
@@ -464,6 +748,10 @@ pub fn project_row(app: &A, window: &gtk::Window, project: &Project) -> gtk::Box
     let faces = ui::hbox(4);
     faces.set_hexpand(true);
     row.append(&faces);
+    if crate::sharing::of(&app.st.borrow(), &project.id).is_none() {
+        let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
+        row.append(&ui::text_button("Share…", "pill", move || share::share(&a, weak.upgrade().as_ref(), &p)));
+    }
     let (a, p, weak) = (app.clone(), project.clone(), window.downgrade());
     row.append(&ui::text_button("Manage…", "pill", move || manage(&a, weak.upgrade().as_ref(), &p)));
     let (a, pid) = (app.clone(), project.id.clone());

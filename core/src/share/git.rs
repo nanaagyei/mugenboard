@@ -40,6 +40,8 @@ const MAX_FILE: u64 = MAX_BATCH as u64;
 /// A page of batches: enough to go on quickly, not enough to fill the memory.
 const PAGE: usize = 200;
 const PAGE_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const NO_CONNECTION: &str = "Can't reach ";
+pub(super) const BUSY: &str = "Others are sending a lot right now. Mugen tries again.";
 const README: &str = "# A project shared with Mugen\n\nMugen writes these files. They are encrypted, and \
                       changing them by hand does nothing: Mugen puts them back.\n\nKeep this repository \
                       private. Whoever may push to it still has to be let in by an owner of the project.\n";
@@ -87,13 +89,31 @@ impl GitRoute {
     /// The same for a repository that will hold a project from now on: it has to be empty.
     pub fn open_empty(root: &Path, address: &str) -> Result<Self, CoreError> {
         let route = Self::open(root, address)?;
-        let there = route.git(&["ls-remote", "--", &route.address], &[])?.map_err(|said| route.explain(&said))?;
+        route.needs_empty()?;
+        Ok(route)
+    }
+
+    fn needs_empty(&self) -> Result<(), CoreError> {
+        let there = self.git(&["ls-remote", "--", &self.address], &[])?.map_err(|said| self.explain(&said))?;
         if !there.is_empty() {
             return Err(CoreError::invalid(
                 "There is something in this repository already. Make a new, empty one, without a README, for the project.",
             ));
         }
-        Ok(route)
+        Ok(())
+    }
+
+    /// Whether a project can be shared through `address`, without writing anything there. Leaves
+    /// nothing behind here either.
+    pub fn try_out(root: &Path, address: &str) -> Result<(), CoreError> {
+        let route = Self::open(root, address)?;
+        let works = route.needs_empty().and_then(|()| {
+            let wanted = format!("{}:{BRANCH}", route.commit(&Tree::default(), &[])?);
+            let push = ["push", "--dry-run", "--porcelain", "--no-verify", "--", &route.address, &wanted];
+            route.git(&push, &[])?.map(|_| ()).map_err(|said| route.explain(&said))
+        });
+        route.forget()?;
+        works
     }
 
     /// Removes the copy here. What's in the repository stays.
@@ -199,7 +219,7 @@ impl GitRoute {
         } else if has(&["not found", "does not exist", "does not appear to be a git repository", "no such"]) {
             format!("This repository isn't on {place}, or you don't have access to it.")
         } else if has(&["could not resolve", "unable to access", "timed out", "connection", "unreachable", "hung up"]) {
-            format!("Can't reach {place}. Mugen tries again.")
+            format!("{NO_CONNECTION}{place}. Mugen tries again.")
         } else {
             let last = said.0.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("it failed");
             format!("Git said: {}", last.trim_start_matches("fatal: "))
@@ -513,7 +533,7 @@ fn not_started() -> CoreError {
 }
 
 fn busy() -> CoreError {
-    CoreError::invalid("Others are sending a lot right now. Mugen tries again.")
+    CoreError::invalid(BUSY)
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -21,6 +21,7 @@ struct ProjectMenu: View {
             Item(title: "Rename") { model.beginRename(project) },
             Item(title: "Edit Theme…") { model.editTheme(of: project) },
             Item(title: "Project Settings…") { model.projectBeingEdited = project },
+            Item(title: model.isShared(project) ? "People…" : "Share Project…") { model.showSharing(of: project) },
             nil,
             Item(title: "New Module…") { model.newModule(in: project) },
             nil,
@@ -33,7 +34,9 @@ struct ProjectMenu: View {
         return common + [
             nil,
             Item(title: "Archive Project") { model.archiveProject(project) },
-            Item(title: "Delete Project…", isDestructive: true) { model.projectPendingDeletion = project },
+            Item(title: model.isShared(project) ? "Leave Project…" : "Delete Project…", isDestructive: true) {
+                model.requestDelete(project)
+            },
         ]
     }
 

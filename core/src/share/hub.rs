@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::git::{self, GitRoute};
+use super::invite::Link;
 use super::sync::{Engine, Report};
 use super::{Asking, StorageKey};
 use crate::connector::{Connectors, Secrets};
@@ -117,6 +118,18 @@ impl ShareHub {
         done
     }
 
+    /// Whether a project can be shared through this repository. Nothing is written there.
+    pub fn check(&self, store: &ProjectStore, address: &str) -> Result<(), CoreError> {
+        let address = git::checked_address(address)?;
+        // Its copy here is the one that project uses.
+        let sql = "SELECT EXISTS (SELECT 1 FROM share_route WHERE address = ?1)";
+        if store.connection().query_row(sql, [format!("{GIT}{address}")], |row| row.get(0))? {
+            return Err(CoreError::invalid("Another project is in this repository. Each one needs its own."));
+        }
+        self.refuse_public(&address)?;
+        GitRoute::try_out(&self.folder, &address)
+    }
+
     /// Makes a link that lets one person ask to join.
     pub fn invite(&self, store: &ProjectStore, project_id: &str, person: Option<String>) -> Result<String, CoreError> {
         self.engine(store, project_id, |engine, route| {
@@ -127,13 +140,33 @@ impl ShareHub {
 
     /// Asks to join with a link. The project arrives with a sync after someone let this computer in.
     pub fn join(&self, store: &ProjectStore, link: &str) -> Result<Asked, CoreError> {
-        let address = ProjectStore::share_address(link)?;
-        let address = git::checked_address(git_address(&address)?)?;
+        let about = Link::read(link)?;
+        let address = git::checked_address(git_address(&about.address)?)?;
         let (route, storage) = (GitRoute::open(&self.folder, &address)?, self.storage()?);
         // Remembered before anything is sent, so the project can still arrive if this stops halfway.
-        let (engine, code) =
-            Engine::join(store, &storage, &route, "", link, |number| remember(store, number, &address))?;
+        let (engine, code) = Engine::join(store, &storage, &route, "", link, |number| {
+            remember(store, number, &address)?;
+            let sql = "INSERT OR REPLACE INTO share_asked (number, project, inviter) VALUES (?1, ?2, ?3)";
+            store.connection().execute(sql, [number, &about.project, &about.from])?;
+            Ok(())
+        })?;
         Ok(Asked { number: engine.number, code })
+    }
+
+    /// Closes an open invitation: its link is worth nothing from then on.
+    pub fn cancel(&self, store: &ProjectStore, project_id: &str, invitation: &str) -> Result<(), CoreError> {
+        self.engine(store, project_id, |engine, _| engine.cancel(invitation))
+    }
+
+    /// Who asks to join, right after a sync.
+    pub(super) fn requests(
+        &self,
+        store: &ProjectStore,
+        storage: &StorageKey,
+        number: &str,
+    ) -> Result<Vec<Asking>, CoreError> {
+        let route = self.route(store, number)?;
+        Engine { store, storage, route: &route, number: number.into() }.asking()
     }
 
     pub fn asking(&self, store: &ProjectStore, project_id: &str) -> Result<Vec<Asking>, CoreError> {
@@ -165,6 +198,17 @@ impl ShareHub {
         self.engine(store, project_id, |engine, _| engine.remove_person(person))
     }
 
+    /// Makes someone an owner, or takes that back. There is always one.
+    pub fn set_owner(
+        &self,
+        store: &ProjectStore,
+        project_id: &str,
+        person: &str,
+        owner: bool,
+    ) -> Result<(), CoreError> {
+        self.engine(store, project_id, |engine, _| engine.set_owner(person, owner))
+    }
+
     /// Leaves the project: the others hear of it, and the copy here is this person's own from now on.
     pub fn leave(&self, store: &ProjectStore, project_id: &str) -> Result<(), CoreError> {
         self.engine(store, project_id, |engine, _| {
@@ -174,15 +218,31 @@ impl ShareHub {
                 None => Ok(()),
             }
         })?;
-        let shared = store.sharing(project_id)?;
-        let route = shared.map(|shared| self.route(store, &shared.number)).transpose()?;
+        self.stop_here(store, project_id)
+    }
+
+    /// Stops sharing on this computer only. For those who can't leave any more: the repository is
+    /// gone, they were removed, or something doesn't add up.
+    pub fn stop_here(&self, store: &ProjectStore, project_id: &str) -> Result<(), CoreError> {
+        let shared = store.sharing(project_id)?.ok_or_else(|| CoreError::invalid("This project isn't shared."))?;
+        let route = self.route(store, &shared.number);
         store.share_stop(project_id)?;
+        route.map_or(Ok(()), GitRoute::forget)
+    }
+
+    /// Takes back a request to join.
+    pub fn forget_request(&self, store: &ProjectStore, number: &str) -> Result<(), CoreError> {
+        let route = self.route(store, number);
+        store.share_forget_request(number)?;
         route.map_or(Ok(()), GitRoute::forget)
     }
 
     /// Sends and gets everything for one project, by its number.
     pub fn sync(&self, store: &ProjectStore, storage: &StorageKey, number: &str) -> Result<Report, CoreError> {
-        let route = self.route(store, number)?;
+        let route = self.route(store, number).inspect_err(|error| {
+            // A round keeps what stopped it; this one never began.
+            let _ = store.share_trouble(number, &error.to_string());
+        })?;
         Engine { store, storage, route: &route, number: number.into() }.round()
     }
 }

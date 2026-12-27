@@ -88,6 +88,8 @@ final class AppModel {
     let gitHub: GitHubModel
     /// The AI tools on this Mac, and which one each project uses.
     let agents: AgentModel
+    /// Shared projects, and those this Mac asked to join (`AppModel+Sharing.swift`).
+    let sharing: SharingModel
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -282,6 +284,10 @@ final class AppModel {
     var gitHubNotice: String? {
         didSet { if gitHubNotice != nil { opened(.gitHubNotice) } }
     }
+    /// Sharing, inviting, letting in, joining, leaving, or two people's versions of one field.
+    var sharingSheet: SharingSheet? {
+        didSet { if sharingSheet != nil { opened(.sharing) } }
+    }
     var errorMessage: String?
 
     init(store: ProjectStore, storePath: String, defaults: UserDefaults) {
@@ -291,6 +297,7 @@ final class AppModel {
         connectorHub = ConnectorHub(store: store, storePath: storePath)
         gitHub = GitHubModel(store: store, storePath: storePath)
         agents = AgentModel(store: store, storePath: storePath)
+        sharing = SharingModel(store: store, storePath: storePath)
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         lastSpaceID = defaults.string(forKey: SettingKey.lastProjectID)
         if defaults.choice(SettingKey.launchPage, default: LaunchPage.lastProject) == .lastProject,
@@ -350,6 +357,7 @@ final class AppModel {
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
                 self.agents.watchRuns()
+                if self.sharing.isOutOfDate { self.sharing.reload() }
                 guard let version = try? self.store.dataVersion(), version != self.seenDataVersion else { continue }
                 self.seenDataVersion = version
                 self.reload()
@@ -521,6 +529,7 @@ final class AppModel {
         }
         gitHub.reload(projects: projects.map(\.id), shown: selectedProject.map { [$0.id] } ?? projects.map(\.id), store: store)
         agents.reloadRuns()
+        sharing.reload()
         reloadPeople()
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
@@ -664,7 +673,7 @@ final class AppModel {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
-        case name
+        case name, sharing
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -701,6 +710,7 @@ final class AppModel {
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
         if kept != .name { taskWaitingForName = nil }
+        if kept != .sharing { sharingSheet = nil }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -712,7 +722,7 @@ final class AppModel {
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
-            || errorMessage != nil
+            || sharingSheet != nil || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

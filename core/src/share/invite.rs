@@ -20,8 +20,11 @@ const CODE: &str = "mugen share code v1";
 const LINK: &str = "mugen share link v1";
 const SCHEME: &str = "mugen://join#";
 const VERSION: u8 = 1;
+/// Links of version 1 don't say what they are for.
+const LINK_VERSION: u8 = 2;
 const CHECK: usize = 8;
 const MAX_ADDRESS: usize = 2000;
+const MAX_NAME: usize = 80;
 const MAX_REQUEST: usize = 512 * 1024;
 /// How long an invitation is good for.
 pub(super) const DAYS: i64 = 7;
@@ -36,14 +39,27 @@ pub(super) struct Link {
     pub first: Public,
     /// Where the project is stored: a repository or a relay.
     pub address: String,
+    /// The project's name and who invites, to show before anything is asked. Only words of whoever
+    /// sent the link: nothing is decided by them. Empty when the link doesn't say.
+    pub project: String,
+    pub from: String,
+}
+
+/// A name that is safe to put in a link and on a screen, whoever wrote it.
+fn plain_name(name: &str) -> String {
+    let odd = |c: char| {
+        c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    name.chars().filter(|c| !odd(*c)).take(MAX_NAME).collect::<String>().trim().to_string()
 }
 
 impl Link {
-    pub(super) fn new(first: Public, address: &str) -> Result<Self, CoreError> {
+    pub(super) fn new(first: Public, address: &str, project: &str, from: &str) -> Result<Self, CoreError> {
         if address.is_empty() || address.len() > MAX_ADDRESS || address.chars().any(char::is_control) {
             return Err(CoreError::invalid("That isn't an address a project can be shared at."));
         }
-        Ok(Self { secret: Zeroizing::new(crypto::random()?), first, address: address.into() })
+        let (project, from) = (plain_name(project), plain_name(from));
+        Ok(Self { secret: Zeroizing::new(crypto::random()?), first, address: address.into(), project, from })
     }
 
     fn key(&self) -> Signer {
@@ -56,10 +72,11 @@ impl Link {
     }
 
     pub(super) fn write(&self) -> String {
-        let mut all = vec![VERSION];
+        let mut all = vec![LINK_VERSION];
         all.extend(self.secret.as_slice());
         all.extend(self.first.0);
-        all.extend(self.address.as_bytes());
+        // None of the three can hold a line break.
+        all.extend([self.address.as_str(), &self.project, &self.from].join("\n").as_bytes());
         // Chat apps cut and change links; this notices.
         all.extend(&crypto::hash(LINK, &[&all]).0[..CHECK]);
         format!("{SCHEME}{}", crypto::text(&all))
@@ -72,12 +89,16 @@ impl Link {
         if rest.len() < 66 || crypto::hash(LINK, &[rest]).0[..CHECK] != *check {
             return Err(damaged());
         }
-        if rest[0] != VERSION {
+        if !(1..=LINK_VERSION).contains(&rest[0]) {
             return Err(CoreError::invalid("This invitation was made by a newer Mugen. Update Mugen here."));
         }
         let part = |from: usize| <[u8; 32]>::try_from(&rest[from..from + 32]).map_err(|_| damaged());
-        let address = String::from_utf8(rest[65..].to_vec()).map_err(|_| damaged())?;
-        Ok(Self { secret: Zeroizing::new(part(1)?), first: Public(part(33)?), address })
+        let text = std::str::from_utf8(&rest[65..]).map_err(|_| damaged())?;
+        let mut lines = text.split('\n');
+        let address = lines.next().unwrap_or_default().to_string();
+        let mut name = || lines.next().map(plain_name).unwrap_or_default();
+        let (project, from) = (name(), name());
+        Ok(Self { secret: Zeroizing::new(part(1)?), first: Public(part(33)?), address, project, from })
     }
 }
 
@@ -138,6 +159,13 @@ pub(super) fn asks(request: &str) -> Option<String> {
     Some(body.computer.id())
 }
 
+/// The code of a request that was made here, for as long as it waits.
+pub(super) fn code_of(first: &Public, request: &str) -> Option<String> {
+    let stored: Stored = serde_json::from_str(request).ok()?;
+    let body: Body = serde_json::from_slice(&crypto::bytes(&stored.request).ok()?).ok()?;
+    Some(code(first, &stored.invite, &body.computer))
+}
+
 /// The invitation a request was made with.
 pub(super) fn made_with(request: &str) -> Option<Public> {
     serde_json::from_str::<Stored>(request).ok().map(|stored| stored.invite)
@@ -187,25 +215,44 @@ mod tests {
 
     #[test]
     fn a_link_is_whole_or_refused() {
-        let link = Link::new(Public([7; 32]), "https://relay.example.org/mugen").unwrap();
+        let link = Link::new(Public([7; 32]), "https://relay.example.org/mugen", "Launch", "Ama").unwrap();
         let text = link.write();
         let read = Link::read(&format!(" {text}\n")).unwrap();
         assert_eq!((read.id(), read.first, &read.address), (link.id(), link.first, &link.address));
+        assert_eq!((read.project.as_str(), read.from.as_str()), ("Launch", "Ama"));
         for at in 0..text.len() {
             let mut bad = text.clone().into_bytes();
             bad[at] ^= 1;
             assert!(Link::read(&String::from_utf8(bad).unwrap()).is_err(), "byte {at}");
             assert!(Link::read(&text[..at]).is_err(), "cut at {at}");
         }
-        assert!(Link::new(Public([7; 32]), "two\nlines").is_err());
-        assert_ne!(Link::new(Public([7; 32]), "x").unwrap().id(), link.id());
+        assert!(Link::new(Public([7; 32]), "two\nlines", "", "").is_err());
+        assert_ne!(Link::new(Public([7; 32]), "x", "", "").unwrap().id(), link.id());
+    }
+
+    #[test]
+    fn names_in_a_link_are_only_words() {
+        let odd = Link::new(Public([7; 32]), "x", "Lau\nnch\u{202e}", &"A".repeat(500)).unwrap();
+        let read = Link::read(&odd.write()).unwrap();
+        assert_eq!((read.address.as_str(), read.project.as_str(), read.from.len()), ("x", "Launch", MAX_NAME));
+        // A link from before they were in it, and one from a later version.
+        let link = |version: u8, text: &str| {
+            let mut all = vec![version];
+            all.extend([7; 64]);
+            all.extend(text.as_bytes());
+            all.extend(&crypto::hash(LINK, &[&all]).0[..CHECK]);
+            Link::read(&format!("{SCHEME}{}", crypto::text(&all)))
+        };
+        let old = link(1, "git:/srv/board").unwrap();
+        assert_eq!((old.address.as_str(), old.project.as_str()), ("git:/srv/board", ""));
+        assert!(link(3, "x").is_err_and(|error| error.to_string().contains("newer Mugen")));
     }
 
     #[test]
     fn a_request_needs_the_link_and_the_computer_it_names() {
         let ama = DeviceKeys::new().unwrap();
         let group = Group::new(&ama);
-        let link = Link::new(group.first, "x").unwrap();
+        let link = Link::new(group.first, "x", "", "").unwrap();
         let ben = DeviceKeys::new().unwrap();
         let text = ask(&group.members, &link, &ben, "Ben").unwrap();
         assert!(!text.contains("Ben"));

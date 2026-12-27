@@ -87,13 +87,13 @@ struct ManageProjectsView: View {
             actions()
                 .controlSize(.small)
             Button {
-                pendingDeletion = project
+                if model.isShared(project) { model.requestDelete(project) } else { pendingDeletion = project }
             } label: {
                 Image(systemName: "trash")
             }
             .glassButton(circle: true)
             .controlSize(.small)
-            .help("Delete…")
+            .help(model.isShared(project) ? "Leave…" : "Delete…")
         }
         .padding(.vertical, 2)
     }

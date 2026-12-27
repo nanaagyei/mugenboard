@@ -59,7 +59,7 @@ pub(crate) fn open_page(window: &impl IsA<gtk::Window>, url: &str) {
     });
 }
 
-fn waiting(text: &str) -> gtk::Box {
+pub(super) fn waiting(text: &str) -> gtk::Box {
     let row = ui::hbox(8);
     let spinner = gtk::Spinner::new();
     spinner.start();
@@ -70,7 +70,7 @@ fn waiting(text: &str) -> gtk::Box {
 
 /// Empties `slot` when the window closes: the buttons in it hold on to what drew them, which holds
 /// the window. An answer that comes later has nothing to show (`is_open`).
-fn clear_on_close(window: &gtk::Window, slot: &gtk::Box) {
+pub(super) fn clear_on_close(window: &gtk::Window, slot: &gtk::Box) {
     let slot = slot.clone();
     window.connect_close_request(move |_| {
         ui::clear(&slot);
@@ -78,7 +78,7 @@ fn clear_on_close(window: &gtk::Window, slot: &gtk::Box) {
     });
 }
 
-fn is_open(window: &gtk::Window) -> bool {
+pub(super) fn is_open(window: &gtk::Window) -> bool {
     window.is_visible()
 }
 
@@ -88,7 +88,7 @@ fn needs_sign_in(message: &str) -> bool {
 }
 
 /// The buttons of a state, at the right like the other windows' buttons.
-fn actions(buttons: Vec<gtk::Button>) -> gtk::Box {
+pub(super) fn actions(buttons: Vec<gtk::Button>) -> gtk::Box {
     let row = ui::hbox(8);
     row.set_margin_top(6);
     row.append(&ui::spacer());

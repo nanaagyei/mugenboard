@@ -36,6 +36,7 @@ private struct ProjectHeader: View {
     @ViewState private var width: CGFloat = .infinity
     @ViewState private var titleWidth: CGFloat = 0
     @ViewState private var middleWidth: CGFloat = 0
+    @ViewState private var peopleWidth: CGFloat = 0
     /// How wide the board's actions are at each size, learned as they show. Building every size to see
     /// which fits (`ViewThatFits`) made switching projects stall: each has all its menus.
     @ViewState private var actionWidths: [BoardActionsSize: CGFloat] = [:]
@@ -43,7 +44,8 @@ private struct ProjectHeader: View {
 
     /// The actions shrink first, so the tab's name and the chips only go once they are one menu.
     private var actionsSize: BoardActionsSize {
-        .largest(in: width - titleWidth - middleWidth - Self.spacing * 2, widths: actionWidths)
+        let people = model.isShared(project) ? peopleWidth + Self.spacing : 0
+        return .largest(in: width - titleWidth - middleWidth - people - Self.spacing * 2, widths: actionWidths)
     }
 
     var body: some View {
@@ -58,6 +60,12 @@ private struct ProjectHeader: View {
                 Color.clear.frame(width: 0, height: 0)
             }
             Spacer(minLength: 0)
+            if let shared = model.sharing.shared(project.id) {
+                SharedButton(model: model, project: project, shared: shared)
+                    .fixedSize()
+                    .layoutPriority(2)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { peopleWidth = $0 }
+            }
             TabActions(model: model, project: project, size: size)
                 .fixedSize()
                 .layoutPriority(2)

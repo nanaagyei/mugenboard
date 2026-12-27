@@ -22,6 +22,18 @@ const BATCH: u32 = 500;
 const TRIES: usize = 8;
 const MINUTE: i64 = 60 * 1000;
 
+const ON_ITS_WAY: &str = "You're in. The project is on its way.";
+const NOT_LET_IN: &str = "Waiting for an owner to let you in.";
+const NOT_ALL_HERE: &str = "Some changes haven't arrived yet, and others build on them.";
+const LIST_MOVES: &str = "The member list keeps changing. Mugen tries again.";
+/// Troubles that end by themselves.
+pub(super) const PASSING: [&str; 5] = [ON_ITS_WAY, NOT_LET_IN, NOT_ALL_HERE, LIST_MOVES, super::git::BUSY];
+
+/// Whether this is only a missing connection.
+pub(super) fn is_offline(trouble: &str) -> bool {
+    trouble.starts_with(super::git::NO_CONNECTION)
+}
+
 pub(crate) fn create_table(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
         "-- How far a shared project was read where it's stored, and how the last round went.
@@ -98,6 +110,15 @@ pub struct Report {
     pub refused: Vec<String>,
     /// Why this isn't up to date, empty when it is.
     pub trouble: String,
+}
+
+/// A request to join, as the invitation and this computer know it.
+#[derive(Debug, Default)]
+pub(super) struct Waiting {
+    pub project: String,
+    pub inviter: String,
+    /// Empty once an owner let this computer in.
+    pub code: String,
 }
 
 /// How a shared project is doing, as far as this computer knows without asking.
@@ -183,6 +204,34 @@ impl ProjectStore {
             Ok((saved.project_id.clone(), status(&conn, &saved)?))
         };
         numbers.iter().map(one).collect()
+    }
+
+    /// One of them, by its number.
+    pub fn share_status_of(&self, number: &str) -> Result<Option<(Option<String>, Status)>, CoreError> {
+        let conn = self.connection();
+        let saved = circle::load(&conn, "number", number)?;
+        saved.map(|saved| Ok((saved.project_id.clone(), status(&conn, &saved)?))).transpose()
+    }
+
+    /// Keeps why a project couldn't be synced, when that was before a round began.
+    pub(super) fn share_trouble(&self, number: &str, trouble: &str) -> Result<(), CoreError> {
+        set(&self.connection(), number, "trouble", trouble)
+    }
+
+    /// What is known of a request to join that wasn't answered yet.
+    pub(super) fn share_waiting(&self, number: &str) -> Result<Waiting, CoreError> {
+        let conn = self.connection();
+        let named: Option<(String, String)> = conn
+            .query_row("SELECT project, inviter FROM share_asked WHERE number = ?1", [number], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        let (project, inviter) = named.unwrap_or_default();
+        let is_in = saved(&conn, number)?;
+        let is_in = is_in.members.person_at(&is_in.computer).is_some();
+        let request = row(&conn, number)?.2;
+        let code = super::invite::code_of(&saved(&conn, number)?.first, &request).filter(|_| !is_in);
+        Ok(Waiting { project, inviter, code: code.unwrap_or_default() })
     }
 
     /// The project with this number, once it's here.
@@ -294,14 +343,14 @@ impl<'a> Engine<'a> {
                 Standing::In => {}
                 Standing::NoProject => {
                     let Some(copy) = self.route.copy(&self.number)? else {
-                        report.trouble = "You're in. The project is on its way.".into();
+                        report.trouble = ON_ITS_WAY.into();
                         return Ok(());
                     };
                     match self.store.share_receive(&self.number, self.storage, &copy)? {
                         Received::Applied(summary) => report.received += summary.applied,
                         // Made for someone who joined earlier. The next one is for this computer.
                         _ => {
-                            report.trouble = "You're in. The project is on its way.".into();
+                            report.trouble = ON_ITS_WAY.into();
                             return Ok(());
                         }
                     }
@@ -309,7 +358,7 @@ impl<'a> Engine<'a> {
                 Standing::Asked { open: true } => {
                     let request = row(&self.store.connection(), &self.number)?.2;
                     self.route.put_request(&self.number, &request)?;
-                    report.trouble = "Waiting for an owner to let you in.".into();
+                    report.trouble = NOT_LET_IN.into();
                     return Ok(());
                 }
                 Standing::Asked { open: false } => {
@@ -340,7 +389,7 @@ impl<'a> Engine<'a> {
                 return Ok(());
             }
         }
-        report.trouble = "The member list keeps changing. Mugen tries again.".into();
+        report.trouble = LIST_MOVES.into();
         Ok(())
     }
 
@@ -436,7 +485,7 @@ impl<'a> Engine<'a> {
         if newer {
             report.trouble = "Someone uses a newer Mugen. Update Mugen here to get their changes.".into();
         } else if !waiting.is_empty() {
-            report.trouble = "Some changes haven't arrived yet, and others build on them.".into();
+            report.trouble = NOT_ALL_HERE.into();
         }
         Ok(())
     }

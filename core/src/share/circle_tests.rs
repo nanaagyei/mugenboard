@@ -342,7 +342,7 @@ fn an_owner_sees_who_asks_and_decides() {
 fn an_invitation_ends_by_the_owners_clock() {
     let (ama, _, _, _, mut route) = launch();
     let zoe = store("Zoe");
-    let link = Link::new(saved(&ama.connection(), &route.number).unwrap().first, "somewhere").unwrap();
+    let link = Link::new(saved(&ama.connection(), &route.number).unwrap().first, "somewhere", "", "").unwrap();
     let entry = {
         let conn = ama.connection();
         let saved = saved(&conn, &route.number).unwrap();
