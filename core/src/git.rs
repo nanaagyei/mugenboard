@@ -9,6 +9,21 @@ pub struct GitCommit {
 }
 
 fn run(path: &str, args: &[&str]) -> Result<String, CoreError> {
+    attempt(path, args)?.map_err(|_| {
+        CoreError::invalid(
+            "Git could not resolve this repository or commit. Check the local repository path and use an unambiguous commit ID.",
+        )
+    })
+}
+
+/// Runs Git and passes on what it says when it refuses.
+pub(crate) fn succeed(path: &str, args: &[&str]) -> Result<String, CoreError> {
+    attempt(path, args)?.map_err(|said| CoreError::invalid(format!("Git said: {said}")))
+}
+
+/// Runs Git in `path`: what it printed, or when it failed, the last line of its complaint. An error
+/// means it didn't run at all.
+pub(crate) fn attempt(path: &str, args: &[&str]) -> Result<Result<String, String>, CoreError> {
     let mut command = Command::new("git");
     #[cfg(windows)]
     {
@@ -26,15 +41,16 @@ fn run(path: &str, args: &[&str]) -> Result<String, CoreError> {
         .args(["--no-pager", "--no-replace-objects", "-c", "log.showSignature=false", "-C", path])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|_| CoreError::invalid("Git could not be started. Install Git and try again."))?;
     if !output.status.success() {
-        return Err(CoreError::invalid(
-            "Git could not resolve this repository or commit. Check the local repository path and use an unambiguous commit ID.",
-        ));
+        let said = String::from_utf8_lossy(&output.stderr);
+        let line = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("it failed");
+        return Ok(Err(line.trim_start_matches("fatal: ").to_owned()));
     }
     String::from_utf8(output.stdout)
-        .map(|s| s.trim().to_owned())
+        .map(|s| Ok(s.trim_end().to_owned()))
         .map_err(|_| CoreError::invalid("Git returned invalid text."))
 }
 
