@@ -8,13 +8,17 @@
 //! - `chain` is the member list, `batch` a batch of changes on its way, `invite` how people join.
 //! - `keys` keeps this computer's keys, and `circle` puts all of it together for `ProjectStore`.
 //!
-//! - `sync` sends and gets, over any `Route`.
+//! - `sync` sends and gets, over any `Route`; `git` is the first one.
+//! - `clash` remembers that two people changed the same thing, until someone has looked at both.
+//! - `hub` is what a person does, `watch` syncs by itself, and `app` is what the screens call.
 //!
 //! `proposals/0001-sharing-keys.md` says how and why. No specialist has reviewed it yet.
 
+pub mod app;
 mod batch;
 mod chain;
 mod circle;
+mod clash;
 pub mod command;
 mod crypto;
 mod git;
@@ -23,9 +27,12 @@ mod invite;
 mod keys;
 mod scope;
 mod sync;
+mod watch;
 
 pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
 pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables};
+pub use clash::Clash;
+pub(crate) use clash::create_tables as create_clash_tables;
 pub(crate) use hub::create_table as create_route_table;
 pub use keys::StorageKey;
 pub(crate) use sync::create_table as create_sync_table;
@@ -84,7 +91,7 @@ fn forget(conn: &Connection, project_id: &str) -> Result<(), CoreError> {
     for table in ["share_project", "share_row", "share_waiting"] {
         conn.execute(&format!("DELETE FROM {table} WHERE project_id = ?1"), [project_id])?;
     }
-    Ok(())
+    clash::forget(conn, project_id)
 }
 
 fn begin(conn: &Connection, project_id: &str, arrived: bool) -> Result<(), CoreError> {

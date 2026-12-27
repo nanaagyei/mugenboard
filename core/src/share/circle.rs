@@ -162,7 +162,9 @@ pub(super) fn forget_circle(conn: &Connection, project_id: &str) -> Result<(), C
 }
 
 fn forget_number(conn: &Connection, number: &str) -> Result<(), CoreError> {
-    for table in ["share_circle", "share_entry", "share_seen", "share_outbox", "share_sync", "share_route"] {
+    for table in
+        ["share_circle", "share_entry", "share_seen", "share_outbox", "share_sync", "share_route", "share_asked"]
+    {
         conn.execute(&format!("DELETE FROM {table} WHERE number = ?1"), [number])?;
     }
     Ok(())
@@ -504,9 +506,10 @@ impl ProjectStore {
         address: &str,
         person: Option<String>,
     ) -> Result<Invitation, CoreError> {
-        self.in_circle(number, storage, |_, saved, keys| {
-            saved.ready()?;
-            let link = Link::new(saved.first, address)?;
+        self.in_circle(number, storage, |conn, saved, keys| {
+            let project = db::project(conn, &saved.ready()?.project_id)?.name;
+            let from = people::profile(conn)?.map(|profile| profile.name).unwrap_or_default();
+            let link = Link::new(saved.first, address, &project, &from)?;
             let ends = db::now_millis() + invite::DAYS * 24 * 60 * 60 * 1000;
             let entry = saved.members.write(keys, Change::Invite { id: link.id(), person, ends })?;
             Ok(Invitation { entry, link: link.write() })
