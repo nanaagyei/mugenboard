@@ -97,7 +97,8 @@ impl Site {
         })
         .unwrap();
         hub.set_terminal(path("terminal")).unwrap();
-        hub.set_project_checks(project, "test -f good.txt".into()).unwrap();
+        // Without the file's name: a check made of what the agent changed would wait for the person.
+        hub.set_project_checks(project, "ls | grep -q good".into()).unwrap();
         hub.queue_add(vec![wall, roof], Some("pretend".into())).unwrap();
         Site { root, store, hub, serve: None }
     }
