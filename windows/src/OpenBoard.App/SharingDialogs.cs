@@ -124,7 +124,8 @@ internal sealed class SharingFrame
     {
         if (IsClosed || body.Content is not FrameworkElement shown) return;
         var field = FocusManager.FindFirstFocusableElement(shown) as TextBox;
-        ((Control?)field ?? Presenter.FindNamedDescendant(Dialog, "PrimaryButton") as Control)?.Focus(FocusState.Programmatic);
+        var main = Dialog.PrimaryButtonText.Length > 0 ? "PrimaryButton" : "CloseButton";
+        ((Control?)field ?? Presenter.FindNamedDescendant(Dialog, main) as Control)?.Focus(FocusState.Programmatic);
     }
 
     public void Say(string? problem) => status.Content = problem is null ? null
