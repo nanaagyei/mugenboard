@@ -21,6 +21,7 @@ mod runs;
 mod sharing;
 mod sidebar;
 mod ui;
+mod updates;
 mod views;
 
 use std::cell::{Cell, RefCell};
@@ -40,6 +41,7 @@ use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::news::News;
 use openboard_core::share::app::{SharedProject, SharingHub};
+use openboard_core::updates::UpdateState;
 use openboard_core::views::SavedView;
 use openboard_core::{
     CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Profile, Project, ProjectStore,
@@ -124,6 +126,8 @@ pub struct State {
     pub passing: Option<HashSet<String>>,
     /// The project's saved views and those of all projects.
     pub views: Vec<SavedView>,
+    /// Whether a newer Mugen is out, as last seen.
+    pub update: Option<UpdateState>,
     /// The one `View::Saved` shows.
     pub saved: Option<String>,
     pub lanes: Vec<Lane>,
@@ -389,6 +393,7 @@ impl App {
             self.store.filter_tasks(Some(pid.clone()), s.filter.clone()).unwrap_or_default().into_iter().collect()
         });
         s.views = self.store.views(Some(pid.clone())).unwrap_or_default();
+        s.update = self.store.update_state().ok();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
         s.people = self.store.members(None).unwrap_or_default();
@@ -1014,6 +1019,7 @@ fn build(application: &gtk::Application) {
         // Soon after the start, and within a minute of waking up.
         if ticks.get() % 60 == 2 {
             reminders::tell(&a);
+            updates::look(&a);
         }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {
             a.back_up_if_due();
