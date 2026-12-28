@@ -60,7 +60,7 @@ is a file you own.
 ### Share it with people you choose
 
 - **Share a project** through a private Git repository of yours. Its changes are encrypted before they leave
-  your computer, and only the people you let in can read them. **new**
+  your computer, and only the people you let in can read them. Attached files up to 10 MB go along. **new**
 - **Assign items, comment, and mention** people with `@`. The Inbox shows what is for you, and the Activity
   page what changed since you last looked. **new**
 - A board you use alone shows none of this.

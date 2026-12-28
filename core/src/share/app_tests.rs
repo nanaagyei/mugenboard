@@ -375,6 +375,7 @@ fn what_is_shared_is_said_with_the_number_of_tasks() {
     assert!(said().contains("1 task, its notes"));
     ama.store.create_task(lane, "Two".into(), false).unwrap();
     assert!(said().contains("2 tasks, their notes") && said().contains("none of your other projects"));
+    assert!(said().contains("Attached files go along"));
 }
 
 /// Joining brings the whole board, which isn't news. What happens after that is, for both.

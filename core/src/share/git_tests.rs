@@ -54,6 +54,7 @@ fn only_files_with_expected_names_are_ours() {
         "changes/0123456789abcdef/00001/00001234.json",
         "base/0123456789abcdef.json",
         "requests/0123456789abcdef.json",
+        "files/0a/0a23456789abcdef0123456789abcdef",
     ] {
         assert!(is_ours(ours), "{ours}");
     }
@@ -66,6 +67,10 @@ fn only_files_with_expected_names_are_ours() {
         "changes/../00001/00001234.json",
         "base/../../etc.json",
         ".git/hooks/pre-push",
+        "files/0b/0a23456789abcdef0123456789abcdef",
+        "files/0a/0a23456789ABCDEF0123456789abcdef",
+        "files/0a/plan.pdf",
+        "files/../0a23456789abcdef0123456789abcdef",
     ] {
         assert!(!is_ours(not), "{not}");
     }

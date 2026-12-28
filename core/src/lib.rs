@@ -41,6 +41,7 @@ pub use model::{
 };
 pub use people::{Member, MemberState, Profile, initials};
 pub use search::SearchResults;
+pub use share::AttachmentNote;
 pub use store::ProjectStore;
 pub use transfer::{BundleSummary, ImportMode, ImportSummary};
 

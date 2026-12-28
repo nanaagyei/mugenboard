@@ -496,7 +496,10 @@ private struct JoinSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(ask)
             }
-            Text("Everyone in the project sees what you do in it. They see none of your other projects.").aside()
+            Text("""
+                Everyone in the project sees what you do in it and gets the files you attach. They see none of your \
+                other projects.
+                """).aside()
             SharingWarning()
             SharingProblem(text: problem)
             if isAsking { SharingProgress(text: "Asking to join…") }

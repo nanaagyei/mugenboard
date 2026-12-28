@@ -133,7 +133,7 @@ fn join(owner: &ProjectStore, other: &ProjectStore, project_id: &str) -> Vec<Val
 
 /// Moves a task to the top of another project's To Do. Only an import can change a task's project
 /// today, so there is no call for it.
-fn move_task(store: &ProjectStore, id: &str, project_id: &str) {
+pub(in crate::share) fn move_task(store: &ProjectStore, id: &str, project_id: &str) {
     let to = lane(store, project_id, TaskStatus::Todo);
     let conn = store.connection();
     let saved = db::task(&conn, id).unwrap();
@@ -909,6 +909,20 @@ fn every_kind_and_field_is_decided_on() {
                 text: id(),
                 created_at: 0,
                 edited_at: None,
+            }),
+        ),
+        (
+            "attachment",
+            apply::to_map(&files::FileRow {
+                id: id(),
+                task_id: id(),
+                filename: id(),
+                storage_key: id(),
+                size_bytes: 0,
+                created_at: 0,
+                file: id(),
+                key: id(),
+                hash: id(),
             }),
         ),
         (

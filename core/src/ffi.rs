@@ -565,6 +565,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "delete_item_link" => to_json(store.delete_item_link(a.get("id")?)),
         "blocked_task_ids" => to_json(store.blocked_task_ids(a.get("project_id")?)),
         "attachments" => to_json(store.attachments(a.get("task_id")?)),
+        "attachment_notes" => to_json(store.attachment_notes(a.get("task_id")?)),
         "add_attachment" => {
             to_json(store.add_attachment(a.get("task_id")?, a.get("source_path")?, a.optional("filename")?))
         }
@@ -1308,6 +1309,8 @@ mod tests {
         let path_buf = std::path::PathBuf::from(path.as_str().unwrap());
         assert_eq!(std::fs::read(&path_buf).unwrap(), b"hello");
 
+        let notes = ok(call(&store, "attachment_notes", &json!({ "task_id": task["id"] })));
+        assert_eq!(notes, json!([{ "id": added["id"], "note": "", "opens": true }]));
         assert!(ok(call(&store, "remove_attachment", &json!({ "id": added["id"] }))).is_null());
         assert!(!path_buf.exists());
         assert_eq!(ok(call(&store, "attachments", &json!({ "task_id": task["id"] }))), json!([]));

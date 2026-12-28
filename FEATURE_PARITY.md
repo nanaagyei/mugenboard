@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (161 feature rows; a cell's first
+Counts generated mechanically from the tables below (162 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 138 | 11 | 12 | 161 |
-| Windows | 129 | 25 | 7 | 161 |
-| Linux | 75 | 55 | 31 | 161 |
+| macOS | 139 | 11 | 12 | 162 |
+| Windows | 130 | 25 | 7 | 162 |
+| Linux | 76 | 55 | 31 | 162 |
 
 Headline gaps:
 
@@ -215,6 +215,7 @@ Headline gaps:
 | Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ✅ Share Project Ctrl+Shift+S, Ctrl+K; invite, let in, remove, owners, and leave in People | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
 | Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ✅ Ctrl+Alt+J, Ctrl+K; Windows opens the links with Mugen, which Settings › General turns off | ✅ Ctrl+K |
 | Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ✅ header, sidebar, People; syncs by itself, or Ctrl+Alt+S | ✅ header, sidebar, People; syncs by itself, or Sync Now |
+| Attached files in a shared project | ✅ up to 10 MB each; the row says when one is on its way, waits to be sent, or isn't shared | ✅ same | ✅ same |
 | Both versions when two people changed one field of a work item | ✅ task panel › View Both, ⌥⌘V | ✅ task panel › View Both, Ctrl+Alt+V | ✅ task panel › View Both |
 
 ## 9. Settings, appearance, themes & app icon

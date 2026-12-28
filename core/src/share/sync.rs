@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::Asking;
 use super::circle::{self, Received, Saved, saved};
 use super::keys::StorageKey;
-use super::scope;
+use super::{files, scope};
 use crate::db;
 use crate::error::CoreError;
 use crate::people;
@@ -91,6 +91,12 @@ pub trait Route {
 
     fn put_request(&self, number: &str, request: &str) -> Result<(), CoreError>;
 
+    /// Stores encrypted files by their names. One that is there already stays as it is.
+    fn put_files(&self, number: &str, files: &[(String, Vec<u8>)]) -> Result<(), CoreError>;
+
+    /// An encrypted file, or `None` while it isn't there.
+    fn file(&self, number: &str, name: &str) -> Result<Option<Vec<u8>>, CoreError>;
+
     /// Waits until something may be new after `place`. A route that can't tell returns at once.
     fn wait(&self, _number: &str, _place: &str) -> Result<(), CoreError> {
         Ok(())
@@ -100,9 +106,9 @@ pub trait Route {
 /// What a round did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
-    /// Changes from others that were taken in.
+    /// Changes and files from others that were taken in.
     pub received: u32,
-    /// Batches sent.
+    /// Batches and files sent.
     pub sent: u32,
     /// Changes that lost to a newer one of the same field. The other value is in History.
     pub older: u32,
@@ -252,7 +258,7 @@ fn status(conn: &Connection, saved: &Saved) -> Result<Status, CoreError> {
     }
     let waiting = match saved.circle() {
         Some(circle) if saved.members.person_at(&saved.computer).is_some() => {
-            scope::going_out(conn, &circle, u32::MAX)?.lines.len()
+            scope::going_out(conn, &circle, u32::MAX)?.lines.len() + files::to_send(conn, &circle.project_id)?
         }
         _ => 0,
     };
@@ -377,6 +383,9 @@ impl<'a> Engine<'a> {
                 report.trouble = state.problem;
                 return Ok(());
             }
+            if let Some(project) = &state.project_id {
+                self.offer_files(project)?;
+            }
             self.hand_out(&state)?;
             let me = state.members.person_at(&state.computer).unwrap_or_default();
             if state.members.needs_key && state.members.is_owner(me) {
@@ -386,7 +395,7 @@ impl<'a> Engine<'a> {
                 continue;
             }
             if self.send(report)? {
-                return Ok(());
+                return self.carry_files(report);
             }
         }
         report.trouble = LIST_MOVES.into();
@@ -621,4 +630,4 @@ impl<'a> Engine<'a> {
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(in crate::share) mod tests;
