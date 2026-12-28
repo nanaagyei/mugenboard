@@ -92,6 +92,24 @@ function Until([string] $what, [scriptblock] $body, [int] $seconds = 20) {
     throw "Waited for: $what"
 }
 
+# What Windows knows about a failed step that the app's own log doesn't: crashes, windows of other
+# programs, and what is left of an agent's start.
+function Show-Traces([string] $picture) {
+    $since = (Get-Date).AddMinutes(-3)
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = $since } -ErrorAction SilentlyContinue |
+        Where-Object Message -Match 'mugen|openboard|WindowsTerminal' | Select-Object -First 3 |
+        ForEach-Object { Write-Host "--- $($_.ProviderName)`n$($_.Message)" }
+    $programs = Get-Process mugen, openboard, wt, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue
+    Write-Host "--- running: $(($programs | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', ')"
+    $runs = Join-Path (Split-Path $script:store) 'AgentRuns'
+    if (Test-Path $runs) { Write-Host "--- AgentRuns: $((Get-ChildItem -Recurse -Name $runs) -join ', ')" }
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($size.Location, [System.Drawing.Point]::Empty, $size.Size)
+    $image.Save($picture)
+}
+
 function Step([string] $name, [scriptblock] $body) {
     try {
         & $body
@@ -101,7 +119,9 @@ function Step([string] $name, [scriptblock] $body) {
         $script:failures += "$script:theme $name"
         $log = Join-Path (Split-Path $script:store) 'app.log'
         if (Test-Path $log) { Write-Host "--- app.log ---"; Get-Content $log -Tail 30 | Write-Host }
-        try { Ui screenshot --output (Join-Path $Out ("{0}-fail-{1}.png" -f $script:theme, ($name -replace '\W', '-'))) | Out-Null } catch { }
+        $picture = Join-Path $Out ("{0}-fail-{1}" -f $script:theme, ($name -replace '\W', '-'))
+        try { Ui screenshot --output "$picture.png" | Out-Null } catch { }
+        try { Show-Traces "$picture-screen.png" } catch { Write-Host "No traces: $($_.Exception.Message)" }
         try { Keys 'esc'; Keys 'esc' } catch { }
     }
 }

@@ -88,7 +88,7 @@ foreach ($theme in 'light', 'dark') {
                 $words = '-NoProfile', '-File', (Join-Path $fake 'agent.ps1')
                 $open = $words + '{session}', '{brief}' | ForEach-Object { '--open', $_ }
                 $resume = $words + 'again', '{session}', '{brief}' | ForEach-Object { '--resume', $_ }
-                Agent agents add 'Fake Agent' $pwsh @open @resume | Out-Null
+                Agent agents add fake-agent $pwsh --title 'Fake Agent' @open @resume | Out-Null
             }
             Agent agents default fake-agent | Out-Null
         }
