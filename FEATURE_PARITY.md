@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (160 feature rows; a cell's first
+Counts generated mechanically from the tables below (161 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 136 | 11 | 13 | 160 |
-| Windows | 128 | 25 | 7 | 160 |
-| Linux | 73 | 55 | 32 | 160 |
+| macOS | 138 | 11 | 12 | 161 |
+| Windows | 129 | 25 | 7 | 161 |
+| Linux | 75 | 55 | 31 | 161 |
 
 Headline gaps:
 
@@ -230,6 +230,7 @@ Headline gaps:
 | App icon picker, 11 styles × light/dark look | ✅ live Dock icon; Finder icon updates at next build | ✅ live window icon and matching Start Menu and taskbar shortcuts | ◐ name-only dropdown, no thumbnails; writes hicolor PNG |
 | Open at launch (Home or last project) | ✅ | ✅ | ◐ last project restored; no setting |
 | Settings storage | ✅ UserDefaults | ✅ `settings.json` beside the store | ✅ key=value file in XDG config |
+| Told about a new version | ✅ asked once; then a daily look at GitHub, a card in the sidebar, What's New with Download, ⇧⌘U | ✅ asked once; then a daily look at GitHub, a card in the sidebar, What's new with Download, Ctrl+Shift+F1 | ✅ asked once; then a daily look at GitHub, a card in the sidebar, What's new with Download |
 
 ## 10. Import, export & backup
 
@@ -265,7 +266,7 @@ Headline gaps:
 | CLI available from shipped install | ✅ app binary itself, via `Contents/Helpers/mugen` symlink | ◐ separate `bin\mugen.exe`; GUI ignores its own argv | ✅ same binary: any argument runs the CLI |
 | MCP server (`mugen mcp`) | ✅ same binary | ✅ `bin\mugen.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |
 | Sync feed `changes` / `apply` / `batch` | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
-| Install `mugen` on PATH from inside the app | ❌ `mac/build.sh` links `~/.local/bin/mugen` on local builds; DMG installs get none | ✅ Settings toggle edits user PATH | ❌ `install.sh` copies it to `~/.local/bin` (PATH not edited) |
+| Install `mugen` on PATH from inside the app | ✅ Settings › General links it in `~/.local/bin`; another program's is left alone; the PATH line to add is shown, not written | ✅ Settings toggle edits user PATH | ✅ Settings links it in `~/.local/bin`; another program's is left alone; the PATH line to add is shown, not written |
 
 ## Appendix A — Core capabilities with no (or CLI-only) GUI surface
 

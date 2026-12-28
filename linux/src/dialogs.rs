@@ -31,7 +31,7 @@ type Run = Rc<dyn Fn()>;
 type Command = (&'static str, &'static str, fn(&A));
 
 /// A modal window on the page colors; Escape closes it.
-fn modal(app: &A, title: &str, width: i32) -> (gtk::Window, gtk::Box) {
+pub(crate) fn modal(app: &A, title: &str, width: i32) -> (gtk::Window, gtk::Box) {
     let window = gtk::Window::builder()
         .transient_for(&app.win)
         .modal(true)
@@ -72,7 +72,7 @@ fn field(title: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
 }
 
 /// Cancel and the main button, right-aligned.
-fn buttons(window: &gtk::Window, action: &str, f: impl Fn() + 'static) -> gtk::Box {
+pub(crate) fn buttons(window: &gtk::Window, action: &str, f: impl Fn() + 'static) -> gtk::Box {
     let row = ui::hbox(8);
     row.set_margin_top(6);
     row.append(&ui::spacer());
@@ -913,6 +913,8 @@ pub fn settings(app: &A) {
             });
         }));
     }
+    body.append(&field("Updates", &crate::updates::settings(app, &window)));
+    body.append(&field("Command", &crate::updates::command()));
     let tell = gtk::CheckButton::with_label("Notify me about my Inbox");
     tell.set_active(app.st.borrow().notify);
     tell.set_tooltip_text(Some(

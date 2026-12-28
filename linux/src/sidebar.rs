@@ -213,6 +213,10 @@ pub fn build(app: &A) {
         .build();
     bar.append(&scroller);
 
+    if let Some(line) = crate::updates::line(app, &s) {
+        bar.append(&line);
+    }
+
     // Settings, the projects, New Project.
     let bottom = ui::hbox(4);
     let a = app.clone();

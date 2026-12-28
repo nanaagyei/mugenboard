@@ -104,6 +104,13 @@ extension SettingEntry {
         id: SettingKey.notifiesInbox, pane: .general, title: "Notify me about my Inbox",
         keywords: "notification mention comment answer assigned shared people alert")
 
+    static let updates = SettingEntry(
+        id: "updates", pane: .general, title: "Look for a new version once a day",
+        keywords: "update upgrade release download latest check github")
+    static let command = SettingEntry(
+        id: "command", pane: .general, title: "The mugen command",
+        keywords: "terminal shell path install cli mcp agents openboard")
+
     // Appearance
     static let appearance = SettingEntry(
         id: SettingKey.appearance, pane: .appearance, title: "Theme",
@@ -243,7 +250,7 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox, morningReminder,
+        you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, swimlanes, doneWindow,

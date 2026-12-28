@@ -88,6 +88,10 @@ class GitHub(BaseHTTPRequestHandler):
             self.answer(200, {"installations": [] if mode == "empty" else [{"id": 1}]})
         elif path.endswith("/repositories"):
             self.answer(200, {"repositories": [{"full_name": name, "private": private} for name, private in REPOSITORIES]})
+        elif path == "/repos/nanaagyei/mugenboard/releases/latest":
+            page = "https://github.com/nanaagyei/mugenboard/releases/tag/v0.4.0"
+            notes = "## What's new\n\n- **Saved views** keep a filter under a name\n- Reminders for due dates"
+            self.answer(200, {"tag_name": "v0.4.0", "html_url": page, "body": notes})
         elif mode == "lost":
             self.answer(404, {"message": "Not Found"})
         elif path == "/repos/ama/site":

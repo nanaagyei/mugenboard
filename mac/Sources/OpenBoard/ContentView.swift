@@ -409,6 +409,7 @@ private struct PlanningEditors: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(ViewPrompts(model: model))
+            .modifier(UpdatePrompts(model: model))
             .sheet(isPresented: $model.isCreatingModule) {
                 if let project = model.selectedProject {
                     ModuleEditor(model: model, module: ModuleEditor.blank(for: project), isNew: true)

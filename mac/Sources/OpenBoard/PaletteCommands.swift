@@ -44,6 +44,8 @@ struct PaletteCommand: Identifiable {
             ) { $0.showsPageFrame.toggle() },
             PaletteCommand(id: "connectors", title: "Show Connectors", symbol: "puzzlepiece.extension", shortcut: "⇧⌘K",
                            keywords: "sync integration settings") { $0.showConnectors() },
+            PaletteCommand(id: "updates", title: "Check for Updates…", symbol: "arrow.down.circle", shortcut: "⇧⌘U",
+                           keywords: "new version release download") { $0.showUpdates() },
         ]
         if model.hasInbox {
             commands.append(PaletteCommand(id: "inbox", title: "Go to Inbox", symbol: "tray", shortcut: "⌥⌘N",

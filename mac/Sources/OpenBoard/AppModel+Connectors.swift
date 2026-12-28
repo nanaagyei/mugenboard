@@ -186,7 +186,7 @@ extension AppModel {
         showSettings(.general, at: SettingEntry.you.id)
     }
 
-    private func showSettings(_ pane: SettingsTab, at entry: String) {
+    func showSettings(_ pane: SettingsTab, at entry: String) {
         defaults.set(pane.rawValue, forKey: SettingKey.settingsTab)
         revealedSetting = entry
         // The app menu's Settings… item; SwiftUI offers no call to open the window from a model.
