@@ -44,6 +44,9 @@ public sealed class TaskPanel
     private readonly ComboBox module = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
+    private readonly ComboBox remind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TimePicker remindAt = new() { MinWidth = 0 };
+    private readonly FrameworkElement remindRow;
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private FrameworkElement? agentRow;
@@ -208,6 +211,18 @@ public sealed class TaskPanel
             var day = due.Date is { } date ? Day.String(date.DateTime) : null;
             if (day != task.DueDate) Model.Save(task with { DueDate = day }, task);
         };
+        remind.Id("panel-remind", "Remind me");
+        remindAt.Id("panel-remind-at", "Time of the reminder");
+        foreach (var choice in new[] { "Off", "On the day", "The day before" }) remind.Items.Add(new ComboBoxItem { Content = Ui.Text(choice) });
+        void SaveReminder()
+        {
+            if (syncing || Model.SelectedTask is not { } task) return;
+            var chosen = remind.SelectedIndex;
+            Model.SetReminder(task.Id, chosen <= 0 ? null : new() { DaysBefore = chosen - 1, Minute = (int)remindAt.Time.TotalMinutes });
+        }
+        remind.SelectionChanged += (_, _) => SaveReminder();
+        remindAt.TimeChanged += (_, _) => SaveReminder();
+        remindRow = Property("Remind me", "\uE823", Ui.Column(6, remind, remindAt));
         // An icon, like the clear button beside it: the date keeps its room in a narrow panel.
         var today = Ui.IconButton("\uE8D1", "Due today", () => due.Date = Day.TodayOffset(), 14)
             .Id("panel-today", "Set due date to today");
@@ -229,6 +244,7 @@ public sealed class TaskPanel
             Property("Priority", "", priority),
             Property("Labels", "", labels),
             Property("Due date", "", Ui.Columns("*,auto,auto", due, today, clearDue)),
+            remindRow,
             Property("Module", "", module),
             assigneeRow = Property("Assignee", "\uE77B", assignee),
             agentRow = Property("Agent", "\uE945", agent));
@@ -482,6 +498,11 @@ public sealed class TaskPanel
             ToolTipService.SetToolTip(module, selectedModuleName ?? "No module");
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
+            remindRow.Visibility = task.DueDate is null || task.Status == TaskStatus.Done ? Visibility.Collapsed : Visibility.Visible;
+            var reminder = Model.ReminderOf(task.Id);
+            remind.SelectedIndex = reminder is null ? 0 : reminder.DaysBefore + 1;
+            remindAt.Time = TimeSpan.FromMinutes(reminder?.Minute ?? Reminder.Nine);
+            remindAt.Visibility = reminder is null ? Visibility.Collapsed : Visibility.Visible;
             GitDialogs.RenderCommit(shell, commit, task);
             RenderLabels(task);
             RenderAssignee(task);

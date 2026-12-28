@@ -154,6 +154,16 @@ extension SnapshotRunner {
         model.inbox.isAskedForComments = true
         try? await Task.sleep(for: .milliseconds(1200))
         let shown = model.selectedTaskID == task.id && !model.inbox.isAskedForComments
+        // ⇧⌘D, with a due date to follow.
+        var due = task
+        due.dueDate = Day.today
+        model.save(due, from: task)
+        try? await Task.sleep(for: .milliseconds(400))
+        press("d", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(400))
+        let reminds = model.reminder(of: due) != nil
+        if !reminds { failures += 1 }
+        log("\(reminds ? "" : "FAIL ")REMIND ⇧⌘D set a reminder \(reminds)")
         await shots("comments")
         var suggests = false
         if let composer = editors(in: window.contentView).last(where: \.isEditable) {

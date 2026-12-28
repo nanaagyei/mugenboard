@@ -199,6 +199,9 @@ struct TaskDetailView: View {
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
                         }
+                        if model.canBeReminded(of: task) {
+                            PropertyRow("Remind me", symbol: "bell") { ReminderControl(model: model, task: task) }
+                        }
                         PropertyRow("Module", symbol: "shippingbox", isLast: task.agent.isEmpty) {
                             let modules = model.modules(forProject: task.projectId)
                             GlassPicker("Module", selection: $draft.moduleId) {

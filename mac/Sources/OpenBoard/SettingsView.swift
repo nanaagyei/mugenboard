@@ -179,6 +179,7 @@ private struct GeneralSettings: View {
                 Text("In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you.")
             }
             .settingAnchor(.notifiesInbox)
+            if let model { MorningReminderSettings(model: model) }
         }
         .formStyle(.grouped)
     }

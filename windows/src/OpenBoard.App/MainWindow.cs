@@ -178,8 +178,11 @@ public sealed class MainWindow : Window
             UpdateChromeTheme();
             RenderNow();
         };
+        var ticks = 0;
         poll.Tick += (_, _) =>
         {
+            // Soon after the start, and within a minute of waking up.
+            if (ticks++ % 60 == 2) model.TellReminders();
             model.PollOutsideChanges();
             model.Connectors.Poll();
             model.Agents.Watch();

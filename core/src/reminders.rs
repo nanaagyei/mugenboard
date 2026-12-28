@@ -93,6 +93,23 @@ fn checked_minute(minute: u32) -> Result<u32, CoreError> {
     if i64::from(minute) < DAY { Ok(minute) } else { Err(CoreError::invalid("A time is between 00:00 and 23:59.")) }
 }
 
+/// "08:30" as minutes after midnight.
+pub fn parse_time(text: &str) -> Result<u32, CoreError> {
+    let read = |text: &str, most: u32| {
+        let is_short = (1..=2).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+        text.parse::<u32>().ok().filter(|number| is_short && *number <= most)
+    };
+    text.trim()
+        .split_once(':')
+        .and_then(|(hour, minute)| Some(read(hour, 23)? * 60 + read(minute, 59)?))
+        .ok_or_else(|| CoreError::invalid(format!("'{text}' isn't a time. Write it like 08:30.")))
+}
+
+/// The way back.
+pub fn time_text(minute: u32) -> String {
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
 fn settings(conn: &Connection) -> Result<ReminderSettings, CoreError> {
     Ok(conn.query_row("SELECT is_on, minute FROM reminder", [], |row| {
         Ok(ReminderSettings { is_on: row.get(0)?, minute: row.get(1)? })
@@ -331,11 +348,16 @@ impl ProjectStore {
         Ok(reminders)
     }
 
-    /// Makes the task due tomorrow, as the button on its notification says.
+    /// Makes the task due tomorrow, as the button on its notification says. One that was finished or
+    /// moved to a later day since then stays as it is.
     pub fn postpone_task(&self, id: String) -> Result<TaskItem, CoreError> {
         // On its own line: the connection must be free again for the call below.
         let task = db::task(&self.connection(), &id)?;
-        let tomorrow = Some(date_of(local_now().div_euclid(DAY) + 1));
+        let today = local_now().div_euclid(DAY);
+        if task.status == TaskStatus::Done || task.due_date.as_deref().and_then(day_of).is_some_and(|due| due > today) {
+            return Ok(task);
+        }
+        let tomorrow = Some(date_of(today + 1));
         self.update_task_from(task.clone(), TaskItem { due_date: tomorrow, ..task })
     }
 }

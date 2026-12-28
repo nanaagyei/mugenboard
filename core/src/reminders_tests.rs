@@ -251,4 +251,9 @@ fn asking_now_uses_this_computers_day() {
     assert_eq!(store.reminders_to_tell().unwrap(), []);
     let moved = store.postpone_task(task.id).unwrap();
     assert_eq!(moved.due_date, Some(date_of(local_now().div_euclid(DAY) + 1)));
+    // A notification from before it was moved, or finished, is still on the screen.
+    let later = plan(&store, &moved, "2999-01-01");
+    assert_eq!(store.postpone_task(later.id.clone()).unwrap().due_date, later.due_date);
+    let done = store.set_task_status(plan(&store, &later, "2026-01-01").id, TaskStatus::Done).unwrap();
+    assert_eq!(store.postpone_task(done.id).unwrap().due_date, done.due_date);
 }

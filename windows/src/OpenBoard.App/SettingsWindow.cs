@@ -466,6 +466,21 @@ public sealed class SettingsWindow : Window
         yield return Footnote("Everything here stays on this computer. Your own AI tools do the work, with your own accounts.");
     }
 
+    private FrameworkElement MorningReminder()
+    {
+        var saved = Model.ReminderSettings;
+        var time = new TimePicker { Time = TimeSpan.FromMinutes(saved.Minute), IsEnabled = saved.IsOn }.Id("setting-reminder-time", "Time of the reminder");
+        var on = new ToggleSwitch { IsOn = saved.IsOn, OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-morning-reminder");
+        void Save()
+        {
+            time.IsEnabled = on.IsOn;
+            Model.SetReminderSettings(new() { IsOn = on.IsOn, Minute = (int)time.Time.TotalMinutes });
+        }
+        on.Toggled += (_, _) => Save();
+        time.TimeChanged += (_, _) => Save();
+        return Ui.Row(12, time, on);
+    }
+
     private IEnumerable<FrameworkElement> General()
     {
         yield return Card(SettingEntry.You, "Shows in History on what you and your agents do, and on work items assigned to you. It stays on this computer until you share a project.",
@@ -477,6 +492,8 @@ public sealed class SettingsWindow : Window
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");
         yield return Card(SettingEntry.NotifiesInbox, "In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you.",
             Switch(SettingKey.NotifiesInbox, "setting-notifies-inbox"), InboxView.Glyph);
+        yield return Card(SettingEntry.MorningReminder, "One notification with what is due today and late, while Mugen is open. None when nothing is. A single item can have a time of its own.",
+            MorningReminder(), "\uE823");
         var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
         links.Toggled += (_, _) =>
         {

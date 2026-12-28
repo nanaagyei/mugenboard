@@ -96,6 +96,8 @@ final class AppModel {
     let sharing: SharingModel
     let news = NewsModel()
     let inbox = InboxModel()
+    /// Shows system notifications. Tests and pictures have none.
+    @ObservationIgnored var notices: Notices?
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -370,9 +372,13 @@ final class AppModel {
     private func watchOutsideChanges() {
         seenDataVersion = (try? store.dataVersion()) ?? 0
         Task { [weak self] in
+            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
+                // Soon after the start, and within a minute of waking up.
+                ticks += 1
+                if ticks % 60 == 2 { self.tellReminders() }
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }

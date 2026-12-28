@@ -884,6 +884,7 @@ pub fn settings(app: &A) {
         a.save_settings();
     });
     body.append(&tell);
+    body.append(&crate::reminders::morning(app));
     body.append(&field("Open", &folders));
     let path = ui::wrapped(&app.store_path, "dim small", 48);
     path.set_selectable(true);

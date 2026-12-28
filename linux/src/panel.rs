@@ -13,8 +13,9 @@ use gtk4 as gtk;
 use openboard_core::agents::AgentRun;
 use openboard_core::comments::Comment;
 use openboard_core::github::import::CONNECTOR;
+use openboard_core::reminders::TaskReminder;
 use openboard_core::share::app::SharingClash;
-use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel};
+use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel, TaskStatus};
 
 use crate::comments::{self, Composer};
 use crate::due::{DueField, Leaving};
@@ -35,6 +36,7 @@ struct What {
     tab: Tab,
     /// There is a Runs tab.
     has_runs: bool,
+    reminder: Option<TaskReminder>,
     /// Only while that tab shows.
     runs: Vec<AgentRun>,
 }
@@ -546,6 +548,7 @@ pub fn build(app: &A) {
             key: s.projects.iter().find(|p| p.id == s.pid).map(|p| p.key.clone()).unwrap_or_default(),
             tab,
             has_runs,
+            reminder: app.store.task_reminder(task.id.clone()).unwrap_or_default(),
             runs,
         };
         (what, title, notes, agent)
@@ -832,6 +835,9 @@ pub fn build(app: &A) {
             a.edit_task(&tid, |t| t.due_date = date);
         });
         body.append(&prop("calendar", "Due date", &due.row));
+        if task.due_date.is_some() && task.status != TaskStatus::Done {
+            body.append(&prop("clock", "Remind me", &crate::reminders::choice(app, &id, what.reminder.as_ref())));
+        }
 
         let mut module_names = vec!["None"];
         module_names.extend(what.modules.iter().map(|m| m.name.as_str()));

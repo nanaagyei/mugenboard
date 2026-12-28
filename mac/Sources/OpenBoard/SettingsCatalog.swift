@@ -97,6 +97,9 @@ extension SettingEntry {
     static let confirmDeletes = SettingEntry(
         id: SettingKey.confirmDeletes, pane: .general, title: "Ask before deleting tasks",
         keywords: "confirm delete warning alert")
+    static let morningReminder = SettingEntry(
+        id: "morningReminder", pane: .general, title: "Remind me each morning of what is due",
+        keywords: "notification due date late overdue today time alarm")
     static let notifiesInbox = SettingEntry(
         id: SettingKey.notifiesInbox, pane: .general, title: "Notify me about my Inbox",
         keywords: "notification mention comment answer assigned shared people alert")
@@ -240,7 +243,7 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox,
+        you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox, morningReminder,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, swimlanes, doneWindow,

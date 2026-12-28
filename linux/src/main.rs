@@ -16,6 +16,7 @@ mod pages;
 mod panel;
 mod people;
 mod pickers;
+mod reminders;
 mod runs;
 mod sharing;
 mod sidebar;
@@ -1002,6 +1003,10 @@ fn build(application: &gtk::Application) {
         if has_news {
             a.refresh();
         }
+        // Soon after the start, and within a minute of waking up.
+        if ticks.get() % 60 == 2 {
+            reminders::tell(&a);
+        }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {
             a.back_up_if_due();
         }
@@ -1077,6 +1082,21 @@ fn main() -> glib::ExitCode {
         }
     });
     application.add_action(&told);
+    for name in reminders::ACTIONS {
+        let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+        let weak = application.downgrade();
+        action.connect_activate(move |_, id| {
+            let (Some(application), Some(id)) = (weak.upgrade(), id.and_then(|id| id.str())) else { return };
+            // Finishing an item from its notification doesn't bring up a window that is open already.
+            if name == "show-task" || application.active_window().is_none() {
+                open(&application, "");
+            }
+            if let Some(app) = WINDOW.with_borrow(Weak::upgrade) {
+                reminders::act(&app, name, id);
+            }
+        });
+        application.add_action(&action);
+    }
     if let Some(link) = &link
         && application.register(gio::Cancellable::NONE).is_ok()
         && application.is_remote()

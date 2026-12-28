@@ -18,7 +18,7 @@ use crate::model::{
     TaskLabel, TaskStatus, normalize_agent,
 };
 use crate::people::{Member, MemberState, Profile};
-use crate::reminders::{ReminderSettings, TaskReminder};
+use crate::reminders::{ReminderSettings, TaskReminder, parse_time, time_text};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 use crate::worktree;
@@ -1395,22 +1395,6 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         answer["more"] = json!(true);
     }
     Ok(answer)
-}
-
-/// "08:30" as minutes after midnight.
-fn parse_time(text: &str) -> Result<u32, CoreError> {
-    let read = |text: &str, most: u32| {
-        let is_short = (1..=2).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
-        text.parse::<u32>().ok().filter(|number| is_short && *number <= most)
-    };
-    text.trim()
-        .split_once(':')
-        .and_then(|(hour, minute)| Some(read(hour, 23)? * 60 + read(minute, 59)?))
-        .ok_or_else(|| CoreError::invalid(format!("'{text}' isn't a time. Write it like 08:30.")))
-}
-
-fn time_text(minute: u32) -> String {
-    format!("{:02}:{:02}", minute / 60, minute % 60)
 }
 
 /// The notification each morning with what is due. A time turns it on.

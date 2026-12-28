@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (156 feature rows; a cell's first
+Counts generated mechanically from the tables below (158 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 132 | 11 | 13 | 156 |
-| Windows | 123 | 25 | 8 | 156 |
-| Linux | 69 | 55 | 32 | 156 |
+| macOS | 134 | 11 | 13 | 158 |
+| Windows | 125 | 25 | 8 | 158 |
+| Linux | 71 | 55 | 32 | 158 |
 
 Headline gaps:
 
@@ -153,6 +153,8 @@ Headline gaps:
 | Comments below a work item, in Markdown, with a list of people after "@"; your own can be edited and deleted | ✅ | ✅ | ✅ |
 | Inbox: mentions, comments, answers, and items assigned to you, with what is unread | ✅ beside Home, ⌥⌘N | ✅ in the sidebar, Ctrl+Alt+N | ✅ in the sidebar, Ctrl+Shift+B |
 | Notifications about the Inbox while Mugen isn't in front, with a setting | ✅ asks macOS for permission when the first one is due | ✅ | ✅ |
+| Reminder each morning of what is due and late, at a time you choose, while Mugen is open | ✅ Settings › General | ✅ Settings › General | ✅ Settings |
+| Reminder of a single work item, on its due date or the day before; its notification has Open, Done, and Tomorrow | ✅ task panel or Task › Remind Me, ⇧⌘D | ✅ task panel | ✅ task panel |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
