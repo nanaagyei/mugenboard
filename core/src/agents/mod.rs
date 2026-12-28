@@ -13,6 +13,7 @@ mod launch;
 mod queue;
 mod review;
 pub(crate) mod runs;
+mod text;
 #[cfg(windows)]
 mod windows;
 mod worker;
@@ -38,6 +39,7 @@ pub use queue::{AgentQueueItem, AgentQueueLimits, AgentQueueState};
 pub use review::{AgentDiffKind, AgentDiffLine, AgentReview, AgentReviewFile};
 use runs::Kept;
 pub use runs::{AgentFileChange, AgentRun, AgentRunFile, AgentRunState};
+pub(crate) use text::create_table as create_text_table;
 use worker::{Here, Worker};
 
 /// Where the brief and the session id go in a profile's arguments. Mugen makes the id up, a UUID, and
@@ -273,6 +275,7 @@ impl AgentHub {
         finder: &Finder,
         shell: Option<&str>,
     ) -> Result<Launch, CoreError> {
+        let text = text::now(&self.store, &start.task_id)?;
         let (task, project) = self.task(start.task_id.clone())?;
         if task.agent_session.holds() {
             return Err(CoreError::invalid(format!(
@@ -297,6 +300,7 @@ impl AgentHub {
         };
         let launch = self.launch(&profile, program, &profile.open, &start.brief, &run, finder, shell)?;
         runs::add(&self.store, &run)?;
+        text::keep(&self.store, &run.id, &text)?;
         Ok(launch)
     }
 
@@ -398,6 +402,37 @@ impl AgentHub {
         Ok((run, task, project))
     }
 
+    /// `review`, when it isn't the person who looks.
+    fn look(&self, run_id: &str) -> Result<AgentReview, CoreError> {
+        let (run, task, project) = self.in_review(run_id)?;
+        let files = review::files(&run)?;
+        let changed: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
+        let (commands, mut results) = {
+            let connection = self.store.connection();
+            (checks::commands(&connection, &project.id)?, checks::results(&connection, &run.id)?)
+        };
+        let changed_checks = checks::made_of(&commands, &changed);
+        if results.is_empty() {
+            let waiting =
+                |command| AgentCheck { command, state: AgentCheckState::Waiting, output: String::new(), seconds: None };
+            results = commands.into_iter().map(waiting).collect();
+        }
+        Ok(AgentReview {
+            uncommitted: review::uncommitted(&run.folder)?,
+            task_changes: text::changes(&self.store, &run)?,
+            message: format!("{}\n\n{}", task.title, run.summary).trim().to_string(),
+            run_id: run.id,
+            task_id: task.id,
+            agent: run.agent,
+            branch: run.branch,
+            folder: run.folder,
+            summary: run.summary,
+            files,
+            checks: results,
+            changed_checks,
+        })
+    }
+
     /// Ends the session that is still open, writes the comment in the notes, and says how to go on.
     fn prepare_changes(
         &self,
@@ -407,6 +442,7 @@ impl AgentHub {
         shell: Option<&str>,
     ) -> Result<Launch, CoreError> {
         let (_, task, project) = self.in_review(&run.id)?;
+        text::check_shown(&self.store, run, &task)?;
         let comment = comment.trim();
         if comment.is_empty() {
             return Err(CoreError::invalid("Write what should change."));
@@ -424,10 +460,15 @@ impl AgentHub {
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
+        // Ending it took a while. An edit made since then must not be lost, or go by unseen.
+        let (task, _) = self.task(task.id)?;
+        text::check_shown(&self.store, run, &task)?;
         let message = brief::changes(&format!("{}-{}", project.key, task.number), &run.agent, comment);
         let launch = self.prepare_again(run, &message, finder, shell)?;
         let notes = format!("{}\n\nChanges asked for: {comment}", task.notes);
         self.store.update_task(TaskItem { notes: notes.trim_start().into(), ..task })?;
+        // The person has decided what it hears of the changes until now.
+        text::keep(&self.store, &run.id, &text::now(&self.store, &run.task_id)?)?;
         Ok(launch)
     }
 
@@ -730,36 +771,13 @@ impl AgentHub {
         checks::run(&self.store, &run, &project.id, &changed, &self.check_path()?, by_hand)
     }
 
-    /// What an agent that says it's finished did. It asks Git, so call it off an app's main thread.
+    /// What an agent that says it's finished did, for the person to look at: what others changed in the
+    /// task meanwhile counts as seen. It asks Git, so call it off an app's main thread.
     pub fn review(&self, run_id: String) -> Result<AgentReview, CoreError> {
-        let (run, task, project) = self.in_review(&run_id)?;
-        let files = review::files(&run)?;
-        let changed: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-        let (commands, mut results) = {
-            let connection = self.store.connection();
-            (checks::commands(&connection, &project.id)?, checks::results(&connection, &run.id)?)
-        };
-        let changed_checks = checks::made_of(&commands, &changed);
-        if results.is_empty() {
-            let waiting =
-                |command| AgentCheck { command, state: AgentCheckState::Waiting, output: String::new(), seconds: None };
-            results = commands.into_iter().map(waiting).collect();
-        }
-        Ok(AgentReview {
-            uncommitted: review::uncommitted(&run.folder)?,
-            message: format!("{}\n\n{}", task.title, run.summary).trim().to_string(),
-            run_id: run.id,
-            task_id: task.id,
-            agent: run.agent,
-            branch: run.branch,
-            folder: run.folder,
-            summary: run.summary,
-            files,
-            checks: results,
-            changed_checks,
-        })
+        let review = self.look(&run_id)?;
+        text::show(&self.store, &run_id, &review.task_changes)?;
+        Ok(review)
     }
-
     /// The changed lines of one file of a review.
     pub fn review_file(&self, run_id: String, path: String) -> Result<Vec<AgentDiffLine>, CoreError> {
         review::diff(&runs::get(&self.store, &run_id)?, &path)
@@ -769,6 +787,7 @@ impl AgentHub {
     /// its folder stay for the person to push. Call it off an app's main thread.
     pub fn accept(&self, run_id: String, message: Option<String>) -> Result<TaskItem, CoreError> {
         let (run, task, _) = self.in_review(&run_id)?;
+        text::check_shown(&self.store, &run, &task)?;
         if let Some(message) = message
             && review::uncommitted(&run.folder)? > 0
         {

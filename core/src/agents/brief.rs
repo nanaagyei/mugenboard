@@ -61,6 +61,7 @@ How to report, with the `mugen` command
 - When you stop without finishing: commit what is worth keeping, add what is left to the notes, then:
   mugen release {id} --agent {agent} --claim KEY
 - The whole task, with its links and attached files: mugen show {id}
+  If someone edits it while you work, keep to the text above. I see the edit in the review and tell you.
 
 Off limits
 - Don't push, merge, or delete branches, and don't move the task to Done. I look at the work first.

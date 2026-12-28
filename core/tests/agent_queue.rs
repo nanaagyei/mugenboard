@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use openboard_core::agents::{AgentHub, AgentProfile, AgentQueueItem, AgentQueueState};
-use openboard_core::{LinkKind, ProjectStore, TaskStatus};
+use openboard_core::{LinkKind, ProjectStore, TaskItem, TaskStatus};
 
 const MUGEN: &str = env!("CARGO_BIN_EXE_openboard");
 
@@ -170,6 +170,14 @@ fn two_tasks_that_build_on_each_other_go_through() {
     assert_eq!((site.item(0).tries, site.log().as_str()), (0, "WEB-1\nWEB-1\nWEB-2\n"));
     let run = site.hub.runs(Some(site.item(0).task_id)).unwrap().remove(0);
     assert!(Path::new(&run.folder).join("WEB-1.txt").exists());
-    let files: Vec<_> = site.hub.run_files(run.id).unwrap().into_iter().map(|file| file.path).collect();
+    let files: Vec<_> = site.hub.run_files(run.id.clone()).unwrap().into_iter().map(|file| file.path).collect();
     assert_eq!(files, ["WEB-2.txt"], "the wall's files aren't the roof's changes");
+
+    // Someone wrote in the task after the agent got it: nothing is accepted before the person saw that.
+    let task = site.store.task(run.task_id).unwrap().unwrap();
+    site.store.update_task(TaskItem { notes: "Blue tiles".into(), ..task }).unwrap();
+    assert!(site.hub.accept(run.id.clone(), None).unwrap_err().to_string().contains("changed while the agent worked"));
+    let changes = site.hub.review(run.id.clone()).unwrap().task_changes;
+    assert_eq!(changes.into_iter().map(|line| line.text).collect::<Vec<_>>(), ["Blue tiles"]);
+    assert_eq!(site.hub.accept(run.id, None).unwrap().status, TaskStatus::Done);
 }
