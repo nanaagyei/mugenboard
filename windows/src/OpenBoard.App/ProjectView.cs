@@ -361,7 +361,11 @@ public sealed class ProjectView
             compact ? null : Ui.Text(tab.Title(), 14, null, Ui.TextSecondary).Id("project-tab-title"));
         crumbs.VerticalAlignment = VerticalAlignment.Center;
         crumbs.Margin = new Thickness(0, 0, 10, 0);
-        if (tab == ProjectTab.WorkItems && Model.ModuleFilter is { } moduleId && Model.Modules.FirstOrDefault(module => module.Id == moduleId) is { } scoped)
+        // What the board is narrowed to: a view, one module, or words.
+        var view = tab == ProjectTab.WorkItems ? Model.OpenView : null;
+        var module = tab == ProjectTab.WorkItems && Model.ModuleFilter is { } moduleId ? Model.Modules.FirstOrDefault(one => one.Id == moduleId) : null;
+        var words = tab == ProjectTab.WorkItems && Model.Filter.Words.Length > 0 ? $"“{Model.Filter.Words}”" : null;
+        if ((view?.Name ?? module?.Name ?? words) is { } scope)
         {
             var clear = new Button
             {
@@ -370,10 +374,15 @@ public sealed class ProjectView
                 Background = Ui.Transparent,
                 BorderBrush = Ui.Transparent,
             }.Tip("Show all work items").Id("scope-clear");
-            clear.Click += (_, _) => Model.ModuleFilter = null;
+            clear.Click += (_, _) =>
+            {
+                if (view is not null) Model.ClearFilters();
+                else if (module is not null) Model.ModuleFilter = null;
+                else Model.Filter = Model.Filter with { Words = "" };
+            };
             var scopeRow = Ui.Columns("*,auto,auto",
                 crumbs,
-                Parts.Chip(Ui.Icon("", 11, Ui.TextSecondary), scoped.Name).Id("scope-chip").Margin(6, 0, 0, 0),
+                Parts.Chip(Ui.Icon(view is null ? module is null ? "\uE721" : "\uE7B8" : view.IsPartial ? "\uE7BA" : ViewParts.Glyph, 11, Ui.TextSecondary), scope).Id("scope-chip").Margin(6, 0, 0, 0),
                 clear.Margin(4, 0, 0, 0));
             scopeRow.VerticalAlignment = VerticalAlignment.Center;
             header.Children.Add(scopeRow);
@@ -476,7 +485,9 @@ public sealed class ProjectView
             Model.Labels.Select(label => (label.Name, label.Id)),
             () => Model.LabelFilter, next => Model.LabelFilter = next, enabled: Model.Labels.Count > 0, itemGroup: "label"));
         bar.Children.Add(FilterDivider());
-        bar.Children.Add(ModuleFilterButton());
+        bar.Children.Add(MultiFilter("Module", "\uE7B8", "module",
+            Model.Modules.Select(module => (module.Name, module.Id)),
+            () => Model.ModulesFilter, next => Model.ModulesFilter = next, enabled: Model.Modules.Count > 0));
         if (Model.SelectedProject is { } project && Model.ShowsPeople(project.Id))
         {
             bar.Children.Add(FilterDivider());
@@ -484,6 +495,16 @@ public sealed class ProjectView
                 Model.PeopleIn(project.Id).Select(member => (member.IsMe ? $"{member.Name} (you)" : member.Name, member.Id)).Append(("No one", "")),
                 () => Model.PersonFilter, next => Model.PersonFilter = next, enabled: true));
         }
+        bar.Children.Add(FilterDivider());
+        bar.Children.Add(MultiFilter("Due date", "\uE787", "due",
+            Enum.GetValues<DueWindow>().Select(due => (DueTitle(due), due)),
+            () => Model.DueFilter, next => Model.DueFilter = next, enabled: true));
+        bar.Children.Add(FilterDivider());
+        bar.Children.Add(MultiFilter("State", "\uF16A", "state",
+            Names.BoardKinds.Prepend(TaskStatus.Backlog).Select(status => (status.Title(), status)),
+            () => Model.StatusFilter, next => Model.StatusFilter = next, enabled: true));
+        bar.Children.Add(FilterDivider());
+        bar.Children.Add(MoreFilters());
 
         return new Border
         {
@@ -550,53 +571,26 @@ public sealed class ProjectView
         return button;
     }
 
-    private Button ModuleFilterButton()
+    /// Words, only blocked items, and saving the filter as a view.
+    private Button MoreFilters()
     {
-        var enabled = Model.Modules.Count > 0;
-        var active = Model.ModuleFilter is not null;
-        var button = FilterButton("Module", "\uE7B8", "module", active, enabled);
-        if (!enabled) return button;
-
-        var flyout = FilterFlyout();
-        var list = Ui.Column(2);
-        Button clear = null!;
-        void SyncClear() => clear.IsEnabled = Model.ModuleFilter is not null;
-
-        void AddOption(string label, string? moduleId, string optionId)
-        {
-            var radio = new RadioButton
-            {
-                Content = label,
-                GroupName = "filter-module-group",
-                IsChecked = Equals(Model.ModuleFilter, moduleId),
-                MinHeight = 30,
-            }.Id(optionId);
-            radio.Click += (_, _) =>
-            {
-                Model.ModuleFilter = moduleId;
-                SyncClear();
-            };
-            list.Children.Add(radio);
-        }
-
-        AddOption("Any module", null, "filter-module-any");
-        foreach (var module in Model.Modules) AddOption(module.Name, module.Id, $"filter-module-{module.Id}");
-
-        clear = Ui.Button("Clear filter", () =>
-        {
-            Model.ModuleFilter = null;
-            flyout.Hide();
-        }, glyph: "\uE894").Id("filter-module-clear");
-        clear.IsEnabled = active;
-
-        var viewport = Ui.Scroll(list);
-        viewport.MaxHeight = 320;
-        var panel = Ui.Column(10, Ui.BodyStrong("Module"), viewport, new Border { Height = 1, Background = Ui.Divider }, clear);
-        panel.Width = 220;
-        flyout.Content = panel.Id("filter-module-panel", "Module filter");
-        button.Flyout = flyout;
+        var button = FilterButton("Words and views", "\uE712", "more", Model.Filter.Blocked || Model.Filter.Words.Length > 0, enabled: true);
+        var save = Ui.Item("Save View…", Model.BeginSavingView, ViewParts.Glyph, "filter-save-view", Model.CanSaveView);
+        button.Flyout = Ui.Menu(
+            Ui.Toggle("Only Blocked", Model.Filter.Blocked, on => Model.Filter = Model.Filter with { Blocked = on }),
+            Ui.Item("Filter by Words…", () => Model.IsFilteringByWords = true, "\uE721", "filter-words"),
+            save,
+            Ui.Item("Clear All Filters", Model.ClearFilters, "\uE894", "filter-clear-all", Model.HasActiveFilters));
         return button;
     }
+
+    private static string DueTitle(DueWindow due) => due switch
+    {
+        DueWindow.Late => "Late",
+        DueWindow.Today => "Today",
+        DueWindow.Week => "In the next 7 days",
+        _ => "No due date",
+    };
 
     private static Button FilterButton(string title, string glyph, string id, bool active, bool enabled)
     {

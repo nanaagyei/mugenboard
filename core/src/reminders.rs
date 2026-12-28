@@ -84,7 +84,7 @@ fn day_of(date: &str) -> Option<i64> {
     Some(days_from_civil(parts.next()??, parts.next()?? as u32, parts.next()?? as u32))
 }
 
-fn date_of(day: i64) -> String {
+pub(crate) fn date_of(day: i64) -> String {
     let (year, month, day) = civil_from_days(day);
     format!("{year:04}-{month:02}-{day:02}")
 }

@@ -58,6 +58,15 @@ struct PaletteCommand: Identifiable {
                                            shortcut: "⌥⌘R", keywords: "sync now") { $0.runAllConnectors() })
         }
 
+        if model.canSaveView {
+            commands.append(PaletteCommand(id: "save-view", title: "Save View…", symbol: "bookmark", shortcut: "⇧⌘V",
+                                           keywords: "filter keep") { $0.beginSavingView() })
+        }
+        for view in (try? model.store.views(projectId: nil)) ?? [] {
+            commands.append(PaletteCommand(id: "view-\(view.id)", title: view.name, symbol: "line.3.horizontal.decrease",
+                                           keywords: "view filter") { $0.show(view) })
+        }
+
         for (index, style) in HomeStyle.allCases.enumerated() {
             commands.append(PaletteCommand(id: "home-\(style)", title: "Home Page: \(style.title)", symbol: style.symbol,
                                            shortcut: "⌃⌘\(index + 1)", keywords: "today overview dashboard layout") {

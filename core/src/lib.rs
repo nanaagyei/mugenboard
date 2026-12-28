@@ -27,6 +27,7 @@ mod search;
 pub mod share;
 mod store;
 mod transfer;
+pub mod views;
 pub mod worktree;
 
 pub use attachments::AttachmentCopies;

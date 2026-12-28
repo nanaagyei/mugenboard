@@ -120,7 +120,7 @@ private struct ProjectHeader: View {
     }
 
     private var hasChips: Bool {
-        model.projectTab == .workItems && (model.moduleFilter != nil || model.gitHub.links[project.id]?.problem != nil
+        model.projectTab == .workItems && (model.openView != nil || model.moduleFilter != nil || !model.filter.words.isEmpty || model.gitHub.links[project.id]?.problem != nil
             || (layout == .kanban && swimlanes != .none))
     }
 
@@ -235,12 +235,18 @@ struct WorkItemsView: View {
     }
 }
 
-/// Shows the module or label the work items are narrowed to, with a button to clear it.
+/// Shows the view, module, or words the work items are narrowed to, with a button to clear it.
 private struct ActiveScopeChips: View {
     let model: AppModel
 
     var body: some View {
-        if let id = model.moduleFilter, let module = model.modules.first(where: { $0.id == id }) {
+        if let view = model.openView {
+            scope(view.isPartial ? "exclamationmark.triangle" : "line.3.horizontal.decrease", view.name) { model.clearFilters() }
+                .help(view.isPartial ? AppModel.partialViewNote : view.name)
+        } else if !model.filter.words.isEmpty {
+            scope("text.magnifyingglass", model.filter.words) { model.filter.words = "" }
+        }
+        if model.openView == nil, let id = model.moduleFilter, let module = model.modules.first(where: { $0.id == id }) {
             scope("shippingbox", module.name) { model.moduleFilter = nil }
         }
     }
@@ -340,7 +346,13 @@ private struct FilterControls: View {
                 }
                 modules
                 separator
+                due
+                separator
+                states
+                separator
                 blocked
+                separator
+                viewMenu
             }
             .padding(.horizontal, 3)
             .liquidGlass(in: Capsule(), interactive: true)
@@ -368,7 +380,11 @@ private struct FilterControls: View {
         labels
         if showsPeople { people }
         modules
+        due
+        states
         blocked
+        Divider()
+        viewItems
     }
 
     private var kinds: some View {
@@ -418,14 +434,12 @@ private struct FilterControls: View {
     }
 
     private var modules: some View {
-        filter("Module", symbol: "shippingbox", isActive: model.moduleFilter != nil, clear: {
-            model.moduleFilter = nil
+        filter("Module", symbol: "shippingbox", isActive: !model.modulesFilter.isEmpty, clear: {
+            model.modulesFilter = []
         }) {
-            Picker("Module", selection: $model.moduleFilter) {
-                Text("Any").tag(String?.none)
-                ForEach(model.modules, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            ForEach(model.modules, id: \.id) { module in
+                Toggle(module.name, isOn: membership(\.modulesFilter, module.id))
             }
-            .pickerStyle(.inline)
         }
         .disabled(model.modules.isEmpty)
     }
@@ -436,6 +450,42 @@ private struct FilterControls: View {
         }) {
             Toggle("Only Blocked", isOn: $model.showsOnlyBlocked)
         }
+    }
+
+    private var due: some View {
+        filter("Due", symbol: "calendar", isActive: !model.dueFilter.isEmpty, clear: {
+            model.dueFilter = []
+        }) {
+            ForEach(DueWindow.all, id: \.self) { window in
+                Toggle(window.title, isOn: membership(\.dueFilter, window))
+            }
+        }
+    }
+
+    private var states: some View {
+        filter("State", symbol: "circle.lefthalf.filled", isActive: !model.statusFilter.isEmpty, clear: {
+            model.statusFilter = []
+        }) {
+            ForEach([TaskStatus.backlog] + TaskStatus.boardKinds, id: \.self) { status in
+                Toggle(status.title, isOn: membership(\.statusFilter, status))
+            }
+        }
+    }
+
+    /// Words, and what to do with the whole filter.
+    private var viewMenu: some View {
+        filter("Words and views", symbol: "bookmark", isActive: !model.filter.words.isEmpty, clear: {
+            model.filter.words = ""
+        }) {
+            viewItems
+        }
+    }
+
+    @ViewBuilder
+    private var viewItems: some View {
+        Button("Filter by Words…") { model.isFilteringByWords = true }
+        Button("Save View…") { model.beginSavingView() }
+            .disabled(!model.canSaveView)
     }
 
     private var separator: some View {

@@ -212,6 +212,7 @@ private struct SpacePage: View {
                 JoiningRows(model: model)
 
                 PinnedSection(model: model, project: project)
+                ViewsSection(model: model, project: project)
 
                 if showsPlanning && !modules.isEmpty {
                     SidebarSection(model: model, id: "modules", title: "Modules") {
@@ -219,7 +220,7 @@ private struct SpacePage: View {
                             SidebarRow(
                                 title: module.name,
                                 symbol: "shippingbox",
-                                isSelected: isOpen && model.projectTab == .workItems && model.moduleFilter == module.id
+                                isSelected: isOpen && model.projectTab == .workItems && model.moduleFilter == module.id && model.openView == nil
                             ) {
                                 openFiltered { model.showWorkItems(module: module) }
                             }
@@ -236,7 +237,7 @@ private struct SpacePage: View {
                                 title: label.name,
                                 symbol: "circle.fill",
                                 tint: Palette.color(label.color),
-                                isSelected: isOpen && model.projectTab == .workItems && model.labelFilter == [label.id]
+                                isSelected: isOpen && model.projectTab == .workItems && model.labelFilter == [label.id] && model.openView == nil
                             ) {
                                 openFiltered { model.showWorkItems(label: label) }
                             }
@@ -279,12 +280,13 @@ private struct SpacePage: View {
 
     private func isSelected(_ tab: ProjectTab) -> Bool {
         guard isOpen, model.projectTab == tab else { return false }
-        return tab != .workItems || (model.moduleFilter == nil && model.labelFilter.isEmpty)
+        return tab != .workItems || (model.moduleFilter == nil && model.labelFilter.isEmpty && model.openView == nil)
     }
 
     private func open(_ tab: ProjectTab) {
         model.destination = .project(project.id)
         if tab == .workItems {
+            if model.openView != nil { model.clearFilters() }
             model.labelFilter = []
             model.moduleFilter = nil
         }

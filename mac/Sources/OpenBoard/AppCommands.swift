@@ -144,6 +144,12 @@ struct AppCommands: Commands {
             Button("Mark Changes as Read") { model?.markNewsRead() }
                 .keyboardShortcut("u", modifiers: [.command, .option])
                 .disabled(model?.news.news.entries.isEmpty ?? true)
+            Button("Filter by Words…") { model?.isFilteringByWords = true }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(!hasProject || model?.projectTab != .workItems)
+            Button("Save View…") { model?.beginSavingView() }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
+                .disabled(model?.canSaveView != true)
             Divider()
             Button("Next Project") {
                 if let model { model.pager.showAdjacent(1, model: model) }

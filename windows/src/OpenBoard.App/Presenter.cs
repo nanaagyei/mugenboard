@@ -53,6 +53,9 @@ public sealed class Presenter
         Presentation.AddLink => $"add-link:{Model.TaskAddingLink?.Id}",
         Presentation.ModuleEditor => $"module:{Model.ModuleBeingEdited?.Id}",
         Presentation.NewModule => "new-module",
+        Presentation.SaveView => $"save-view:{Model.ViewBeingSaved?.View.Id}",
+        Presentation.ViewDeletion => $"delete-view:{Model.ViewPendingDeletion?.Id}",
+        Presentation.FilterWords => "filter-words",
         Presentation.ConnectorQuestion => $"connector:{Model.ConnectorAsking?.Id}",
         Presentation.GitHub => $"github:{Model.GitHubProject?.Id}",
         Presentation.StartWork => $"start-work:{Model.TaskStartingWork?.Id}",
@@ -97,6 +100,9 @@ public sealed class Presenter
         Presentation.TaskDeletion when Model.TaskPendingDeletion is { } task => Dialogs.DeleteTask(shell, task),
         Presentation.AddLink when Model.TaskAddingLink is { } task => Dialogs.AddLink(shell, task),
         Presentation.ModuleEditor when Model.ModuleBeingEdited is { } module => Dialogs.ModuleEditor(shell, module, isNew: false),
+        Presentation.SaveView when Model.ViewBeingSaved is { } draft => ViewParts.Save(Model, draft),
+        Presentation.ViewDeletion when Model.ViewPendingDeletion is { } view => Dialogs.DeleteView(shell, view),
+        Presentation.FilterWords => ViewParts.Words(Model),
         Presentation.NewModule when Model.SelectedProject is { } project =>
             Dialogs.ModuleEditor(shell, new Module { ProjectId = project.Id }, isNew: true),
         Presentation.ConnectorQuestion when Model.ConnectorAsking is { Question: { } question } connector =>
@@ -168,6 +174,9 @@ public sealed class Presenter
             case "delete-task": Model.TaskPendingDeletion = null; break;
             case "add-link": Model.TaskAddingLink = null; break;
             case "module": Model.ModuleBeingEdited = null; break;
+            case "save-view": Model.ViewBeingSaved = null; break;
+            case "delete-view": Model.ViewPendingDeletion = null; break;
+            case "filter-words": Model.IsFilteringByWords = false; break;
             case "new-module": Model.IsCreatingModule = false; break;
             case "connector": Model.ConnectorAsking = null; break;
             case "github": Model.GitHubProject = null; break;

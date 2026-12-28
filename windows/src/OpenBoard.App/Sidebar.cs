@@ -189,7 +189,7 @@ public sealed class SidebarView
             .Append('|').Append(Model.HasInbox).Append(Model.Inbox.Unread)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
             .Append('|').Append(SharingSignature()).Append('|').Append(Model.News.Entries.Count)
-            .Append('|').Append(Model.ModuleFilter).Append('|');
+            .Append('|').Append(Model.ModuleFilter).Append(Model.OpenView?.Id).Append('|');
         foreach (var lf in Model.LabelFilter.OrderBy(id => id, StringComparer.Ordinal)) parts.Append(lf).Append(',');
         parts.Append('|');
         foreach (var p in Model.Projects)
@@ -205,6 +205,7 @@ public sealed class SidebarView
                 var kind = item.Task?.Kind.ToString() ?? "";
                 parts.Append("P").Append(item.Pin.Id).Append(':').Append(title).Append(':').Append(kind).Append(selected ? '*' : '.');
             }
+            foreach (var v in Model.ViewsFor(currentId)) parts.Append("V").Append(v.Id).Append(':').Append(v.Name).Append(v.IsPartial).Append(';');
             foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Id).Append(':').Append(m.Name).Append(';');
             foreach (var l in Model.LabelsFor(currentId)) parts.Append("L").Append(l.Id).Append(':').Append(l.Name).Append(':').Append(l.Color).Append(';');
         }
@@ -319,6 +320,17 @@ public sealed class SidebarView
         {
             column.Children.Add(Section("pinned", "Pinned", pinned.Select(item => PinnedRow(project, item)).ToList()));
         }
+        var views = Model.ViewsFor(project.Id);
+        if (views.Count > 0)
+        {
+            column.Children.Add(Section("views", "Views", views.Select(view =>
+            {
+                var row = NavItem(view.IsPartial ? "\uE7BA" : ViewParts.Glyph, view.Name, Model.OpenView?.Id == view.Id, () => Model.Show(view),
+                    $"sidebar-view-{view.Name}", view.ProjectId is null ? Ui.Text("All projects", 12, null, secondaryInk) : null);
+                row.ContextFlyout = ViewParts.Menu(Model, view);
+                return view.IsPartial ? row.Tip(SavedView.PartialNote) : row;
+            }).ToList()));
+        }
         if (shell.Settings.Bool(SettingKey.SidebarShowsPlanning))
         {
             var modules = Model.ModulesFor(project.Id);
@@ -326,7 +338,7 @@ public sealed class SidebarView
             {
                 column.Children.Add(Section("modules", "Modules", modules.Select(module =>
                 {
-                    var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.ModuleFilter == module.Id;
+                    var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.ModuleFilter == module.Id && Model.OpenView is null;
                     var row = NavItem("", module.Name, selected, () =>
                     {
                         Model.Destination = Destination.Project(project.Id);
@@ -341,7 +353,7 @@ public sealed class SidebarView
             {
                 column.Children.Add(Section("labels", "Labels", labels.Select(label =>
                 {
-                    var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.LabelFilter.Count == 1 && Model.LabelFilter.Contains(label.Id);
+                    var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.LabelFilter.Count == 1 && Model.LabelFilter.Contains(label.Id) && Model.OpenView is null;
                     return NavItem("", label.Name, selected, () =>
                     {
                         Model.Destination = Destination.Project(project.Id);

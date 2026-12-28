@@ -138,6 +138,7 @@ enum SnapshotRunner {
         await setUpConnectors(model: model, window: window, output: output)
         await captureGitHub(model: model, window: window, output: output)
         await captureAgentRuns(model: model, window: window, output: output)
+        await captureViews(model: model, window: window, output: output)
         await capturePeople(model: model, window: window, output: output)
         await captureSharing(model: model, window: window, output: output)
         if let project = model.projects.first {

@@ -274,6 +274,8 @@ private struct PageCard: View {
             AgentsPage(model: model)
         case .inbox:
             InboxPage(model: model)
+        case .view:
+            SavedViewPage(model: model)
         case .home, nil:
             HomeView(model: model)
         }
@@ -406,6 +408,7 @@ private struct PlanningEditors: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(ViewPrompts(model: model))
             .sheet(isPresented: $model.isCreatingModule) {
                 if let project = model.selectedProject {
                     ModuleEditor(model: model, module: ModuleEditor.blank(for: project), isNew: true)

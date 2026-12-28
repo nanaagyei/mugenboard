@@ -8,6 +8,8 @@ enum Destination: Hashable {
     case agents
     /// What others did that is for the person here, in every project.
     case inbox
+    /// A saved view of all projects, by id.
+    case view(String)
     case project(String)
 }
 
@@ -179,14 +181,54 @@ final class AppModel {
     /// The project the sidebar showed last, kept while Home is open.
     private var lastSpaceID: String?
 
-    var priorityFilter: Set<Priority> = []
-    var labelFilter: Set<String> = []
-    var kindFilter: Set<TaskKind> = []
-    var moduleFilter: String?
+    /// What the board is narrowed to. The core decides what passes (`passingTaskIDs`).
+    var filter: TaskFilter = .none {
+        didSet { if filter != oldValue { reloadPassing() } }
+    }
+    /// The project's items that pass the filter, or nil while none is set.
+    private(set) var passingTaskIDs: Set<String>?
+    /// The open project's saved views, then those of all projects.
+    private(set) var views: [SavedView] = []
+
+    var priorityFilter: Set<Priority> {
+        get { Set(filter.priorities) }
+        set { filter.priorities = Array(newValue) }
+    }
+    var labelFilter: Set<String> {
+        get { Set(filter.labelIds) }
+        set { filter.labelIds = newValue.sorted() }
+    }
+    var kindFilter: Set<TaskKind> {
+        get { Set(filter.kinds) }
+        set { filter.kinds = Array(newValue) }
+    }
+    var modulesFilter: Set<String> {
+        get { Set(filter.moduleIds) }
+        set { filter.moduleIds = newValue.sorted() }
+    }
+    /// The module, while the board shows just one.
+    var moduleFilter: String? {
+        get { filter.moduleIds.count == 1 ? filter.moduleIds.first : nil }
+        set { filter.moduleIds = newValue.map { [$0] } ?? [] }
+    }
     /// Member ids; an empty one stands for unassigned work items.
-    var personFilter: Set<String> = []
+    var personFilter: Set<String> {
+        get { Set(filter.people) }
+        set { filter.people = newValue.sorted() }
+    }
+    var statusFilter: Set<TaskStatus> {
+        get { Set(filter.statuses) }
+        set { filter.statuses = Array(newValue) }
+    }
+    var dueFilter: Set<DueWindow> {
+        get { Set(filter.due) }
+        set { filter.due = Array(newValue) }
+    }
     /// Only items that wait for another one.
-    var showsOnlyBlocked = false
+    var showsOnlyBlocked: Bool {
+        get { filter.blocked }
+        set { filter.blocked = newValue }
+    }
 
     var isSidebarVisible = true
     var isFullScreen = false
@@ -268,6 +310,16 @@ final class AppModel {
     }
     var moduleBeingEdited: Module? {
         didSet { if moduleBeingEdited != nil { opened(.moduleEditor) } }
+    }
+    /// The view that is being named, new or old.
+    var viewBeingSaved: ViewDraft? {
+        didSet { if viewBeingSaved != nil { opened(.savedView) } }
+    }
+    var viewPendingDeletion: SavedView? {
+        didSet { if viewPendingDeletion != nil { opened(.viewDeletion) } }
+    }
+    var isFilteringByWords = false {
+        didSet { if isFilteringByWords { opened(.filterWords) } }
     }
     var isCreatingModule = false {
         didSet { if isCreatingModule { opened(.newModule) } }
@@ -546,7 +598,7 @@ final class AppModel {
             modules = attempt { try store.modules(projectId: id) } ?? []
             tasks = attempt { try store.tasks(projectId: id) } ?? []
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: id) } ?? [])
-        case .home, .agents, .inbox, nil:
+        case .home, .agents, .inbox, .view, nil:
             lanes = []
             labels = []
             modules = []
@@ -557,8 +609,10 @@ final class AppModel {
         agents.reloadRuns()
         sharing.reload()
         reloadPeople()
-        labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
-        if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
+        let shownViews = attempt { try store.views(projectId: selectedProject?.id) } ?? []
+        if shownViews != views { views = shownViews }
+        dropStaleFilters()
+        reloadPassing()
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
@@ -571,9 +625,16 @@ final class AppModel {
         let everyone = attempt { try store.members(projectId: nil) } ?? []
         if everyone != people { people = everyone }
         if let saved = attempt({ try store.profile() }), saved != profile { profile = saved }
-        // One missing from the board's people was removed since.
+    }
+
+    /// Takes what was deleted since out of the filter. An open view keeps its filter: without the label
+    /// it was about it would show everything.
+    private func dropStaleFilters() {
+        guard hasActiveFilters, openView == nil else { return }
+        labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
+        modulesFilter = modulesFilter.filter { id in modules.contains { $0.id == id } }
         let here = Set(people.filter { $0.projectId == selectedProject?.id && $0.state == .active }.map(\.id))
-        personFilter = personFilter.filter { $0.isEmpty || here.contains($0) }
+        personFilter = personFilter.filter { $0.isEmpty || $0 == "me" || here.contains($0) }
     }
 
     /// Opens a task from anywhere (Home, search): its project's work items, with the task in the inspector.
@@ -586,28 +647,27 @@ final class AppModel {
 
     // MARK: Filters
 
-    var hasActiveFilters: Bool {
-        !priorityFilter.isEmpty || !labelFilter.isEmpty || !kindFilter.isEmpty || moduleFilter != nil
-            || !personFilter.isEmpty || showsOnlyBlocked
-    }
+    var hasActiveFilters: Bool { filter != .none }
 
-    func clearFilters() {
-        priorityFilter = []
-        labelFilter = []
-        kindFilter = []
-        moduleFilter = nil
-        personFilter = []
-        showsOnlyBlocked = false
-    }
+    func clearFilters() { filter = .none }
 
     func matchesFilters(_ task: TaskItem) -> Bool {
-        if !priorityFilter.isEmpty, !priorityFilter.contains(task.priority) { return false }
-        if !labelFilter.isEmpty, labelFilter.isDisjoint(with: task.labelIds) { return false }
-        if !kindFilter.isEmpty, !kindFilter.contains(task.kind) { return false }
-        if let moduleFilter, task.moduleId != moduleFilter { return false }
-        if !personFilter.isEmpty, !personFilter.contains(task.assigneeId ?? "") { return false }
-        if showsOnlyBlocked, !blockedTaskIDs.contains(task.id) { return false }
-        return true
+        passingTaskIDs?.contains(task.id) ?? true
+    }
+
+    private func reloadPassing() {
+        guard hasActiveFilters, let project = selectedProject else {
+            if passingTaskIDs != nil { passingTaskIDs = nil }
+            return
+        }
+        passingTaskIDs = Set(attempt { try store.filterTasks(projectId: project.id, filter: filter) } ?? [])
+    }
+
+    /// The view that is open: its filter is on, or its page shows.
+    var openView: SavedView? {
+        if case .view(let id) = destination { return views.first { $0.id == id } }
+        guard hasActiveFilters, projectTab == .workItems, selectedProject != nil else { return nil }
+        return views.first { $0.projectId != nil && isSameFilter(one: $0.filter, other: filter) }
     }
 
     /// Shows the work items of one module or label.
@@ -653,6 +713,7 @@ final class AppModel {
         if statusChanged {
             reloadBlockedTaskIDs()
         }
+        reloadPassing()
     }
 
     private func reloadBlockedTaskIDs() {
@@ -693,6 +754,7 @@ final class AppModel {
         } else if statusChanged {
             reloadBlockedTaskIDs()
         }
+        reloadPassing()
     }
 
     // MARK: One thing open at a time
@@ -701,7 +763,7 @@ final class AppModel {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, commentDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
-        case name, sharing
+        case name, sharing, savedView, viewDeletion, filterWords
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -740,6 +802,9 @@ final class AppModel {
         if kept != .gitHubNotice { gitHubNotice = nil }
         if kept != .name { taskWaitingForName = nil }
         if kept != .sharing { sharingSheet = nil }
+        if kept != .savedView { viewBeingSaved = nil }
+        if kept != .viewDeletion { viewPendingDeletion = nil }
+        if kept != .filterWords { isFilteringByWords = false }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -751,7 +816,7 @@ final class AppModel {
             || taskPendingDeletion != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
-            || sharingSheet != nil || errorMessage != nil
+            || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

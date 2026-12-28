@@ -113,6 +113,9 @@ public static class Commands
             C("home", "Home", "", VirtualKey.Number0, Ctrl, Always, () => model.Destination = Destination.Home),
             C("inbox", "Inbox", InboxView.Glyph, VirtualKey.N, CtrlAlt, () => model.HasInbox, model.ShowInbox),
             C("agents", "Agents", AgentParts.Glyph, VirtualKey.J, CtrlShift, Always, () => model.Destination = Destination.Agents),
+            C("filter-words", "Filter by Words…", "\uE721", VirtualKey.F, CtrlShift, () => HasProject() && model.ProjectTab == ProjectTab.WorkItems,
+                () => model.IsFilteringByWords = true),
+            C("save-view", "Save View…", ViewParts.Glyph, VirtualKey.V, CtrlShift, () => model.CanSaveView, model.BeginSavingView),
         };
         for (var index = 0; index < ProjectTabs.All.Length; index++)
         {

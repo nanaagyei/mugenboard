@@ -68,6 +68,13 @@ public sealed class ProjectStore : IDisposable
     public bool SeeInbox(long through) => Call<bool>("see_inbox", new { through });
     public bool SeeInboxEntry(long id) => Call<bool>("see_inbox_entry", new { id });
 
+    public List<string> FilterTasks(string? projectId, TaskFilter filter) => Call<List<string>>("filter_tasks", new { project_id = projectId, filter });
+    public List<SavedView> Views(string? projectId) => Call<List<SavedView>>("views", new { project_id = projectId });
+    public List<TaskItem> ViewTasks(string id) => Call<List<TaskItem>>("view_tasks", new { id });
+    public SavedView SaveView(SavedView view) => Call<SavedView>("save_view", new { view });
+    public bool DeleteView(string id) => Call<bool>("delete_view", new { id });
+    public bool MoveView(string id, int index) => Call<bool>("move_view", new { id, index });
+
     public ReminderSettings ReminderSettings() => Call<ReminderSettings>("reminder_settings", null);
     public bool SetReminderSettings(ReminderSettings settings) => Call<bool>("set_reminder_settings", new { settings });
     public TaskReminder? TaskReminder(string taskId) => CallOptional<TaskReminder>("task_reminder", new { task_id = taskId });
