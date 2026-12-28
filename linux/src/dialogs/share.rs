@@ -419,7 +419,8 @@ impl Join {
         name.set_placeholder_text(Some("What the others see"));
         self.slot.append(&field("Your name", &name));
         self.slot.append(&ui::wrapped(
-            "Everyone in the project sees what you do in it. They see none of your other projects.",
+            "Everyone in the project sees what you do in it and gets the files you attach. They see none of your other \
+             projects.",
             "dim small",
             WIDE,
         ));

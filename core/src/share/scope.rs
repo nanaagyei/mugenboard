@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
 use super::circle::Circle;
-use super::{clash, shared};
+use super::{clash, files, shared};
 use crate::apply::{self, Line, Refusal, Shown, Summary, Unreadable};
 use crate::comments;
 use crate::db;
@@ -47,7 +47,7 @@ struct Kind {
     home: &'static [&'static str],
 }
 
-static KINDS: [Kind; 10] = [
+static KINDS: [Kind; 11] = [
     Kind {
         entity: "project",
         fixed: &["id", "created_at"],
@@ -105,7 +105,13 @@ static KINDS: [Kind; 10] = [
         open: &["text", "edited_at"],
         home: &[],
     },
-    // Made and removed, never changed.
+    // Made and removed, never changed, like links. The file itself travels apart (`files`).
+    Kind {
+        entity: "attachment",
+        fixed: &["id", "task_id", "filename", "storage_key", "size_bytes", "created_at", "file", "key", "hash"],
+        open: &[],
+        home: &[],
+    },
     Kind {
         entity: "link",
         fixed: &["id", "source_item", "kind", "target_item", "target_ref", "created_at"],
@@ -158,6 +164,9 @@ fn home(conn: &Connection, entity: &str, id: &str) -> Result<Option<String>, Cor
         "comment" => {
             "SELECT comment.project_id FROM comment JOIN task ON task.id = comment.task_id
              WHERE comment.id = ?1 AND task.project_id = comment.project_id"
+        }
+        "attachment" => {
+            "SELECT task.project_id FROM attachment JOIN task ON task.id = attachment.task_id WHERE attachment.id = ?1"
         }
         "link" => {
             "SELECT source.project_id FROM item_link link
@@ -358,6 +367,9 @@ impl<'a> Outgoing<'a> {
             for link in db::item_links(self.conn, Some(&line.entity_id))? {
                 self.batch.rows.insert(row_key("link", &link.id), None);
             }
+            for file in files::offered(self.conn, &line.entity_id)? {
+                self.batch.rows.insert(row_key("attachment", &file), None);
+            }
             self.copy("task", &line.entity_id)?;
         }
         Ok(())
@@ -444,6 +456,12 @@ impl<'a> Outgoing<'a> {
         let line = self.line(&clock, "/gone", at, &key.0, &key.1, "delete");
         self.batch.lines.push(line);
         self.batch.rows.insert(key.clone(), None);
+        // Should it come back, its files come with it.
+        if key.0 == "task" {
+            for file in db::attachments(self.conn, Some(&key.1))? {
+                self.batch.rows.insert(row_key("attachment", &file.id), None);
+            }
+        }
         Ok(())
     }
 
@@ -544,6 +562,11 @@ impl<'a> Outgoing<'a> {
                 && self.ends_known(&link.id)?
             {
                 self.copy("link", &link.id)?;
+            }
+        }
+        for file in files::offered(self.conn, id)? {
+            if self.known(&row_key("attachment", &file))?.is_none() {
+                self.copy("attachment", &file)?;
             }
         }
         for comment in comments::rows(self.conn, Some(id))? {
@@ -897,6 +920,32 @@ fn catch_up(conn: &Connection, circle: &Circle, task: &str, summary: &mut Summar
             feed::bump_clock(conn, &line.entity, task, &line.field, &line.clock)?;
         }
     }
+    // Files someone attached, and whoever restored it hadn't heard of. One of this computer that never
+    // went out was deleted with the task before anyone knew of it.
+    let attached = discard::lines(
+        conn,
+        "entity = 'attachment' AND op = 'create' AND json_extract(new, '$.task_id') = ?1 ORDER BY clock DESC",
+        params![task],
+    )?;
+    for (_, line) in attached {
+        let removed: bool = conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM change_feed WHERE entity = 'attachment' AND entity_id = ?1 AND op = 'delete')",
+            )?
+            .query_row([&line.entity_id], |row| row.get(0))?;
+        let told: bool = conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM share_row WHERE project_id = ?1 AND entity = 'attachment' AND entity_id = ?2)",
+            )?
+            .query_row([&circle.project_id, &line.entity_id], |row| row.get(0))?;
+        if told
+            && line.project_id == circle.project_id
+            && !removed
+            && !apply::exists(conn, "attachment", &line.entity_id)?
+        {
+            apply::create(conn, &line, summary)?;
+        }
+    }
     // Its comments went with it here, and nobody else sends them again but their authors.
     let written = discard::lines(
         conn,
@@ -1147,6 +1196,14 @@ fn judge(
                     }
                 }
                 "assignee" => return Ok(refused(HOME)),
+                "attachment" => {
+                    let task = row.get("task_id").and_then(Value::as_str).unwrap_or_default();
+                    if !is_in(conn, project_id, "task", task)? {
+                        let was_here =
+                            !apply::exists(conn, "task", task)? && !feed::whole_clock(conn, "task", task)?.is_empty();
+                        return Ok(if was_here { Err(Turned::Later) } else { refused(OUTSIDE) });
+                    }
+                }
                 "comment" => {
                     if row.get("project_id").and_then(Value::as_str) != Some(project_id) {
                         return Ok(refused(OUTSIDE));
@@ -1318,4 +1375,4 @@ fn take_waiting(conn: &Connection, circle: &Circle) -> Result<Vec<Value>, CoreEr
 
 #[cfg(test)]
 #[path = "tests.rs"]
-mod tests;
+pub(in crate::share) mod tests;

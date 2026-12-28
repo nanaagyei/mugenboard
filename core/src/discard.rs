@@ -35,7 +35,11 @@ const REASON: &str = "Made here while this device wasn't syncing; discarded inst
 pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreError> {
     db::in_write(conn, || {
         let device = db::device_id(conn)?;
-        let ours = lines(conn, "seq > ?1 AND origin = '' AND device = ?2 ORDER BY seq", params![after, device])?;
+        let ours = lines(
+            conn,
+            "seq > ?1 AND origin = '' AND device = ?2 AND entity != 'attachment' ORDER BY seq",
+            params![after, device],
+        )?;
         let Some(first) = ours.first().map(|(seq, _)| *seq) else { return Ok(Discarded::default()) };
         let came_in: bool = conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM change_feed WHERE seq > ?1 AND origin != '')",
@@ -105,7 +109,10 @@ pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreEr
              WHERE task_id IN (SELECT id FROM task WHERE project_id IN (SELECT id FROM temp.rebuilt));",
         )?;
 
-        conn.execute("DELETE FROM change_feed WHERE seq > ?1 AND origin = '' AND device = ?2", params![after, device])?;
+        conn.execute(
+            "DELETE FROM change_feed WHERE seq > ?1 AND origin = '' AND device = ?2 AND entity != 'attachment'",
+            params![after, device],
+        )?;
         let mut result = Discarded { discarded: ours.len() as u32, ..Discarded::default() };
         let mut touched: BTreeSet<(String, String)> = BTreeSet::new();
         {

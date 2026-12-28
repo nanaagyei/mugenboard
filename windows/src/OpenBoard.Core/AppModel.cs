@@ -398,6 +398,12 @@ public sealed partial class AppModel : INotifyPropertyChanged
         catch (CoreException) { return new List<Attachment>(); }
     }
 
+    public Dictionary<string, AttachmentNote> AttachmentNotesFor(string taskId)
+    {
+        try { return Store.AttachmentNotes(taskId).ToDictionary(note => note.Id); }
+        catch (CoreException) { return new Dictionary<string, AttachmentNote>(); }
+    }
+
     public Attachment? AddAttachment(string taskId, string sourcePath, string? filename = null)
     {
         var added = Attempt(() => Store.AddAttachment(taskId, sourcePath, filename));

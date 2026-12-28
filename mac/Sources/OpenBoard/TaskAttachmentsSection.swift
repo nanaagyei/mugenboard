@@ -16,6 +16,7 @@ struct TaskAttachmentsSection: View {
 
     var body: some View {
         let items = model.attachments(for: task.id)
+        let notes = model.attachmentNotes(for: task.id)
         GlassGroup {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -44,7 +45,7 @@ struct TaskAttachmentsSection: View {
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(items, id: \.id) { attachment in
-                            AttachmentRow(model: model, attachment: attachment)
+                            AttachmentRow(model: model, attachment: attachment, said: notes[attachment.id])
                         }
                     }
                 }
@@ -120,14 +121,18 @@ struct TaskAttachmentsSection: View {
 private struct AttachmentRow: View {
     let model: AppModel
     let attachment: Attachment
+    let said: AttachmentNote?
 
     var body: some View {
         let location = model.attachmentLocation(id: attachment.id)
         let isAvailable: Bool = if case .available = location { true } else { false }
         let sizeText = ByteCountFormatter.string(fromByteCount: attachment.sizeBytes, countStyle: .file)
+        let note = said?.note ?? ""
+        // A file from someone else that could run as a program is only shown in Finder.
+        let opens = isAvailable && said?.opens != false
         let unavailableHelp: String = switch location {
-        case .available: ""
-        case .missing: "The file is missing from the attachments folder."
+        case .available: note
+        case .missing: note.isEmpty ? "The file is missing from the attachments folder." : note
         case .unavailable(let message): message
         }
 
@@ -139,7 +144,8 @@ private struct AttachmentRow: View {
                     AttachmentThumbnail(
                         storageKey: attachment.storageKey,
                         mimeType: attachment.mimeType,
-                        location: location
+                        location: location,
+                        isOnItsWay: !note.isEmpty
                     )
                     VStack(alignment: .leading, spacing: 1) {
                         Text(attachment.filename)
@@ -147,17 +153,23 @@ private struct AttachmentRow: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(isAvailable ? .primary : .secondary)
-                        subtitle(location: location, sizeText: sizeText)
+                        subtitle(location: location, sizeText: sizeText, isOnItsWay: !note.isEmpty)
                             .font(.caption)
                             .lineLimit(1)
+                        if !note.isEmpty {
+                            Text(note)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!isAvailable)
-            .help(isAvailable ? "Open \(attachment.filename)" : unavailableHelp)
+            .disabled(!opens)
+            .help(opens ? "Open \(attachment.filename)" : unavailableHelp)
 
             HStack(spacing: 4) {
                 Button {
@@ -168,8 +180,8 @@ private struct AttachmentRow: View {
                 }
                 .glassButton(circle: true)
                 .controlSize(.mini)
-                .disabled(!isAvailable)
-                .help(isAvailable ? "Open \(attachment.filename)" : unavailableHelp)
+                .disabled(!opens)
+                .help(opens ? "Open \(attachment.filename)" : unavailableHelp)
                 .accessibilityLabel("Open \(attachment.filename)")
 
                 Button {
@@ -198,7 +210,7 @@ private struct AttachmentRow: View {
         }
         .contextMenu {
             Button("Open") { model.openAttachment(attachment) }
-                .disabled(!isAvailable)
+                .disabled(!opens)
             Button("Show in Finder") { model.revealAttachment(attachment) }
                 .disabled(!isAvailable)
             if case .available(let url) = location {
@@ -215,9 +227,12 @@ private struct AttachmentRow: View {
     }
 
     @ViewBuilder
-    private func subtitle(location: AttachmentLocation, sizeText: String) -> some View {
+    private func subtitle(location: AttachmentLocation, sizeText: String, isOnItsWay: Bool) -> some View {
         switch location {
         case .available:
+            Text(sizeText)
+                .foregroundStyle(.secondary)
+        case .missing where isOnItsWay:
             Text(sizeText)
                 .foregroundStyle(.secondary)
         case .missing:
@@ -236,6 +251,8 @@ private struct AttachmentThumbnail: View {
     let storageKey: String
     let mimeType: String
     let location: AttachmentLocation
+    /// Not here yet, and not lost.
+    let isOnItsWay: Bool
     @ViewState private var loaded: NSImage?
     @Environment(\.displayScale) private var displayScale
 
@@ -295,6 +312,13 @@ private struct AttachmentThumbnail: View {
             ZStack {
                 Color.secondary.opacity(0.12)
                 Image(systemName: Self.symbol(for: mimeType))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        case .missing where isOnItsWay:
+            ZStack {
+                Color.secondary.opacity(0.12)
+                Image(systemName: "clock")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
             }

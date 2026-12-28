@@ -9,6 +9,7 @@
 //! - `keys` keeps this computer's keys, and `circle` puts all of it together for `ProjectStore`.
 //!
 //! - `sync` sends and gets, over any `Route`; `git` is the first one.
+//! - `files` carries attachments, beside the changes that name them.
 //! - `clash` remembers that two people changed the same thing, until someone has looked at both.
 //! - `hub` is what a person does, `watch` syncs by itself, and `app` is what the screens call.
 //!
@@ -21,6 +22,7 @@ mod circle;
 mod clash;
 pub mod command;
 mod crypto;
+mod files;
 mod git;
 pub mod hub;
 mod invite;
@@ -33,6 +35,10 @@ pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPers
 pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables, is_shared};
 pub use clash::Clash;
 pub(crate) use clash::create_tables as create_clash_tables;
+pub use files::AttachmentNote;
+pub(crate) use files::create_tables as create_file_tables;
+pub(crate) use files::{offer as offer_file, remove as remove_file, row as file_row, set as set_file};
+pub(crate) use files::{take_in as take_file, withdraw as withdraw_file};
 pub(crate) use hub::create_table as create_route_table;
 pub use keys::StorageKey;
 pub(crate) use sync::create_table as create_sync_table;
@@ -88,7 +94,7 @@ fn shared(conn: &Connection, project_id: &str) -> Result<Shared, CoreError> {
 }
 
 fn forget(conn: &Connection, project_id: &str) -> Result<(), CoreError> {
-    for table in ["share_project", "share_row", "share_waiting"] {
+    for table in ["share_project", "share_row", "share_waiting", "share_file"] {
         conn.execute(&format!("DELETE FROM {table} WHERE project_id = ?1"), [project_id])?;
     }
     clash::forget(conn, project_id)

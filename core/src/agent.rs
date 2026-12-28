@@ -354,7 +354,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_attachments",
-        description: "List a work item's local file attachments, including each file's resolved path and whether it exists on disk.",
+        description: "List a work item's local file attachments, including each file's resolved path and whether it exists on disk. In a shared project, `note` says when a file is still on its way or isn't shared.",
         schema: || {
             json!({
                 "type": "object",
@@ -1394,9 +1394,7 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if skipped > 0 {
         value["comments_truncated"] = json!(true);
     }
-    let attachments = store.attachments(task.id.clone())?;
-    value["attachments"] =
-        json!(attachments.iter().map(|attachment| format_attachment_json(store, attachment)).collect::<Vec<_>>());
+    value["attachments"] = attachments_json(store, &task.id)?;
     if brief {
         // Appended handoffs are at the end. Slice at a character boundary, even for non-ASCII notes.
         let start = task.notes.char_indices().rev().nth(599).map_or(0, |(i, _)| i);
@@ -2206,6 +2204,19 @@ fn unlink_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(json!({ "unlinked": link_id }))
 }
 
+fn attachments_json(store: &ProjectStore, task_id: &str) -> Result<Value, CoreError> {
+    let notes = store.attachment_notes(task_id.into())?;
+    let one = |attachment: &Attachment| {
+        let mut value = format_attachment_json(store, attachment);
+        // Only a shared project has something to say.
+        if let Some(note) = notes.iter().find(|note| note.id == attachment.id && !note.note.is_empty()) {
+            value["note"] = json!(note.note);
+        }
+        value
+    };
+    Ok(store.attachments(task_id.into())?.iter().map(one).collect())
+}
+
 fn format_attachment_json(store: &ProjectStore, attachment: &Attachment) -> Value {
     let path = store.attachment_path(attachment.id.clone()).ok();
     let exists = path.as_deref().is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| meta.is_file()));
@@ -2222,8 +2233,7 @@ fn format_attachment_json(store: &ProjectStore, attachment: &Attachment) -> Valu
 
 fn list_attachments(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (_, task) = find_task(store, &args.required("id")?)?;
-    let attachments = store.attachments(task.id)?;
-    Ok(json!(attachments.iter().map(|attachment| format_attachment_json(store, attachment)).collect::<Vec<_>>()))
+    attachments_json(store, &task.id)
 }
 
 fn add_attachment(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {

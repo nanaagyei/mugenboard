@@ -46,6 +46,10 @@ struct AttachmentRow {
     attachment: Attachment,
     path: Result<PathBuf, String>,
     exists: bool,
+    /// How sharing is doing with it, in the core's words, or empty.
+    note: String,
+    /// A file from someone else that could run as a program is only shown in its folder.
+    opens: bool,
 }
 
 pub struct Key {
@@ -105,13 +109,21 @@ fn format_size(bytes: i64) -> String {
 
 fn load_attachments(app: &A, task_id: &str) -> Result<Vec<AttachmentRow>, String> {
     let items = app.store.attachments(task_id.to_string()).map_err(|error| error.to_string())?;
+    let notes = app.store.attachment_notes(task_id.to_string()).map_err(|error| error.to_string())?;
     Ok(items
         .into_iter()
         .map(|attachment| {
+            let said = notes.iter().find(|note| note.id == attachment.id);
             let path =
                 app.store.attachment_path(attachment.id.clone()).map(PathBuf::from).map_err(|error| error.to_string());
             let exists = path.as_ref().is_ok_and(|p| p.is_file());
-            AttachmentRow { attachment, path, exists }
+            AttachmentRow {
+                note: said.map(|said| said.note.clone()).unwrap_or_default(),
+                opens: said.is_none_or(|said| said.opens),
+                attachment,
+                path,
+                exists,
+            }
         })
         .collect())
 }
@@ -225,8 +237,9 @@ fn attachment_thumb(row: &AttachmentRow) -> gtk::Widget {
     frame.set_overflow(gtk::Overflow::Hidden);
 
     if !row.exists {
-        let icon = ui::glyph(Glyph::Icon("alert"), 16);
-        icon.add_css_class("ob-missing-text");
+        // One that is on its way isn't lost.
+        let icon = ui::glyph(Glyph::Icon(if row.note.is_empty() { "alert" } else { "clock" }), 16);
+        icon.add_css_class(if row.note.is_empty() { "ob-missing-text" } else { "ob-dim" });
         icon.set_halign(gtk::Align::Center);
         icon.set_valign(gtk::Align::Center);
         frame.append(&icon);
@@ -259,7 +272,8 @@ fn attachment_thumb(row: &AttachmentRow) -> gtk::Widget {
 fn attachment_widget(app: &A, row: &AttachmentRow) -> gtk::Box {
     let box_row = ui::hbox(8);
     box_row.add_css_class("ob-attachment");
-    if !row.exists {
+    let is_missing = !row.exists && row.note.is_empty();
+    if is_missing {
         box_row.add_css_class("ob-missing");
     }
     box_row.append(&attachment_thumb(row));
@@ -272,7 +286,7 @@ fn attachment_widget(app: &A, row: &AttachmentRow) -> gtk::Box {
     meta.append(&name);
 
     let size = format_size(row.attachment.size_bytes);
-    let subtitle = if row.exists {
+    let subtitle = if !is_missing {
         ui::lbl(&size, "dim small")
     } else {
         match &row.path {
@@ -285,14 +299,17 @@ fn attachment_widget(app: &A, row: &AttachmentRow) -> gtk::Box {
         }
     };
     meta.append(&subtitle);
+    if !row.note.is_empty() {
+        meta.append(&ui::wrapped(&row.note, "dim small", 30));
+    }
     box_row.append(&meta);
 
     let actions = ui::hbox(2);
     actions.set_valign(gtk::Align::Center);
-    let (open_tip, reveal_tip) = if row.exists {
-        ("Open file", "Reveal in file manager")
-    } else {
-        ("File is missing on disk", "File is missing on disk")
+    let (open_tip, reveal_tip) = match (row.exists, row.note.as_str()) {
+        (true, note) => (if row.opens { "Open file" } else { note }, "Reveal in file manager"),
+        (false, "") => ("File is missing on disk", "File is missing on disk"),
+        (false, note) => (note, note),
     };
     let open_path = row.path.clone().ok();
     let (a, filename) = (app.clone(), row.attachment.filename.clone());
@@ -301,7 +318,7 @@ fn attachment_widget(app: &A, row: &AttachmentRow) -> gtk::Box {
             open_file(&a, path, &filename);
         }
     });
-    open_btn.set_sensitive(row.exists);
+    open_btn.set_sensitive(row.exists && row.opens);
     actions.append(&open_btn);
 
     let reveal_path = row.path.clone().ok();
@@ -363,9 +380,14 @@ fn fill_attachments(app: &A, slot: &gtk::Box, task_id: &str, items: &Result<Vec<
             for row in rows {
                 list.append(&attachment_widget(app, row));
             }
+            // A few show whole. Without a height of its own, a longer list shrinks to one row.
+            if rows.len() <= 4 {
+                slot.append(&list);
+                return;
+            }
             let scroller = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
-                .propagate_natural_height(true)
+                .min_content_height(180)
                 .max_content_height(180)
                 .child(&list)
                 .build();
@@ -618,8 +640,20 @@ pub fn build(app: &A) {
             fill_agent(app, &slot, &task);
         }
         if let Some(slot) = attachments_changed {
-            if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
-                shown.attachments = attachments.clone();
+            let view = app.panel_key.borrow_mut().as_mut().map(|shown| {
+                let before = std::mem::replace(&mut shown.attachments, attachments.clone());
+                (shown.notes.clone(), before)
+            });
+            // A file that just arrived may be a picture in the notes, which are drawn as they're set.
+            let here = |rows: &Result<Vec<AttachmentRow>, String>| {
+                rows.iter().flatten().filter(|row| row.exists).map(|row| row.attachment.id.clone()).collect::<Vec<_>>()
+            };
+            if let Some((view, before)) = view
+                && here(&attachments).iter().any(|id| !here(&before).contains(id))
+                && !view.has_focus()
+                && notes_text(&view) == notes
+            {
+                view.buffer().set_text(&notes);
             }
             fill_attachments(app, &slot, &what.task.id, &attachments);
         }

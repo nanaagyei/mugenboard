@@ -250,6 +250,31 @@ foreach ($theme in 'light', 'dark') {
             Wait 'comment-who'
         }
 
+        Step 'a file Ama attached' {
+            As $ama
+            $from = Join-Path $env:TEMP "mugen-plan-$PID.txt"
+            Set-Content -Path $from -Value 'The plan'
+            Agent attach $item $from --name 'Launch plan.txt' | Out-Null
+            Agent attach $item $from --name 'Setup.cmd' | Out-Null
+            Remove-Item $from
+            Keys 'ctrl+alt+s'
+            Start-Sleep -Seconds 3
+            As $script:ben
+            Until 'the files to arrive' {
+                Keys 'ctrl+alt+s'
+                Start-Sleep -Seconds 2
+                $files = @(Agent attachments $item)
+                $files.Count -eq 2 -and @($files | Where-Object { -not $_.exists }).Count -eq 0
+            } 60 | Out-Null
+            $files = @(Agent attachments $item)
+            # As it is: the path starts with \\?\, and PowerShell takes a ? for a pattern.
+            $plan = [IO.File]::ReadAllText($files[0].path).Trim()
+            if ($plan -ne 'The plan') { throw 'It is not the file Ama attached' }
+            # A program from someone else is only shown in its folder.
+            Wait "panel-attachment-note-$($files[1].id)"
+            Shot 'attachments'
+        }
+
         Step 'both changed the title' {
             As $script:ben
             Agent edit $item --title 'Launch the page on Monday' | Out-Null

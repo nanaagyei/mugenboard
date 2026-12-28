@@ -187,6 +187,8 @@ public sealed class ProjectStore : IDisposable
     public List<string> BlockedTaskIds(string? projectId = null) => Call<List<string>>("blocked_task_ids", new { project_id = projectId });
 
     public List<Attachment> Attachments(string taskId) => Call<List<Attachment>>("attachments", new { task_id = taskId });
+    public List<AttachmentNote> AttachmentNotes(string taskId) =>
+        Call<List<AttachmentNote>>("attachment_notes", new { task_id = taskId });
     public Attachment AddAttachment(string taskId, string sourcePath, string? filename = null) =>
         Call<Attachment>("add_attachment", new { task_id = taskId, source_path = sourcePath, filename });
     public void RemoveAttachment(string id) => Run("remove_attachment", new { id });

@@ -310,6 +310,13 @@ extension AppModel {
         return attempt { try store.attachments(taskId: taskID) } ?? []
     }
 
+    /// How sharing is doing with each attachment, by its id, in the core's words.
+    func attachmentNotes(for taskID: String) -> [String: AttachmentNote] {
+        _ = storeRevision
+        let notes = attempt { try store.attachmentNotes(taskId: taskID) } ?? []
+        return Dictionary(notes.map { ($0.id, $0) }) { first, _ in first }
+    }
+
     /// Resolves an attachment's local path and checks whether the file still exists on disk.
     func attachmentLocation(id: String) -> AttachmentLocation {
         do {
