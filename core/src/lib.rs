@@ -21,6 +21,7 @@ pub mod news;
 mod people;
 pub mod picture;
 mod process;
+pub mod reminders;
 mod restore;
 mod search;
 pub mod share;

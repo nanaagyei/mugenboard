@@ -143,7 +143,7 @@ impl Names {
 }
 
 /// "Mar 3, 2027" for `2027-03-03`.
-fn day(date: &str) -> String {
+pub(crate) fn day(date: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let parts: Vec<usize> = date.split('-').filter_map(|part| part.parse().ok()).collect();
     match parts[..] {

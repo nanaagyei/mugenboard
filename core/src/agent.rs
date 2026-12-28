@@ -18,6 +18,7 @@ use crate::model::{
     TaskLabel, TaskStatus, normalize_agent,
 };
 use crate::people::{Member, MemberState, Profile};
+use crate::reminders::{ReminderSettings, TaskReminder};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 use crate::worktree;
@@ -585,6 +586,9 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "list_news" => list_news(store, &args),
         // What was read is the user's to say, so the Inbox is theirs too.
         "list_inbox" => list_inbox(store, &args),
+        // When to be reminded is personal too.
+        "reminders" => morning_reminder(store, &args),
+        "remind" => remind(store, &args),
         "create_person" => {
             let project = project_by_key(store, &args.required("project")?)?;
             let added = store.add_member(project.id, args.required("name")?)?;
@@ -1391,6 +1395,52 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         answer["more"] = json!(true);
     }
     Ok(answer)
+}
+
+/// "08:30" as minutes after midnight.
+fn parse_time(text: &str) -> Result<u32, CoreError> {
+    let read = |text: &str, most: u32| {
+        let is_short = (1..=2).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+        text.parse::<u32>().ok().filter(|number| is_short && *number <= most)
+    };
+    text.trim()
+        .split_once(':')
+        .and_then(|(hour, minute)| Some(read(hour, 23)? * 60 + read(minute, 59)?))
+        .ok_or_else(|| CoreError::invalid(format!("'{text}' isn't a time. Write it like 08:30.")))
+}
+
+fn time_text(minute: u32) -> String {
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+/// The notification each morning with what is due. A time turns it on.
+fn morning_reminder(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let mut settings = store.reminder_settings()?;
+    if let Some(at) = args.text("at") {
+        settings = ReminderSettings { is_on: true, minute: parse_time(&at)? };
+    }
+    if args.flag("off") {
+        settings.is_on = false;
+    }
+    store.set_reminder_settings(settings.clone())?;
+    Ok(json!({ "on": settings.is_on, "at": time_text(settings.minute) }))
+}
+
+/// The user's reminder of one item: shows it, sets it with a time, or takes it away.
+fn remind(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    if args.flag("off") {
+        store.remove_task_reminder(task.id.clone())?;
+    } else if let Some(at) = args.text("at") {
+        let days_before = u32::from(args.flag("day_before"));
+        store.set_task_reminder(TaskReminder { task_id: task.id.clone(), days_before, minute: parse_time(&at)? })?;
+    } else if args.flag("day_before") {
+        return Err(CoreError::invalid("--day-before needs a time too: --at 18:00."));
+    }
+    Ok(match store.task_reminder(task.id)? {
+        Some(set) => json!({ "at": time_text(set.minute), "day_before": set.days_before == 1, "due": task.due_date }),
+        None => Value::Null,
+    })
 }
 
 /// What is unread in the user's Inbox, or with `all` also what was read in the last month.
@@ -2220,6 +2270,12 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
+                "off" if command == "reminders" || command == "remind" => {
+                    options.insert(key, json!(true));
+                }
+                "day_before" if command == "remind" => {
+                    options.insert(key, json!(true));
+                }
                 "seen" if command == "news" || command == "inbox" => {
                     options.insert(key, json!(true));
                 }
@@ -2452,6 +2508,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "inbox" => {
             exactly(0, "inbox [--all] [--seen]")?;
             "list_inbox"
+        }
+        "reminders" => {
+            exactly(0, "reminders [--at <HH:MM> | --off]")?;
+            "reminders"
+        }
+        "remind" => {
+            exactly(1, "remind <ID> [--at <HH:MM> [--day-before] | --off]")?;
+            options.insert("id".into(), json!(positional[0]));
+            "remind"
         }
         "person-add" => {
             need(2, "person-add <PROJECT> <NAME> [--color …] [--icon …]")?;
@@ -3645,6 +3710,30 @@ mod tests {
         command("news|new|--seen").unwrap();
         assert_eq!(command("news").unwrap(), json!([]));
         assert!(parse_command(&argv("news|NEW|APP")).is_err());
+    }
+
+    #[test]
+    fn reminders_from_the_command() {
+        let store = store();
+        let on = |line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(&store, tool, args)
+        };
+        run(&store, "create_project", json!({ "name": "Talk", "key": "TLK" })).unwrap();
+        run(&store, "create_task", json!({ "project": "TLK", "title": "One" })).unwrap();
+        assert_eq!(on("reminders").unwrap(), json!({ "on": false, "at": "09:00" }));
+        assert_eq!(on("reminders|--at|8:05").unwrap(), json!({ "on": true, "at": "08:05" }));
+        assert_eq!(on("reminders|--off").unwrap(), json!({ "on": false, "at": "08:05" }));
+        for wrong in ["24:00", "9", "9:60", "+9:00", "009:00"] {
+            assert!(on(&format!("reminders|--at|{wrong}")).is_err(), "{wrong}");
+        }
+        assert!(on("remind|TLK-1|--at|18:00").is_err(), "it has no due date");
+        on("edit|TLK-1|--due|2027-01-04").unwrap();
+        assert!(on("remind|TLK-1|--day-before").is_err());
+        let set = json!({ "at": "18:00", "day_before": true, "due": "2027-01-04" });
+        assert_eq!(on("remind|TLK-1|--at|18:00|--day-before").unwrap(), set);
+        assert_eq!(on("remind|TLK-1").unwrap(), set);
+        assert_eq!(on("remind|TLK-1|--off").unwrap(), Value::Null);
     }
 
     #[test]
