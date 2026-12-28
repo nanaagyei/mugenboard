@@ -28,7 +28,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 127 | 11 | 15 | 153 |
-| Windows | 116 | 26 | 11 | 153 |
+| Windows | 118 | 25 | 10 | 153 |
 | Linux | 66 | 55 | 32 | 153 |
 
 Headline gaps:
@@ -38,7 +38,7 @@ Headline gaps:
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
-  projects. Its notes don't draw diagrams and tables yet, and Home has no My tasks.
+  projects. Its notes don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -146,8 +146,8 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
-| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ◐ same filter; a new item stays nobody’s | ✅ same as macOS |
-| My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ❌ CLI (`mugen tasks --assignee me`) | ✅ a My tasks block |
+| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ✅ same as macOS | ✅ same as macOS |
+| My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ✅ a My tasks block | ✅ a My tasks block |
 | What others changed since you last looked: a summary above the page, a dot on changed items | ❌ CLI (`mugen news`) | ❌ CLI (`mugen news`) | ✅ on cards and rows; opening an item or marking all as read clears it |
 | Activity of a shared project by day, with a filter by person | ❌ | ❌ | ✅ Activity in the sidebar, Ctrl+Shift+R |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |

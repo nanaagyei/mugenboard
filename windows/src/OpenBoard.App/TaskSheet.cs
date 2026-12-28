@@ -127,6 +127,20 @@ public static class TaskSheet
             }
             properties.Children.Add(Property("", draft.DueDate is { } dueDate ? Day.Label(dueDate) : "Due date", dueMenu, "sheet-due"));
 
+            var people = model.PeopleIn(draft.ProjectId);
+            if (people.Count > 1 || draft.AssigneeId is not null)
+            {
+                var personMenu = Ui.Menu();
+                personMenu.Items.Add(Ui.Radio("No one", "assignee", draft.AssigneeId is null, () => { draft.AssigneeId = null; RenderProperties(); }));
+                foreach (var member in people.OrderByDescending(member => member.IsMe))
+                {
+                    var name = member.IsMe ? $"{member.Name} (you)" : member.Name;
+                    personMenu.Items.Add(Ui.Radio(name, "assignee", member.Id == draft.AssigneeId, () => { draft.AssigneeId = member.Id; RenderProperties(); }));
+                }
+                var assigned = people.FirstOrDefault(member => member.Id == draft.AssigneeId)?.Name ?? "Assignee";
+                properties.Children.Add(Property("", assigned, personMenu, "sheet-assignee"));
+            }
+
             if (modules.Count > 0)
             {
                 var moduleMenu = Ui.Menu();
@@ -225,6 +239,7 @@ public static class TaskSheet
             draft.Priority == saved.Priority &&
             draft.DueDate == saved.DueDate &&
             draft.ModuleId == saved.ModuleId &&
+            draft.AssigneeId == saved.AssigneeId &&
             draft.LabelIds.SetEquals(saved.LabelIds);
 
         dialog.Tag = new SheetSession
