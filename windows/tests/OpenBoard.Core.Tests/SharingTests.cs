@@ -64,6 +64,76 @@ public class PeopleTests
         Assert.Equal(2, model.PeopleIn(project.Id).Count);
     }
 
+    [Fact]
+    public void TheFormAssignsAndANewItemGoesToTheOnePersonShown()
+    {
+        using var temp = new TempStore();
+        var project = temp.Store.CreateProject("Website");
+        var model = temp.Model();
+        model.Destination = Destination.Project(project.Id);
+        var todo = model.Lanes.First(lane => lane.Status == TaskStatus.Todo);
+        Assert.Null(model.ProblemSavingName("Ama"));
+        Assert.Null(model.ProblemAddingPerson(project.Id, "Ben"));
+        var ben = model.PeopleIn(project.Id).Single(member => member.Name == "Ben");
+        TaskItem Item(string title) => model.Tasks.Single(task => task.Title == title);
+
+        model.BeginNewTask(todo);
+        var draft = model.TaskDraft!;
+        Assert.Null(draft.AssigneeId);
+        Assert.True(model.Create(draft with { Title = "Nobody's" }));
+        Assert.True(model.Create(draft with { Title = "Ben's", AssigneeId = ben.Id }));
+        Assert.Null(Item("Nobody's").AssigneeId);
+        Assert.Equal(ben.Id, Item("Ben's").AssigneeId);
+
+        // Saving the form changes who has it only when the form did.
+        var untouched = TaskDraft.Editing(Item("Nobody's"));
+        model.AssignToMe(Item("Nobody's"));
+        Assert.True(model.Apply(untouched with { Notes = "More" }));
+        Assert.True(model.IsMine(Item("Nobody's")));
+        Assert.True(model.Apply(TaskDraft.Editing(Item("Ben's")) with { AssigneeId = null }));
+        Assert.Null(Item("Ben's").AssigneeId);
+
+        model.PersonFilter = new() { ben.Id };
+        model.BeginNewTask(todo);
+        Assert.Equal(ben.Id, model.TaskDraft!.AssigneeId);
+        Assert.True(model.AddTask("Quick", todo));
+        Assert.Equal(ben.Id, Item("Quick").AssigneeId);
+
+        // Nobody, two people, or someone who isn't there: it stays nobody's.
+        var me = model.PeopleIn(project.Id).Single(member => member.IsMe);
+        foreach (var shown in new HashSet<string>[] { new() { "" }, new() { ben.Id, me.Id }, new() { "gone" } })
+        {
+            model.PersonFilter = shown;
+            model.BeginNewTask(todo);
+            Assert.Null(model.TaskDraft!.AssigneeId);
+        }
+    }
+
+    [Fact]
+    public void MyTasksAreMineAndOpenInEveryProject()
+    {
+        using var temp = new TempStore();
+        var web = temp.Store.CreateProject("Website");
+        var home = temp.Store.CreateProject("Home");
+        var model = temp.Model();
+        Assert.Null(model.ProblemSavingName("Ama"));
+        foreach (var project in new[] { web, home })
+        {
+            var todo = model.LanesFor(project.Id).First(lane => lane.Status == TaskStatus.Todo);
+            temp.Store.CreateTask(todo.Id, $"{project.Name} mine", false);
+            temp.Store.CreateTask(todo.Id, $"{project.Name} other", false);
+        }
+        model.Reload();
+        Assert.Empty(model.MyTasks());
+        foreach (var task in model.Tasks.Where(task => task.Title.EndsWith("mine")).ToList()) model.AssignToMe(task);
+        Assert.Equal(new[] { "Home mine", "Website mine" }, model.MyTasks().Select(task => task.Title).Order());
+
+        var done = model.LanesFor(web.Id).First(lane => lane.Status == TaskStatus.Done);
+        temp.Store.MoveTask(model.Tasks.Single(task => task.Title == "Website mine").Id, done.Id, 0);
+        model.Reload();
+        Assert.Equal("Home mine", model.MyTasks().Single().Title);
+    }
+
     [Theory]
     [InlineData("Ama Mensah", "AM"), InlineData("ama", "A"), InlineData("Ama van der Berg", "AB"), InlineData("", ""), InlineData("élan 🌍", "É🌍")]
     public void InitialsStandForSomeone(string name, string initials) => Assert.Equal(initials, Member.InitialsOf(name));

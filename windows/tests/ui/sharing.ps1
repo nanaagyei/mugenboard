@@ -106,6 +106,21 @@ foreach ($theme in 'light', 'dark') {
             Shot 'people-assigned'
         }
 
+        Step 'my tasks on Home, and the assignee in the form' {
+            Keys 'ctrl+o'
+            Wait 'sheet-assignee'
+            Shot 'people-form'
+            Invoke-Ui 'CloseButton'
+            Gone 'sheet-assignee'
+            Keys 'ctrl+0'
+            Wait 'home-my-tasks'
+            Wait "home-task-$item"
+            Shot 'people-my-tasks'
+            Invoke-Ui 'spacebar-project-WEB'
+            Keys 'ctrl+2'
+            Wait 'board'
+        }
+
         Step 'share a project' {
             Keys 'ctrl+shift+s'
             Wait 'share-address'

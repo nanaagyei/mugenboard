@@ -41,6 +41,8 @@ public sealed class HomeView
             Ui.Column(4,
                 Ui.Title(Day.Greeting(now)).Id("home-greeting"),
                 Ui.Text(now.ToString("D", CultureInfo.CurrentCulture), 14, null, Ui.TextSecondary)));
+        // Only once something is theirs: a board of one person looks as it always did.
+        if (Model.MyTasks() is { Count: > 0 } mine) column.Children.Add(TaskListCard("My tasks", "", mine, "").Id("home-my-tasks"));
         var pair = new Grid { ColumnSpacing = 16 };
         pair.ColumnDefinitions.Add(new ColumnDefinition());
         pair.ColumnDefinitions.Add(new ColumnDefinition());
