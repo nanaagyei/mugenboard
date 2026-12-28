@@ -8,7 +8,11 @@ param(
 . (Join-Path $PSScriptRoot 'common.ps1')
 $env:OPENBOARD_SECRETS = 'file'
 
-function Named([string] $selector) { Ui get-property $selector --property Name }
+function Named([string] $selector) {
+    # The answer has a line about the element too, which differs between windows.
+    if ((Ui get-property $selector --property Name | Out-String) -notmatch 'Name: (.+)') { throw "$selector has no name" }
+    return $Matches[1].Trim()
+}
 
 # Presses the dialog's main button once it can be pressed.
 function Press-Main { Until 'the main button' { Invoke-Ui 'PrimaryButton'; $true } | Out-Null }
@@ -176,8 +180,13 @@ foreach ($theme in 'light', 'dark') {
             Agent edit $item --title 'Launch the page on Monday' | Out-Null
             As $ama
             Agent edit $item --title 'Launch the page on Friday' | Out-Null
-            Until 'both to have the newest title' {
-                foreach ($person in $ama, $script:ben) { As $person; Keys 'ctrl+alt+s'; Start-Sleep -Seconds 2 }
+            # Ama's is sent first, so Ben hears that they lost.
+            Keys 'ctrl+alt+s'
+            Start-Sleep -Seconds 3
+            As $script:ben
+            Until 'the newest title at Ben''s' {
+                Keys 'ctrl+alt+s'
+                Start-Sleep -Seconds 2
                 (Agent show $item --brief).title -eq 'Launch the page on Friday'
             } 60 | Out-Null
             Invoke-Ui "card-$item"
