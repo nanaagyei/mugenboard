@@ -58,7 +58,7 @@ internal static class UpdateParts
             PrimaryButtonText = "Download",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
-        }.Id("whats-new");
+        }.Id("release-notes");
         dialog.PrimaryButtonClick += (_, _) => GitHubParts.OpenPage(version.Page);
         return dialog;
     }

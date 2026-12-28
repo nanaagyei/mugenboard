@@ -47,10 +47,10 @@ foreach ($theme in 'light', 'dark') {
             Invoke-Ui 'updates-yes'
             Wait 'updates-title'
             Invoke-Ui 'updates-whats-new'
-            Wait 'whats-new'
+            Wait 'release-notes'
             Shot 'updates-whats-new' -Screen
             Keys 'esc'
-            Gone 'whats-new'
+            Gone 'release-notes'
             Keys 'ctrl+,'
             $script:main = $script:appId
             $script:appId = 'Mugen Settings'
@@ -58,6 +58,7 @@ foreach ($theme in 'light', 'dark') {
                 Wait 'settings-window' 15000
                 Invoke-Ui 'settings-tab-general'
                 Wait 'updates-line'
+                Ui scroll-into-view 'updates-check' | Out-Null
                 Shot 'updates-settings'
                 Keys 'esc'
             } finally {
