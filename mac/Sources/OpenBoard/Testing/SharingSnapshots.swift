@@ -171,12 +171,12 @@ extension SnapshotRunner {
         model.selectedTaskID = task.id
         await shots("reminder")
         let attached = attachShared(to: task, in: model)
-        model.openNotice(task.id)
-        model.inbox.isAskedForComments = true
-        try? await Task.sleep(for: .milliseconds(1200))
         await shots("attachments-shared")
         model.sharing.pretendedNotes = [:]
         for file in attached { model.removeAttachment(file) }
+        model.openNotice(task.id)
+        model.inbox.isAskedForComments = true
+        try? await Task.sleep(for: .milliseconds(1200))
         var suggests = false
         if let composer = editors(in: window.contentView).last(where: \.isEditable) {
             window.makeFirstResponder(composer)
