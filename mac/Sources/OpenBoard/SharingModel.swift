@@ -101,6 +101,8 @@ final class SharingModel {
     /// Snapshot runs show states made up here: no repository, and no keys in the Keychain.
     private(set) var isPretending = false
     private var pretendedPeople: SharingPeople?
+    /// What is said about attachments, by their ids.
+    var pretendedNotes: [String: AttachmentNote] = [:]
     private var pretendedRequests: [SharingRequest] = []
     private var pretendedClashes: [String: [SharingClash]] = [:]
 

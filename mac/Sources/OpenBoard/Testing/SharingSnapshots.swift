@@ -3,7 +3,7 @@ import AppKit
 import OpenBoardCore
 
 /// Sharing in snapshot runs, with made-up people and states: no repository, and no keys in the Keychain.
-/// Saves `share-*.png`, `news-*.png`, and `reminder-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J and `NEWS` lines for ⌘5 and ⌥⌘U.
+/// Saves `share-*.png`, `news-*.png`, `reminder-*.png`, and `attachments-shared-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J and `NEWS` lines for ⌘5 and ⌥⌘U.
 extension SnapshotRunner {
     static func captureSharing(model: AppModel, window: NSWindow, output: URL) async {
         guard let project = model.projects.first else { return }
@@ -170,9 +170,13 @@ extension SnapshotRunner {
         try? await Task.sleep(for: .milliseconds(400))
         model.selectedTaskID = task.id
         await shots("reminder")
+        let attached = attachShared(to: task, in: model)
         model.openNotice(task.id)
         model.inbox.isAskedForComments = true
         try? await Task.sleep(for: .milliseconds(1200))
+        await shots("attachments-shared")
+        model.sharing.pretendedNotes = [:]
+        for file in attached { model.removeAttachment(file) }
         var suggests = false
         if let composer = editors(in: window.contentView).last(where: \.isEditable) {
             window.makeFirstResponder(composer)
@@ -188,6 +192,31 @@ extension SnapshotRunner {
         model.inbox.isPretending = false
         model.selectedTaskID = nil
         model.readInbox()
+    }
+
+    /// Files as they look in a shared project: here, on its way, too large, and a program from someone else.
+    private static func attachShared(to task: TaskItem, in model: AppModel) -> [Attachment] {
+        let said: [(String, String, Bool)] = [
+            ("Launch plan.txt", "", true),
+            ("Sizes.pdf", "On its way.", true),
+            ("Walkthrough.mov", "Larger than 10 MB, so it isn't shared. Only on this computer.", true),
+            ("Setup.command", "It can run as a program, so Mugen only shows it in its folder.", false),
+        ]
+        let source = FileManager.default.temporaryDirectory.appending(path: "mugen-shared-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: source) }
+        guard (try? "The plan".write(to: source, atomically: true, encoding: .utf8)) != nil else { return [] }
+        var files: [Attachment] = []
+        for (name, note, opens) in said {
+            guard let file = model.attachFile(at: source, to: task.id, filename: name) else { continue }
+            if name == "Sizes.pdf", case .available(let url) = model.attachmentLocation(id: file.id) {
+                try? FileManager.default.removeItem(at: url)
+            }
+            model.sharing.pretendedNotes[file.id] = AttachmentNote(id: file.id, note: note, opens: opens)
+            files.append(file)
+        }
+        if files.count != said.count { failures += 1 }
+        log("\(files.count == said.count ? "" : "FAIL ")SHARING attached \(files.count) files for the picture")
+        return files
     }
 
     private static func editors(in view: NSView?) -> [MarkdownTextView] {

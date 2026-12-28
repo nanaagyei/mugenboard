@@ -313,6 +313,9 @@ extension AppModel {
     /// How sharing is doing with each attachment, by its id, in the core's words.
     func attachmentNotes(for taskID: String) -> [String: AttachmentNote] {
         _ = storeRevision
+        #if TEST_TOOLS
+        if !sharing.pretendedNotes.isEmpty { return sharing.pretendedNotes }
+        #endif
         let notes = attempt { try store.attachmentNotes(taskId: taskID) } ?? []
         return Dictionary(notes.map { ($0.id, $0) }) { first, _ in first }
     }
