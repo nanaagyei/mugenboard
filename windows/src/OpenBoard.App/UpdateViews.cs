@@ -68,7 +68,9 @@ internal static class UpdateParts
     public static FrameworkElement Settings(AppModel model)
     {
         var line = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true).Id("updates-line");
-        line.MaxWidth = 260;
+        line.MaxWidth = 200;
+        line.HorizontalAlignment = HorizontalAlignment.Right;
+        line.TextAlignment = TextAlignment.Right;
         if (model.Update.Current.Length == 0)
         {
             line.Text = "This Mugen was built from source, so it can’t tell which version is newer.";
@@ -99,6 +101,9 @@ internal static class UpdateParts
             Show(await model.CheckForUpdate());
         };
         Show();
-        return Ui.Row(12, line, button, daily);
+        var controls = Ui.Row(12, button, daily);
+        controls.HorizontalAlignment = HorizontalAlignment.Right;
+        // The line above, so the row's own words keep their room.
+        return Ui.Column(8, line, controls);
     }
 }
