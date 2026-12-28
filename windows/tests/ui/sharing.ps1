@@ -28,7 +28,10 @@ function Start-Person([string] $name, [string] $seed) {
     $env:APP_SET = "appearance=$script:theme,launchPage=home"
     $person.process = Start-Process -FilePath $exe -PassThru
     As $person
-    Wait 'home-greeting' 30000
+    # Ended with the others, whatever fails from here on.
+    $script:people += $person
+    # A board without projects has no greeting.
+    Wait $(if ($seed) { 'home-greeting' } else { 'home-new-project' }) 30000
     $person.process.Refresh()
     [OpenBoardTests.Window]::ShowWindowAsync($person.process.MainWindowHandle, 3) | Out-Null
     return $person
@@ -60,7 +63,6 @@ foreach ($theme in 'light', 'dark') {
     $script:people = @()
     try {
         $ama = Start-Person 'Ama' '1'
-        $script:people += $ama
         $item = (Agent add WEB 'Launch the new page' --status todo --top).id
 
         Step 'settings: your name, and links' {
@@ -127,7 +129,6 @@ foreach ($theme in 'light', 'dark') {
 
         Step 'open the link in the window that is there' {
             $script:ben = Start-Person 'Ben' ''
-            $script:people += $script:ben
             $second = Start-Process -FilePath $exe -ArgumentList $script:link -PassThru
             if (-not $second.WaitForExit(20000)) { Stop-Process -Id $second.Id -Force; throw 'The link opened a second window' }
             Wait 'join-project'
