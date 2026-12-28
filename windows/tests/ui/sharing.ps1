@@ -54,7 +54,8 @@ foreach ($theme in 'light', 'dark') {
     $script:shot = 0
     $script:folder = Join-Path $env:TEMP "mugen sharing $theme $([Guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Force -Path $script:folder | Out-Null
-    $remote = Join-Path $script:folder 'remote.git'
+    # An address has no spaces.
+    $remote = Join-Path $env:TEMP "mugen-remote-$([Guid]::NewGuid().ToString('N')).git"
     Invoke-Git init --quiet --bare $remote
     $script:people = @()
     try {
