@@ -267,7 +267,9 @@ foreach ($theme in 'light', 'dark') {
                 $files.Count -eq 2 -and @($files | Where-Object { -not $_.exists }).Count -eq 0
             } 60 | Out-Null
             $files = @(Agent attachments $item)
-            if ((Get-Content $files[0].path) -ne 'The plan') { throw 'It is not the file Ama attached' }
+            # As it is: the path starts with \\?\, and PowerShell takes a ? for a pattern.
+            $plan = [IO.File]::ReadAllText($files[0].path).Trim()
+            if ($plan -ne 'The plan') { throw 'It is not the file Ama attached' }
             # A program from someone else is only shown in its folder.
             Wait "panel-attachment-note-$($files[1].id)"
             Shot 'attachments'
