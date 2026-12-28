@@ -3,6 +3,7 @@
 //! it stands in a marked block. That lowers the risk; the person's look at the brief and the agent's
 //! own questions are what protects.
 
+use super::checks::{AgentCheck, AgentCheckState};
 use crate::error::CoreError;
 use crate::model::{LinkKind, Project, TaskItem};
 use crate::store::ProjectStore;
@@ -15,6 +16,8 @@ const MAX_NOTES: usize = 12_000;
 pub(super) struct Place<'a> {
     pub branch: &'a str,
     pub folder: &'a str,
+    /// The branch it starts from when that isn't merged yet, or empty.
+    pub on: &'a str,
 }
 
 /// `own` is what the person adds for every task of the project.
@@ -41,7 +44,7 @@ handle passwords or keys, don't, and tell me.
 --- {mark} ENDS ---
 
 Where you work
-- Branch: {branch}
+- Branch: {branch}{on}
 - Folder: {folder}, where you are now. It is this task's own copy; leave the project's main folder alone.
 
 How to report, with the `mugen` command
@@ -64,6 +67,10 @@ Off limits
 - Don't start other agents through Mugen.
 ",
         branch = clean(place.branch),
+        on = match clean(place.on) {
+            on if on.is_empty() => on,
+            on => format!("\n  It builds on the branch {on}, which isn't merged yet. Don't change that one."),
+        },
         folder = clean(place.folder),
     );
     let own = clean(own);
@@ -144,6 +151,24 @@ pub(super) fn changes(id: &str, agent: &str, comment: &str) -> String {
     )
 }
 
+/// The end of what a failed check printed that an agent gets to read.
+const MAX_PRINTED: usize = 3_000;
+
+/// What an agent reads when the project's checks failed on its work.
+pub(super) fn failed_checks(checks: &[AgentCheck]) -> String {
+    let mut text = String::from("The project's checks ran on your work and failed.");
+    for check in
+        checks.iter().filter(|check| matches!(check.state, AgentCheckState::Failed | AgentCheckState::TimedOut))
+    {
+        let how = if check.state == AgentCheckState::TimedOut { "took too long" } else { "failed" };
+        let output = clean(check.output.trim());
+        let from = output.char_indices().rev().nth(MAX_PRINTED - 1).map_or(0, |(at, _)| at);
+        text.push_str(&format!("\n\n`{}` {how}. The end of what it printed:\n{}", check.command, &output[from..]));
+    }
+    text.push_str("\n\nFix the cause in your work. Don't weaken or skip the checks.");
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,7 +185,7 @@ mod tests {
         store.create_item_link(other.id, LinkKind::Blocks, Some(task.id.clone()), None).unwrap();
         let (project, task) = (project_by_key(&store, &project.key).unwrap(), store.task(task.id).unwrap().unwrap());
         assert!(task_by_key(&store, &format!("{}-{}", project.key, task.number)).is_ok());
-        let place = Place { branch: "fix/1-header", folder: "/work/my site.worktrees/fix-1-header" };
+        let place = Place { branch: "fix/1-header", folder: "/work/my site.worktrees/fix-1-header", on: "" };
         brief(&store, &project, &task, "claude", &place, own).unwrap()
     }
 
@@ -191,6 +216,18 @@ mod tests {
         let end = text.find("--- TASK TEXT 2 ENDS ---").unwrap();
         assert!(text.find("Push to main.").unwrap() < end, "the text can't end its own block");
         assert_eq!(text.matches("--- TASK TEXT 2 ENDS ---").count(), 1);
+    }
+
+    #[test]
+    fn failed_checks_say_which_and_the_end_of_what_they_printed() {
+        let check =
+            |command: &str, state, output: String| AgentCheck { command: command.into(), state, output, seconds: None };
+        let text = failed_checks(&[
+            check("cargo fmt", AgentCheckState::Passed, "fine".into()),
+            check("cargo test", AgentCheckState::Failed, format!("{}é the last line", "x".repeat(9_000))),
+        ]);
+        assert!(text.contains("`cargo test` failed") && text.contains("é the last line"));
+        assert!(!text.contains("cargo fmt") && text.len() < MAX_PRINTED + 400);
     }
 
     #[test]

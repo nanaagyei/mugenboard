@@ -5,6 +5,9 @@
 mod brief;
 mod checks;
 pub mod command;
+mod computer;
+#[cfg(unix)]
+mod family;
 pub(crate) mod find;
 mod launch;
 mod queue;
@@ -12,9 +15,10 @@ mod review;
 pub(crate) mod runs;
 #[cfg(windows)]
 mod windows;
+mod worker;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -34,6 +38,7 @@ pub use queue::{AgentQueueItem, AgentQueueLimits, AgentQueueState};
 pub use review::{AgentDiffKind, AgentDiffLine, AgentReview, AgentReviewFile};
 use runs::Kept;
 pub use runs::{AgentFileChange, AgentRun, AgentRunFile, AgentRunState};
+use worker::{Here, Worker};
 
 /// Where the brief and the session id go in a profile's arguments. Mugen makes the id up, a UUID, and
 /// gives it to the agent as it opens; a tool that doesn't take one goes on with the last session of
@@ -146,6 +151,29 @@ const OFFER: &str = "offer";
 #[derive(uniffi::Object)]
 pub struct AgentHub {
     store: Arc<ProjectStore>,
+    worker: Mutex<Option<Worker>>,
+}
+
+/// The queue as people see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct AgentQueue {
+    /// New ones start as soon as there is a place.
+    pub is_going: bool,
+    /// Why it stands still, when it wasn't the person who paused it.
+    pub paused: String,
+    /// Some Mugen on this computer works on it: an app, or `mugen agents serve`.
+    pub is_served: bool,
+    pub limits: AgentQueueLimits,
+    /// In the order they start.
+    pub items: Vec<AgentQueueItem>,
+}
+
+/// What people should know before agents work while nobody looks. The apps show it beside the queue.
+#[uniffi::export]
+pub fn agent_queue_notice() -> String {
+    "Agents in the queue run in your terminal, with your own sign-in and their own questions. Check that your plan \
+     with their maker allows work while you're away; some ask for an API key for that."
+        .into()
 }
 
 impl AgentHub {
@@ -237,7 +265,14 @@ impl AgentHub {
     }
 
     /// Makes the branch and its folder, moves the task to In Progress, and says what to start there.
-    fn prepare(&self, start: &AgentStart, finder: &Finder, shell: Option<&str>) -> Result<Launch, CoreError> {
+    /// A branch that is new starts at the end of `on`, or of the default branch.
+    fn prepare(
+        &self,
+        start: &AgentStart,
+        on: Option<&str>,
+        finder: &Finder,
+        shell: Option<&str>,
+    ) -> Result<Launch, CoreError> {
         let (task, project) = self.task(start.task_id.clone())?;
         if task.agent_session.holds() {
             return Err(CoreError::invalid(format!(
@@ -249,14 +284,14 @@ impl AgentHub {
         if start.brief.trim().is_empty() {
             return Err(CoreError::invalid("The brief is empty."));
         }
-        let work = worktree::start(&self.store, &project, &task, Some(&start.branch), start.offline)?;
+        let work = worktree::start_on(&self.store, &project, &task, Some(&start.branch), on, start.offline)?;
         let run = Kept {
             id: db::new_id(),
+            base: worktree::base_of(&self.store, &task.id, &work.folder)?,
             task_id: task.id,
             agent: profile.id.clone(),
             session: uuid::Uuid::new_v4().to_string(),
             branch: work.branch,
-            base: worktree::began_at(&work.folder)?,
             folder: work.folder,
             ..Kept::default()
         };
@@ -404,7 +439,63 @@ impl AgentHub {
 
     /// `start` in the terminal the person is in.
     fn start_here(&self, start: &AgentStart) -> Result<(), CoreError> {
-        self.prepare(start, &Finder::here(), self.setting(SHELL_PATH)?.as_deref())?.run_here()
+        self.prepare(start, None, &Finder::here(), self.setting(SHELL_PATH)?.as_deref())?.run_here()
+    }
+
+    fn brief_on(&self, task_id: String, agent: String, branch: String, on: Option<&str>) -> Result<String, CoreError> {
+        let (task, project) = self.task(task_id)?;
+        let agent = self.known_agent(&agent)?;
+        let branch = branch.trim();
+        let folder = worktree::folder_for(&self.store, &project, branch)?;
+        let own = self.project_brief(project.id.clone())?;
+        // One that is there already may have been started on another before.
+        let before = worktree::built_on(&self.store, &task.id)?;
+        let on = on.or(before.as_deref()).unwrap_or_default();
+        let on = if on.is_empty() || worktree::is_merged(&self.repository(&project)?, on)? { "" } else { on };
+        brief::brief(&self.store, &project, &task, &agent, &Place { branch, folder: &folder, on }, &own)
+    }
+
+    fn repository(&self, project: &Project) -> Result<String, CoreError> {
+        self.store.project_repository(project.id.clone())?.ok_or_else(|| {
+            CoreError::invalid(format!(
+                "{} has no folder on this computer. Choose one in Project Settings.",
+                project.key
+            ))
+        })
+    }
+
+    fn start_on(&self, start: &AgentStart, on: Option<&str>) -> Result<(), CoreError> {
+        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
+        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
+        let launch = self.prepare(start, on, &finder, shell.as_deref())?;
+        let opened = launch.open(&terminal);
+        if opened.is_err() {
+            runs::remove(&self.store, &launch.run)?;
+        }
+        opened
+    }
+
+    /// `ask_for_changes`, with what the failed checks printed, which stays out of the notes. Only for
+    /// a run whose session has ended.
+    fn send_back(&self, run_id: &str) -> Result<(), CoreError> {
+        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
+        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
+        let (run, task, project) = self.in_review(run_id)?;
+        let (profile, _) = self.ready(&run.agent, &finder, shell.as_deref())?;
+        if profile.resume.is_empty() {
+            return Err(CoreError::invalid(format!(
+                "The checks failed, and {} can't go on with an earlier session.",
+                profile.name
+            )));
+        }
+        let said = brief::failed_checks(&checks::results(&self.store.connection(), &run.id)?);
+        let message = brief::changes(&format!("{}-{}", project.key, task.number), &run.agent, &said);
+        let launch = self.prepare_again(&run, &message, &finder, shell.as_deref())?;
+        let opened = launch.open(&terminal);
+        if opened.is_err() {
+            runs::put_back(&self.store, &run)?;
+        }
+        opened
     }
 
     fn known_agent(&self, id: &str) -> Result<String, CoreError> {
@@ -422,7 +513,7 @@ impl AgentHub {
 impl AgentHub {
     #[uniffi::constructor]
     pub fn new(store: Arc<ProjectStore>) -> Arc<Self> {
-        Arc::new(AgentHub { store })
+        Arc::new(AgentHub { store, worker: Mutex::default() })
     }
 
     /// Every agent, the person's own last, and whether it's installed. It starts each program to ask
@@ -568,26 +659,14 @@ impl AgentHub {
 
     /// What the agent will be told, for the person to read before they start it.
     pub fn brief(&self, task_id: String, agent: String, branch: String) -> Result<String, CoreError> {
-        let (task, project) = self.task(task_id)?;
-        let agent = self.known_agent(&agent)?;
-        let branch = branch.trim();
-        let folder = worktree::folder_for(&self.store, &project, branch)?;
-        let own = self.project_brief(project.id.clone())?;
-        brief::brief(&self.store, &project, &task, &agent, &Place { branch, folder: &folder }, &own)
+        self.brief_on(task_id, agent, branch, None)
     }
 
     /// Starts the agent on the task in a new terminal window. Only for something the person just did
     /// in the app: never call it for a change that came from elsewhere. It fetches, so call it off an
     /// app's main thread.
     pub fn start(&self, start: AgentStart) -> Result<(), CoreError> {
-        let (finder, shell) = (Finder::here(), self.setting(SHELL_PATH)?);
-        let terminal = Terminal::find(&self.terminal()?, &finder, shell.as_deref())?;
-        let launch = self.prepare(&start, &finder, shell.as_deref())?;
-        let opened = launch.open(&terminal);
-        if opened.is_err() {
-            runs::remove(&self.store, &launch.run)?;
-        }
-        opened
+        self.start_on(&start, None)
     }
 
     /// Each start of an agent: one task's, newest first, or every task's with those that wait for the
@@ -722,6 +801,83 @@ impl AgentHub {
         }
         worktree::discard(&self.store, &project, &task, &run.folder)?;
         runs::stopped(&self.store, &run.id)
+    }
+
+    /// Works on the queue from now on, as long as this hub is there. False while another Mugen does;
+    /// ask again every few seconds then. The queue is paused at first, whatever it was before.
+    pub fn serve_queue(&self) -> Result<bool, CoreError> {
+        let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if worker.is_none() {
+            let path = self.store.connection().path().filter(|path| !path.is_empty()).map(str::to_string);
+            let Some(path) = path else { return Ok(false) };
+            *worker = Worker::begin(path)?;
+        }
+        Ok(worker.is_some())
+    }
+
+    pub fn queue(&self) -> Result<AgentQueue, CoreError> {
+        Ok(AgentQueue {
+            is_going: queue::is_going(&self.store)?,
+            paused: queue::paused_because(&self.store)?,
+            is_served: runs::is_running(&self.store, worker::LOCK),
+            limits: queue::limits(&self.store)?,
+            items: queue::items(&self.store)?,
+        })
+    }
+
+    /// Puts tasks at the end of the queue, all or none, with this agent or each project's own. Like
+    /// everything that changes the queue, only for what the person just did: never for a change that
+    /// came from elsewhere, or for an agent.
+    pub fn queue_add(&self, task_ids: Vec<String>, agent: Option<String>) -> Result<(), CoreError> {
+        let needs_you: Vec<String> = queue::items(&self.store)?
+            .into_iter()
+            .filter(|item| item.state == AgentQueueState::NeedsYou)
+            .map(|item| item.task_id)
+            .collect();
+        let mut tasks = Vec::with_capacity(task_ids.len());
+        for id in task_ids {
+            let (task, project) = self.task(id.clone())?;
+            self.repository(&project)?;
+            let agent = match &agent {
+                Some(agent) => self.known_agent(agent)?,
+                None => self.suggested_agent(project.id)?.ok_or_else(|| {
+                    CoreError::invalid("Choose an agent first, in Settings › Agents or for the project.")
+                })?,
+            };
+            let newest = self.runs(Some(id.clone()))?.into_iter().next();
+            if newest.is_some_and(|run| run.state == AgentRunState::Review) && !needs_you.contains(&id) {
+                return Err(CoreError::invalid(format!("“{}” waits for your review.", task.title)));
+            }
+            tasks.push((id, agent));
+        }
+        queue::add(&self.store, &tasks)
+    }
+
+    pub fn queue_remove(&self, task_id: String) -> Result<(), CoreError> {
+        queue::remove(&self.store, &task_id)
+    }
+
+    /// Moves a task to a place in the queue, counted from 0.
+    pub fn queue_move(&self, task_id: String, index: u32) -> Result<(), CoreError> {
+        queue::place(&self.store, &task_id, index as usize)
+    }
+
+    pub fn queue_go(&self) -> Result<(), CoreError> {
+        queue::go(&self.store)
+    }
+
+    /// Nothing new starts; agents at work go on.
+    pub fn queue_pause(&self) -> Result<(), CoreError> {
+        queue::pause(&self.store, "")
+    }
+
+    pub fn set_queue_limits(&self, limits: AgentQueueLimits) -> Result<(), CoreError> {
+        queue::set_limits(&self.store, limits)
+    }
+
+    /// Pauses the queue and ends all its agents at work, with everything they started.
+    pub fn queue_stop_all(&self) -> Result<(), CoreError> {
+        queue::stop_all(&self.store, &Here::new(self.store.clone()))
     }
 
     /// The person's lines at the end of every brief of a project.
@@ -1021,13 +1177,13 @@ mod tests {
                 offline: true,
                 brief: brief.clone(),
             };
-            let error = hub.prepare(&start, &finder, None).unwrap_err().to_string();
+            let error = hub.prepare(&start, None, &finder, None).unwrap_err().to_string();
             assert!(error.contains("Gemini CLI wasn't found"), "{error}");
             let now = || hub.store.task(task.id.clone()).unwrap().unwrap();
             assert_eq!(now().status, crate::TaskStatus::Todo, "a missing agent changes nothing");
 
             let start = AgentStart { agent: "claude".into(), ..start };
-            let launch = hub.prepare(&start, &finder, None).unwrap();
+            let launch = hub.prepare(&start, None, &finder, None).unwrap();
             assert_eq!((launch.args[0].as_str(), launch.args[1].len(), &launch.args[2]), ("--session-id", 36, &brief));
             let run = hub.runs(Some(task.id.clone())).unwrap().remove(0);
             assert_eq!((run.id, run.state, run.branch.as_str()), (launch.run, AgentRunState::Starting, "feat/1-say"));
@@ -1037,7 +1193,7 @@ mod tests {
             assert!(now().agent.is_empty(), "the agent claims it, not Mugen");
 
             hub.store.claim_task(task.id.clone(), "codex".into(), None, false).unwrap();
-            let error = hub.prepare(&start, &finder, None).unwrap_err().to_string();
+            let error = hub.prepare(&start, None, &finder, None).unwrap_err().to_string();
             assert!(error.contains("codex holds this item"), "{error}");
         }
 

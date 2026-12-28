@@ -20,6 +20,8 @@ enum Does {
 const GOOD: Does = Does::Finishes(AgentCheckSummary::Passed);
 const BAD: Does = Does::Finishes(AgentCheckSummary::Failed);
 
+type Meanwhile = Box<dyn Fn(&Pretend)>;
+
 struct Pretend {
     store: RefCell<Arc<ProjectStore>>,
     clock: Cell<i64>,
@@ -31,7 +33,7 @@ struct Pretend {
     /// Mugen dies at this call to the outside, before or after it took effect.
     dies_at: Cell<Option<(usize, bool)>>,
     calls: Cell<usize>,
-    during_start: RefCell<Option<Box<dyn Fn(&Pretend)>>>,
+    during_start: RefCell<Option<Meanwhile>>,
 }
 
 impl Pretend {
@@ -171,9 +173,14 @@ impl Desk for Pretend {
         Ok(())
     }
 
-    fn stop(&self, run_id: &str) -> Result<(), CoreError> {
+    fn stop(&self, run: &AgentRun) -> Result<(), CoreError> {
         self.outside(|| {
-            self.with_run(run_id, |(run, ..)| (run.state, run.is_running) = (AgentRunState::Stopped, false));
+            self.with_run(&run.id, |(run, ..)| {
+                run.is_running = false;
+                if run.state != AgentRunState::Review {
+                    run.state = AgentRunState::Stopped;
+                }
+            });
         });
         Ok(())
     }

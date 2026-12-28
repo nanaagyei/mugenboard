@@ -26,7 +26,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::agents::{AgentHub, AgentRun};
+use crate::agents::{AgentHub, AgentRun, agent_queue_notice};
 use crate::connector::app::ConnectorHub;
 use crate::error::CoreError;
 use crate::github::app::{GitHubHub, explain_github_problem};
@@ -391,6 +391,16 @@ fn agent_call(h: &AgentHub, op: &str, args: &Value) -> Result<Result<Value, Core
         "accept" => to_json(h.accept(run()?, a.optional("message")?)),
         "ask_for_changes" => h.ask_for_changes(run()?, a.get("comment")?).map(|_| json!(true)),
         "discard" => h.discard(run()?).map(|_| json!(true)),
+        "queue" => to_json(h.queue()),
+        "queue_notice" => Ok(json!(agent_queue_notice())),
+        "queue_serve" => to_json(h.serve_queue()),
+        "queue_add" => h.queue_add(a.get("task_ids")?, a.optional("agent")?).map(|_| json!(true)),
+        "queue_remove" => h.queue_remove(a.get("task_id")?).map(|_| json!(true)),
+        "queue_move" => h.queue_move(a.get("task_id")?, a.get("index")?).map(|_| json!(true)),
+        "queue_go" => h.queue_go().map(|_| json!(true)),
+        "queue_pause" => h.queue_pause().map(|_| json!(true)),
+        "queue_limits" => h.set_queue_limits(a.get("limits")?).map(|_| json!(true)),
+        "queue_stop_all" => h.queue_stop_all().map(|_| json!(true)),
         _ => return Err(format!("Unknown agent operation '{op}'.")),
     })
 }

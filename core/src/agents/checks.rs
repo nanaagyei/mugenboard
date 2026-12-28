@@ -202,7 +202,7 @@ pub(super) fn run(
     if commands.is_empty() {
         return Err(CoreError::invalid("This project has no checks. Add them in Project Settings."));
     }
-    let Some(_busy) = Alive::try_hold(store, &lock_name(&kept.id))? else {
+    let Some(busy) = Alive::try_hold(store, &lock_name(&kept.id))? else {
         return if by_hand { Err(CoreError::invalid("The checks are running already.")) } else { Ok(()) };
     };
     {
@@ -234,20 +234,31 @@ pub(super) fn run(
         };
         write("running", "", None)?;
         let begun = Instant::now();
-        let (state, output) = match one(command, &kept.folder, path, LIMIT) {
+        let (state, output) = match one(command, &kept.folder, path, LIMIT, || busy.should_stop()) {
             Ok((Some(0), output)) => ("passed", output),
             Ok((Some(_), output)) => ("failed", output),
             Ok((None, output)) => ("timed_out", output),
             Err(error) => ("failed", format!("It couldn't start: {error}")),
         };
+        if busy.should_stop() {
+            // Not run to the end, so they wait for the person.
+            write("waiting", "", None)?;
+            return Ok(());
+        }
         write(state, &output, Some(begun.elapsed().as_secs() as i64))?;
     }
     Ok(())
 }
 
-/// Its exit code, or nothing when it was stopped for taking too long or printing too much, and the
-/// end of what it printed.
-fn one(line: &str, folder: &str, path: &str, limit: Duration) -> std::io::Result<(Option<i32>, String)> {
+/// Its exit code, or nothing when it was stopped (by the person, for taking too long, or for printing
+/// too much), and the end of what it printed.
+fn one(
+    line: &str,
+    folder: &str,
+    path: &str,
+    limit: Duration,
+    should_stop: impl Fn() -> bool,
+) -> std::io::Result<(Option<i32>, String)> {
     let mut command = shell(line);
     // To a file: a pipe would stay open in whatever the check leaves behind.
     let name = std::env::temp_dir().join(format!("mugen-check-{}", uuid::Uuid::new_v4()));
@@ -262,7 +273,7 @@ fn one(line: &str, folder: &str, path: &str, limit: Duration) -> std::io::Result
         if let Some(status) = child.try_wait()? {
             break Some(status.code().unwrap_or(-1));
         }
-        if Instant::now() >= deadline || printed.metadata()?.len() > MAX_PRINTED {
+        if should_stop() || Instant::now() >= deadline || printed.metadata()?.len() > MAX_PRINTED {
             find::stop(&mut child);
             break None;
         }
@@ -403,7 +414,7 @@ mod tests {
     fn a_check_that_takes_too_long_is_stopped() {
         let folder = std::env::temp_dir().to_string_lossy().into_owned();
         let path = std::env::var("PATH").unwrap();
-        let (code, output) = one("echo begun; sleep 30", &folder, &path, Duration::from_millis(500)).unwrap();
+        let (code, output) = one("echo begun; sleep 30", &folder, &path, Duration::from_millis(500), || false).unwrap();
         assert_eq!((code, output.as_str()), (None, "begun"));
     }
 }

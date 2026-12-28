@@ -180,6 +180,13 @@ pub(super) fn stopped(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Stopped before it was at work, or since.
+pub(super) fn was_stopped(store: &ProjectStore, id: &str) -> Result<bool, CoreError> {
+    let said: Option<String> =
+        store.connection().query_row("SELECT said FROM agent_run WHERE id = ?1", [id], |row| row.get(0)).optional()?;
+    Ok(said.as_deref() == Some("stopped"))
+}
+
 /// The agent claimed its task: the newest run of that agent on it is the one at work. Called inside
 /// the claim's transaction.
 pub(crate) fn claimed(connection: &Connection, task: &TaskItem) -> Result<(), CoreError> {
@@ -410,7 +417,11 @@ impl Alive {
         std::fs::create_dir_all(&folder)?;
         let file = File::options().read(true).write(true).create(true).truncate(false).open(lock_file(&folder, id))?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(Alive { _file: file, folder, id: id.into() })),
+            Ok(()) => {
+                // Asked of the one before, which ended without taking it away.
+                let _ = std::fs::remove_file(stop_file(&folder, id));
+                Ok(Some(Alive { _file: file, folder, id: id.into() }))
+            }
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }

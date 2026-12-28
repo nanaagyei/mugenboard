@@ -67,6 +67,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::updates::create_tables,
     crate::share::create_file_tables,
     crate::agents::create_queue_table,
+    crate::worktree::create_base_table,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [

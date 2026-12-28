@@ -83,6 +83,9 @@ pub struct AgentQueueItem {
     pub state: AgentQueueState,
     /// What it waits for or what went wrong, in plain words. May be empty.
     pub why: String,
+    /// What the person should know about its branch: another run changes the same file, or the branch
+    /// it builds on went on. May be empty.
+    pub warning: String,
     /// How often it was sent back because the checks failed.
     pub tries: i64,
     /// When it came into this state.
@@ -129,8 +132,8 @@ pub(super) trait Desk {
     fn check(&self, run_id: &str) -> Result<(), CoreError>;
     /// Ends the session of an agent that is finished.
     fn close(&self, run_id: &str) -> Result<(), CoreError>;
-    /// Ends one at work and hands its task back.
-    fn stop(&self, run_id: &str) -> Result<(), CoreError>;
+    /// Ends one at work and hands its task back. One that is finished stays so; its checks end.
+    fn stop(&self, run: &AgentRun) -> Result<(), CoreError>;
 }
 
 /// This device only, like all about agents: never in the feed or the export. A line that came from
@@ -143,6 +146,7 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<(), CoreError> {
             agent TEXT NOT NULL,
             state TEXT NOT NULL DEFAULT 'waiting',
             why TEXT NOT NULL DEFAULT '',
+            warning TEXT NOT NULL DEFAULT '',
             run_id TEXT NOT NULL DEFAULT '',
             tries INTEGER NOT NULL DEFAULT 0,
             since INTEGER NOT NULL,
@@ -163,7 +167,7 @@ struct Line {
 
 fn lines(connection: &Connection) -> Result<Vec<Line>, CoreError> {
     let mut statement = connection.prepare_cached(
-        "SELECT task_id, agent, state, why, tries, since, run_id, seen FROM agent_queue ORDER BY place, rowid",
+        "SELECT task_id, agent, state, why, tries, since, run_id, seen, warning FROM agent_queue ORDER BY place, rowid",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Line {
@@ -174,6 +178,7 @@ fn lines(connection: &Connection) -> Result<Vec<Line>, CoreError> {
                 why: row.get(3)?,
                 tries: row.get(4)?,
                 since: row.get(5)?,
+                warning: row.get(8)?,
             },
             run_id: row.get(6)?,
             seen: row.get(7)?,
@@ -274,7 +279,7 @@ pub(super) fn add(store: &ProjectStore, tasks: &[(String, String)]) -> Result<()
             connection.execute(
                 "INSERT INTO agent_queue (task_id, place, agent, since, seen)
                  VALUES (?1, (SELECT COALESCE(MAX(place), 0) + 1 FROM agent_queue), ?2, ?3, ?4)
-                 ON CONFLICT (task_id) DO UPDATE SET agent = excluded.agent, state = 'waiting', why = '',
+                 ON CONFLICT (task_id) DO UPDATE SET agent = excluded.agent, state = 'waiting', why = '', warning = '',
                      run_id = '', tries = 0, since = excluded.since, seen = excluded.seen
                  WHERE state IN ('waiting', 'needs_you')",
                 params![task_id, agent, db::now_millis(), words(&task)],
@@ -322,9 +327,9 @@ pub(super) fn stop_all(store: &ProjectStore, desk: &impl Desk) -> Result<(), Cor
     for line in read(store)?.iter().filter(|line| line.item.state.is_active()) {
         // First the row: a start that is under way sees it and ends what it opened.
         change(store, line, AgentQueueState::NeedsYou, "You stopped it.", desk.now())?;
-        if let Some(run) = runs.get(&line.item.task_id).filter(|run| run.is_running || is_at_work(run)) {
+        if let Some(run) = runs.get(&line.item.task_id) {
             // One that can't be stopped doesn't keep the others going.
-            problem = desk.stop(&run.id).err().or(problem);
+            problem = desk.stop(run).err().or(problem);
         }
     }
     problem.map_or(Ok(()), Err)
@@ -352,9 +357,13 @@ pub(super) fn take_over(store: &ProjectStore, desk: &impl Desk) -> Result<(), Co
 /// One look at everything: what became of those at work, then new ones as far as the limits allow.
 /// Called every second or so by the one process that works on the queue.
 pub(super) fn step(store: &ProjectStore, desk: &impl Desk) -> Result<(), CoreError> {
+    let all = read(store)?;
+    if all.is_empty() {
+        return Ok(());
+    }
     let limits = limits(store)?;
     let runs = newest(desk)?;
-    for line in read(store)? {
+    for line in all {
         let task = store.task(line.item.task_id.clone())?;
         if task.is_none_or(|task| task.status == TaskStatus::Done || task.archived_at.is_some()) {
             store.connection().execute("DELETE FROM agent_queue WHERE task_id = ?1", [&line.item.task_id])?;
@@ -394,7 +403,7 @@ fn look_after(
                 return Ok(());
             }
             let why = format!("It was stopped after {} minutes.", limits.minutes);
-            if change(store, line, NeedsYou, &why, now)? { desk.stop(&run.id) } else { Ok(()) }
+            if change(store, line, NeedsYou, &why, now)? { desk.stop(run) } else { Ok(()) }
         }
         (Working, AgentRunState::Review) => to(Checking, ""),
         (Checking, AgentRunState::Review) if run.is_running => match now - line.item.since {
@@ -508,7 +517,7 @@ fn opened(
         (Ok(()), Some(line), None) if is_expected => {
             change(store, &line, AgentQueueState::NeedsYou, "Its run is gone.", desk.now()).map(|_| ())
         }
-        (Ok(()), _, Some(run)) => desk.stop(&run.id),
+        (Ok(()), _, Some(run)) => desk.stop(&run),
         _ => Ok(()),
     }
 }
@@ -579,6 +588,16 @@ fn change(store: &ProjectStore, line: &Line, state: AgentQueueState, why: &str, 
         params![line.item.task_id, line.item.state.as_str(), state.as_str(), why, now],
     )?;
     Ok(written > 0)
+}
+
+/// Written only when it's new, like `say`.
+pub(super) fn warn(store: &ProjectStore, item: &AgentQueueItem, warning: &str) -> Result<(), CoreError> {
+    if item.warning != warning {
+        store
+            .connection()
+            .execute("UPDATE agent_queue SET warning = ?2 WHERE task_id = ?1", [&item.task_id, warning])?;
+    }
+    Ok(())
 }
 
 /// What a waiting task waits for. Written only when it's new: each write makes the apps look again.
