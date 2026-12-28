@@ -475,6 +475,10 @@ foreach ($theme in @('light', 'dark')) {
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"
             }
+            Invoke-Ui 'settings-tab-general'
+            Wait 'setting-morning-reminder'
+            Ui scroll-into-view 'setting-opens-links' | Out-Null
+            Shot 'settings-reminder'
             Set-UiValue 'settings-search' 'backup'
             Wait 'settings-result-automaticBackups'
             Shot 'settings-search'
