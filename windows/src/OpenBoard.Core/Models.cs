@@ -106,6 +106,16 @@ public sealed record Attachment
     public long CreatedAt { get; set; }
 }
 
+/// How sharing is doing with an attachment, in words made in the core.
+public sealed record AttachmentNote
+{
+    public string Id { get; set; } = "";
+    /// Empty when there is nothing to say.
+    public string Note { get; set; } = "";
+    /// A file from someone else that could run as a program is only shown in its folder.
+    public bool Opens { get; set; } = true;
+}
+
 public sealed record Cycle
 {
     public string Id { get; set; } = "";

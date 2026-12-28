@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace OpenBoard.Core;
 
 
-public sealed record Destination(string? ProjectId, bool IsAgents = false, bool IsInbox = false)
+public sealed record Destination(string? ProjectId, bool IsAgents = false, bool IsInbox = false, string? ViewId = null)
 {
     /// Every agent started on this computer.
     public static readonly Destination Agents = new(null, true);
@@ -12,7 +12,9 @@ public sealed record Destination(string? ProjectId, bool IsAgents = false, bool 
     public static readonly Destination Inbox = new(null, IsInbox: true);
     public static readonly Destination Home = new((string?)null);
     public static Destination Project(string id) => new(id);
-    public bool IsHome => ProjectId is null && !IsAgents && !IsInbox;
+    /// A saved view of all projects.
+    public static Destination View(string id) => new(null, ViewId: id);
+    public bool IsHome => ProjectId is null && !IsAgents && !IsInbox && ViewId is null;
 }
 
 /// Activity shows only for a project with others in it (`AppModel.HasActivity`).
@@ -74,7 +76,7 @@ public enum Presentation
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
     StartAgent, AgentReview, StopAgent,
-    AskName, Sharing,
+    AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
 }
 
 public interface IPager
@@ -396,6 +398,12 @@ public sealed partial class AppModel : INotifyPropertyChanged
         catch (CoreException) { return new List<Attachment>(); }
     }
 
+    public Dictionary<string, AttachmentNote> AttachmentNotesFor(string taskId)
+    {
+        try { return Store.AttachmentNotes(taskId).ToDictionary(note => note.Id); }
+        catch (CoreException) { return new Dictionary<string, AttachmentNote>(); }
+    }
+
     public Attachment? AddAttachment(string taskId, string sourcePath, string? filename = null)
     {
         var added = Attempt(() => Store.AddAttachment(taskId, sourcePath, filename));
@@ -501,6 +509,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         cachedModulesByProject.Clear();
         Changed(nameof(Projects));
         ReloadPins();
+        ReloadUpdate();
         if (destination.ProjectId is { } id && !projectsById.ContainsKey(id))
         {
             Destination = Destination.Home;
@@ -540,8 +549,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         }
         labelsById = Labels.ToDictionary(label => label.Id, StringComparer.Ordinal);
         modulesById = Modules.ToDictionary(module => module.Id, StringComparer.Ordinal);
-        LabelFilter = LabelFilter.Where(labelId => labelsById.ContainsKey(labelId)).ToHashSet();
-        if (ModuleFilter is { } module && !modulesById.ContainsKey(module)) ModuleFilter = null;
+        ReloadViews();
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
@@ -577,43 +585,6 @@ public sealed partial class AppModel : INotifyPropertyChanged
     }
 
 
-    private HashSet<Priority> priorityFilter = new();
-    public HashSet<Priority> PriorityFilter { get => priorityFilter; set { priorityFilter = value; FiltersChanged(); } }
-    private HashSet<string> labelFilter = new();
-    public HashSet<string> LabelFilter { get => labelFilter; set { labelFilter = value; FiltersChanged(); } }
-    private HashSet<TaskKind> kindFilter = new();
-    public HashSet<TaskKind> KindFilter { get => kindFilter; set { kindFilter = value; FiltersChanged(); } }
-    private string? moduleFilter;
-    public string? ModuleFilter { get => moduleFilter; set { moduleFilter = value; FiltersChanged(); } }
-
-    private void FiltersChanged()
-    {
-        Changed(nameof(HasActiveFilters));
-        Changed("Filters");
-    }
-
-    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || PersonFilter.Count > 0 || ModuleFilter is not null;
-
-    public void ClearFilters()
-    {
-        priorityFilter = new();
-        labelFilter = new();
-        kindFilter = new();
-        personFilter = new();
-        moduleFilter = null;
-        FiltersChanged();
-    }
-
-    public bool MatchesFilters(TaskItem task)
-    {
-        if (PriorityFilter.Count > 0 && !PriorityFilter.Contains(task.Priority)) return false;
-        if (LabelFilter.Count > 0 && !task.LabelIds.Any(LabelFilter.Contains)) return false;
-        if (KindFilter.Count > 0 && !KindFilter.Contains(task.Kind)) return false;
-        if (PersonFilter.Count > 0 && !PersonFilter.Contains(task.AssigneeId ?? "")) return false;
-        if (ModuleFilter is { } module && task.ModuleId != module) return false;
-        return true;
-    }
-
     public void ShowWorkItems(Module? module = null, TaskLabel? label = null)
     {
         ClearFilters();
@@ -645,6 +616,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         list[index] = task;
         Tasks = list;
         tasksByLane = Tasks.GroupBy(item => item.LaneId).ToDictionary(group => group.Key, group => group.ToList());
+        ReloadPassing();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Reloaded?.Invoke();
@@ -689,6 +661,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
 
     private void ApplyLocalLanes(Dictionary<string, List<TaskItem>> byLane)
     {
+        ReloadPassing();
         var flattened = new List<TaskItem>(Tasks.Count + 1);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var lane in Lanes)
@@ -881,6 +854,10 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : RunBeingStopped is not null ? Presentation.StopAgent
         : TaskWaitingForName is not null ? Presentation.AskName
         : SharingSheet is not null ? Presentation.Sharing
+        : ViewBeingSaved is not null ? Presentation.SaveView
+        : ViewPendingDeletion is not null ? Presentation.ViewDeletion
+        : IsFilteringByWords ? Presentation.FilterWords
+        : VersionBeingRead is not null ? Presentation.WhatsNew
         : null;
 
     private bool isClosingPresentations;
@@ -917,6 +894,10 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.StopAgent) RunBeingStopped = null;
             if (kept != Presentation.AskName) TaskWaitingForName = null;
             if (kept != Presentation.Sharing) SharingSheet = null;
+            if (kept != Presentation.SaveView) ViewBeingSaved = null;
+            if (kept != Presentation.ViewDeletion) ViewPendingDeletion = null;
+            if (kept != Presentation.FilterWords) IsFilteringByWords = false;
+            if (kept != Presentation.WhatsNew) VersionBeingRead = null;
         }
         finally
         {
@@ -942,6 +923,10 @@ public sealed partial class AppModel : INotifyPropertyChanged
         TaskAddingLink = null;
         ModuleBeingEdited = null;
         IsCreatingModule = false;
+        ViewBeingSaved = null;
+        ViewPendingDeletion = null;
+        IsFilteringByWords = false;
+        VersionBeingRead = null;
         IsShowingProjectList = false;
         ConnectorAsking = null;
         GitHubProject = null;

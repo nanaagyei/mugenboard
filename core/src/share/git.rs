@@ -6,6 +6,7 @@
 //! changes/<computer>/00004/00004321.json   batches, a thousand to a folder
 //! base/<computer>.json                a starting copy, the newest that computer made
 //! requests/<computer>.json            requests to join
+//! files/<ab>/<name>                   attachments, by the random names the changes know them by
 //! ```
 //!
 //! Mugen uses the `git` on this computer with the person's own sign-in. Its copy is bare: files are
@@ -25,8 +26,8 @@ use std::process::{Command, Stdio};
 use serde_json::{Value, json};
 
 use super::batch::{self, MAX_BATCH};
-use super::crypto;
 use super::sync::{Page, Put, Route};
+use super::{crypto, files};
 use crate::error::CoreError;
 
 const FORMAT: u64 = 1;
@@ -237,7 +238,7 @@ impl GitRoute {
             let about: Vec<&str> = about.split_whitespace().collect();
             let [mode, "blob", id, size] = about[..] else { continue };
             let Ok(size) = size.parse::<u64>() else { continue };
-            if mode == "100644" && size <= MAX_FILE && is_ours(path) {
+            if mode == "100644" && size <= largest(path) && is_ours(path) {
                 files.insert(path.into(), (id.into(), size));
             }
         }
@@ -246,6 +247,11 @@ impl GitRoute {
 
     /// Contents by what Git calls them, in the same order. Text that isn't text is left empty.
     fn contents(&self, ids: &[&str]) -> Result<Vec<String>, CoreError> {
+        let all = self.raw_contents(ids)?;
+        Ok(all.into_iter().map(|content| String::from_utf8(content).unwrap_or_default()).collect())
+    }
+
+    fn raw_contents(&self, ids: &[&str]) -> Result<Vec<Vec<u8>>, CoreError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -260,7 +266,7 @@ impl GitRoute {
             let mut content = vec![0; size + 1];
             out.read_exact(&mut content)?;
             content.pop();
-            all.push(String::from_utf8(content).unwrap_or_default());
+            all.push(content);
         }
         Ok(all)
     }
@@ -352,7 +358,7 @@ impl GitRoute {
     fn store(
         &self,
         sure: u64,
-        make: impl Fn(&Tree) -> Result<Result<Vec<(String, String)>, Put>, CoreError>,
+        make: impl Fn(&Tree) -> Result<Result<Vec<(String, Vec<u8>)>, Put>, CoreError>,
     ) -> Result<Put, CoreError> {
         for _ in 0..TRIES {
             let on = self.tree.borrow().clone();
@@ -362,7 +368,7 @@ impl GitRoute {
             };
             let mut ids = Vec::new();
             for (path, content) in files {
-                ids.push((path, self.git(&["hash-object", "-w", "--stdin"], content.as_bytes())??));
+                ids.push((path, self.git(&["hash-object", "-w", "--stdin"], &content)??));
             }
             let commit = self.commit(&on, &ids)?;
             if let Pushed::Done = self.push(&commit)? {
@@ -440,13 +446,16 @@ impl Route for GitRoute {
             if n > 0 && !tree.files.contains_key(&entry_path(n - 1)) {
                 return Ok(Err(Put::Behind));
             }
-            let mut files = vec![(path, entry.to_string())];
+            let mut files = vec![(path, entry.into())];
             if n == 0 {
                 if !tree.tip.is_empty() {
                     return Err(CoreError::invalid("There is something in this repository already."));
                 }
                 files.push(("README.md".into(), README.into()));
-                files.push(("mugen.json".into(), format!("{:#}\n", json!({"format": FORMAT, "project": number}))));
+                files.push((
+                    "mugen.json".into(),
+                    format!("{:#}\n", json!({"format": FORMAT, "project": number})).into(),
+                ));
             }
             Ok(Ok(files))
         })
@@ -465,7 +474,7 @@ impl Route for GitRoute {
             if tree.files.contains_key(&entry_path(head + 1)) || !tree.files.contains_key(&entry_path(head)) {
                 return Ok(Err(Put::Behind));
             }
-            Ok(Ok(vec![(path.clone(), text.to_string())]))
+            Ok(Ok(vec![(path.clone(), text.into())]))
         })
     }
 
@@ -498,7 +507,7 @@ impl Route for GitRoute {
 
     fn put_copy(&self, _: &str, copy: &str) -> Result<(), CoreError> {
         let about = batch::about(copy).ok_or_else(crypto::unreadable)?;
-        self.store(0, |_| Ok(Ok(vec![(format!("base/{}.json", about.by), copy.to_string())]))).map(|_| ())
+        self.store(0, |_| Ok(Ok(vec![(format!("base/{}.json", about.by), copy.into())]))).map(|_| ())
     }
 
     fn requests(&self, _: &str) -> Result<Vec<String>, CoreError> {
@@ -511,9 +520,29 @@ impl Route for GitRoute {
         let path = format!("requests/{by}.json");
         self.store(0, |_| {
             let same = self.read(&path)?.as_deref() == Some(request);
-            Ok(if same { Err(Put::Stored) } else { Ok(vec![(path.clone(), request.to_string())]) })
+            Ok(if same { Err(Put::Stored) } else { Ok(vec![(path.clone(), request.into())]) })
         })
         .map(|_| ())
+    }
+
+    fn put_files(&self, _: &str, files: &[(String, Vec<u8>)]) -> Result<(), CoreError> {
+        self.store(0, |tree| {
+            let new = files.iter().map(|(name, sealed)| (file_path(name), sealed));
+            let new: Vec<_> = new.filter(|(path, _)| !tree.files.contains_key(path)).collect();
+            if new.is_empty() {
+                return Ok(Err(Put::Stored));
+            }
+            Ok(Ok(new.into_iter().map(|(path, sealed)| (path, sealed.clone())).collect()))
+        })
+        .map(|_| ())
+    }
+
+    fn file(&self, _: &str, name: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        let id = self.tree.borrow().files.get(&file_path(name)).map(|(id, _)| id.clone());
+        Ok(match id {
+            Some(id) => self.raw_contents(&[&id])?.pop(),
+            None => None,
+        })
     }
 }
 
@@ -558,6 +587,20 @@ fn batch_of(path: &str) -> Option<(&str, u64)> {
     (crate::clock::is_device_id(by) && batch_path(by, n) == path).then_some((by, n))
 }
 
+/// In 256 folders, for the same reason.
+fn file_path(name: &str) -> String {
+    format!("files/{}/{name}", name.get(..2).unwrap_or_default())
+}
+
+fn is_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    files::is_name(name) && file_path(name) == path
+}
+
+fn largest(path: &str) -> u64 {
+    if path.starts_with("files/") { files::MAX_STORED_FILE } else { MAX_FILE }
+}
+
 fn is_ours(path: &str) -> bool {
     let of_computer = |folder: &str| {
         let id = path.strip_prefix(folder).and_then(|file| file.strip_suffix(".json"));
@@ -569,20 +612,23 @@ fn is_ours(path: &str) -> bool {
         || batch_of(path).is_some()
         || of_computer("base/")
         || of_computer("requests/")
+        || is_file(path)
 }
 
 fn format_of(about: &str) -> Option<u64> {
     serde_json::from_str::<Value>(about).ok()?["format"].as_u64()
 }
 
-/// Files that were here and aren't there any more, or are others now. Batches never change, and
+/// Files that were here and aren't there any more, or are others now. Batches and attachments never change, and
 /// starting copies are replaced by their own computer. An entry with other content stays as it is:
 /// two versions of the member list are for people to know about. Whoever asks to join does so again.
 fn lost(known: &Files, there: &Files, sure: u64) -> Vec<(String, String)> {
     let is_lost = |path: &str, id: &str| match there.get(path) {
         None if path.starts_with("members/") => path <= entry_path(sure).as_str(),
         None => !path.starts_with("requests/"),
-        Some((other, _)) => other != id && (path.starts_with("changes/") || path == "mugen.json"),
+        Some((other, _)) => {
+            other != id && (path.starts_with("changes/") || path.starts_with("files/") || path == "mugen.json")
+        }
     };
     known.iter().filter(|(path, (id, _))| is_lost(path, id)).map(|(path, (id, _))| (path.clone(), id.clone())).collect()
 }

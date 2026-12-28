@@ -77,10 +77,6 @@ public sealed partial class AppModel
         ReloadTasks();
     }
 
-    private HashSet<string> personFilter = new();
-    /// Member ids; the empty one stands for items that are nobody's.
-    public HashSet<string> PersonFilter { get => personFilter; set { personFilter = value; FiltersChanged(); } }
-
     /// Who a new item goes to while the board shows one person's items.
     private string? FilteredAssignee(string projectId) =>
         PersonFilter.Count == 1 ? PeopleIn(projectId).FirstOrDefault(member => PersonFilter.Contains(member.Id))?.Id : null;

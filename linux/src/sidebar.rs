@@ -6,9 +6,15 @@ use gtk4 as gtk;
 use openboard_core::PinKind;
 
 use crate::ui::{self, Glyph};
-use crate::{A, Filter, View, dialogs};
+use crate::{A, Filter, FilterUse, View, dialogs};
 
-fn row(icon: &impl IsA<gtk::Widget>, text: &str, trailing: &str, selected: bool, f: impl Fn() + 'static) -> gtk::Box {
+pub(crate) fn row(
+    icon: &impl IsA<gtk::Widget>,
+    text: &str,
+    trailing: &str,
+    selected: bool,
+    f: impl Fn() + 'static,
+) -> gtk::Box {
     let row = ui::tab_stop(gtk::Orientation::Horizontal, 10);
     row.add_css_class("ob-row");
     if selected {
@@ -77,7 +83,8 @@ pub fn build(app: &A) {
     ];
     // A module or label row below is the selected one when the filter is just that row.
     let shortcut = s.modules.iter().any(|m| s.filter == Filter::module(&m.id))
-        || s.labels.iter().any(|l| s.filter == Filter::label(&l.id));
+        || s.labels.iter().any(|l| s.filter == Filter::label(&l.id))
+        || crate::views::open(&s).is_some();
     for (view, icon, title) in tabs {
         let is_global = matches!(view, View::Home | View::Agents | View::Inbox);
         if !is_global && s.pid.is_empty() || view == View::Activity && !crate::news::has_activity(&s) {
@@ -163,12 +170,14 @@ pub fn build(app: &A) {
         list.append(&pin_row);
     }
 
+    crate::views::sidebar(app, &s, &list);
+
     if !s.modules.is_empty() {
         list.append(&ui::lbl("Modules", "section"));
     }
     for module in &s.modules {
         let (a, id) = (app.clone(), module.id.clone());
-        let selected = s.filter == Filter::module(&module.id);
+        let selected = s.filter == Filter::module(&module.id) && crate::views::open(&s).is_none();
         let module_row = row(&ui::icon("cube"), &module.name, "", selected, move || a.show_items(Filter::module(&id)));
         let (a, id, target) = (app.clone(), module.id.clone(), module_row.clone());
         let pinned = s.pins.iter().any(|p| p.kind == PinKind::Module && p.item_id == module.id);
@@ -186,7 +195,7 @@ pub fn build(app: &A) {
     }
     for label in &s.labels {
         let (a, id) = (app.clone(), label.id.clone());
-        let selected = s.filter == Filter::label(&label.id);
+        let selected = s.filter == Filter::label(&label.id) && crate::views::open(&s).is_none();
         list.append(&row(
             &ui::glyph(Glyph::Dot(ui::Rgb::token(&label.color)), 12),
             &label.name,
@@ -203,6 +212,10 @@ pub fn build(app: &A) {
         .child(&list)
         .build();
     bar.append(&scroller);
+
+    if let Some(line) = crate::updates::line(app, &s) {
+        bar.append(&line);
+    }
 
     // Settings, the projects, New Project.
     let bottom = ui::hbox(4);

@@ -204,6 +204,37 @@ pub(crate) fn copy_into_store(dir: &Path, source_path: &str, storage_key: &str) 
     Ok(total as i64)
 }
 
+/// Saves a file someone else attached, marked as downloaded where the system knows such a mark, so
+/// it asks before it runs anything.
+pub(crate) fn save_received(dir: &Path, storage_key: &str, bytes: &[u8]) -> Result<(), CoreError> {
+    validate_storage_key(storage_key)?;
+    fs::create_dir_all(dir)?;
+    let temp = dir.join(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
+    let mut guard = TempFileGuard(Some(temp.clone()));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    mark_downloaded(&temp);
+    fs::rename(&temp, dir.join(storage_key))?;
+    guard.0 = None;
+    Ok(())
+}
+
+/// A disk that can't keep the mark still keeps the file.
+fn mark_downloaded(path: &Path) {
+    if cfg!(target_os = "macos") {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let mark = format!("0081;{since:x};Mugen;");
+        let mut command = std::process::Command::new("/usr/bin/xattr");
+        let _ = command.args(["-w", "com.apple.quarantine", &mark]).arg(path).output();
+    } else if cfg!(windows) {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 /// Best-effort deletion of a stored attachment file after the database commit has succeeded.
 pub(crate) fn remove_file_best_effort(dir: Option<&Path>, storage_key: &str) {
     let Some(dir) = dir else { return };

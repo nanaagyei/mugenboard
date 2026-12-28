@@ -337,7 +337,7 @@ internal static class SharingDialogs
                 Ui.Text($"{(about.From.Length == 0 ? "Someone" : about.From)} invites you to this project.", wrap: true).Id("join-from"),
                 SharingParts.Aside($"Stored in {about.Address}"),
                 name,
-                SharingParts.Aside("Everyone in the project sees what you do in it. They see none of your other projects."),
+                SharingParts.Aside("Everyone in the project sees what you do in it and gets the files you attach. They see none of your other projects."),
                 SharingParts.Warning(model)),
                 "Ask to Join", Go);
 

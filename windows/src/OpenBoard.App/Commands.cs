@@ -101,6 +101,8 @@ public static class Commands
             null,
             C("connectors", "Connectors…", "\uE71B", VirtualKey.K, CtrlAlt, Always, () => shell.OpenSettings(SettingsTab.Connectors)),
             C("run-connectors", "Run All Connectors", "\uE895", VirtualKey.F5, Ctrl, Always, model.Connectors.RunAll),
+            C("updates", "Check for Updates…", UpdateParts.Glyph, VirtualKey.F1, CtrlShift, Always,
+                () => shell.OpenSettings(SettingsTab.General, SettingEntry.Updates.Id)),
             C("settings", "Settings", "", Comma, Ctrl, Always, () => shell.OpenSettings()),
             null,
             C("exit", "Exit", null, VirtualKey.None, None, Always, shell.Close),
@@ -113,6 +115,9 @@ public static class Commands
             C("home", "Home", "", VirtualKey.Number0, Ctrl, Always, () => model.Destination = Destination.Home),
             C("inbox", "Inbox", InboxView.Glyph, VirtualKey.N, CtrlAlt, () => model.HasInbox, model.ShowInbox),
             C("agents", "Agents", AgentParts.Glyph, VirtualKey.J, CtrlShift, Always, () => model.Destination = Destination.Agents),
+            C("filter-words", "Filter by Words…", "\uE721", VirtualKey.F, CtrlShift, () => HasProject() && model.ProjectTab == ProjectTab.WorkItems,
+                () => model.IsFilteringByWords = true),
+            C("save-view", "Save View…", ViewParts.Glyph, VirtualKey.V, CtrlShift, () => model.CanSaveView, model.BeginSavingView),
         };
         for (var index = 0; index < ProjectTabs.All.Length; index++)
         {

@@ -27,6 +27,7 @@ use crate::model::{
     TaskStatus, normalize_agent,
 };
 use crate::people::{self, Member, MemberState};
+use crate::share;
 
 thread_local! {
     /// While `discard` undoes and rebuilds, the writes it borrows from here keep no History of their own.
@@ -148,8 +149,21 @@ impl Line {
 }
 
 /// Every kind of item a change can be about.
-pub(crate) const KINDS: [&str; 12] =
-    ["project", "lane", "label", "cycle", "module", "member", "task", "assignee", "comment", "pin", "link", "outside"];
+pub(crate) const KINDS: [&str; 13] = [
+    "project",
+    "lane",
+    "label",
+    "cycle",
+    "module",
+    "member",
+    "task",
+    "assignee",
+    "comment",
+    "attachment",
+    "pin",
+    "link",
+    "outside",
+];
 
 /// Keeps a line for after an update. Sent again, it's the same line.
 fn keep_waiting(conn: &Connection, id: &str, value: &Value) -> Result<(), CoreError> {
@@ -294,6 +308,9 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
     if line.entity == "assignee" && (line.op.as_str(), line.field.as_str()) != ("set", "member_id") {
         return Err(CoreError::invalid("Who a task is assigned to is only ever set."));
     }
+    if line.entity == "attachment" && !line.shared && !line.is_copy() {
+        return Err(CoreError::invalid("Attachments travel only with a shared project."));
+    }
     match line.op.as_str() {
         "create" if !exists(conn, &line.entity, &line.entity_id)? => {
             // Deleted here since. A task that was brought back after that says so.
@@ -420,6 +437,7 @@ pub(crate) fn table(entity: &str) -> Result<&'static str, CoreError> {
         // Whether a task has an assignee or not, there is something to set as long as it's here.
         "task" | "assignee" => "task",
         "comment" => "comment",
+        "attachment" => "attachment",
         "pin" => "pin",
         "link" => "item_link",
         "outside" => "outside_link",
@@ -536,6 +554,7 @@ pub(crate) fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> R
             db::task(conn, &comment.task_id)?;
             comments::write(conn, &checked_comment(comment)?)?;
         }
+        "attachment" => return share::take_file(conn, line, row),
         "link" => {
             let link: ItemLink = from_value(Value::Object(row), "link")?;
             crate::store::check_new_link(conn, &link)?;
@@ -726,6 +745,7 @@ pub(crate) fn set(conn: &Connection, line: &Line, summary: &mut Summary) -> Resu
                 with_field(&comments::row(conn, &line.entity_id)?, &line.field, &line.new, "comment")?;
             comments::write(conn, &checked_comment(comment)?)?;
         }
+        "attachment" => return share::set_file(conn, line),
         "pin" => return Err(CoreError::invalid("A pin changes only by its order.")),
         "link" => return Err(CoreError::invalid("A link is removed and added, never changed.")),
         "outside" => {
@@ -846,6 +866,9 @@ fn delete(conn: &Connection, line: &Line) -> Result<Outcome, CoreError> {
 }
 
 fn remove(conn: &Connection, line: &Line) -> Result<(), CoreError> {
+    if line.entity == "attachment" {
+        return share::remove_file(conn, line);
+    }
     record(conn, line, "applied", Shown::text("deleted", &line.entity_id, ""), "")?;
     conn.execute(&format!("DELETE FROM {} WHERE id = ?1", table(&line.entity)?), [&line.entity_id])?;
     Ok(())
@@ -1024,6 +1047,7 @@ pub(crate) fn row_map(conn: &Connection, entity: &str, id: &str) -> Result<Map<S
         "task" => to_map(&db::task(conn, id)?),
         "member" => to_map(&people::member(conn, id)?),
         "comment" => to_map(&comments::row(conn, id)?),
+        "attachment" => to_map(&share::file_row(conn, id)?),
         "assignee" => {
             let held: Option<String> = conn
                 .query_row("SELECT member_id FROM task_assignee WHERE task_id = ?1", [id], |row| row.get(0))
@@ -1048,8 +1072,8 @@ pub(crate) fn record(
     if QUIET.with(std::cell::Cell::get) {
         return Ok(());
     }
-    // Comments are read where they are; History of the project says only what was turned away.
-    if line.entity == "comment" && outcome != "refused" {
+    // Comments are read where they are, and attachments are in History of their task; History of the project says only what was turned away.
+    if ["comment", "attachment"].contains(&line.entity.as_str()) && outcome != "refused" {
         return Ok(());
     }
     if line.entity == "task" && line.op == "set" && ["status", "completed_at"].contains(&line.field.as_str()) {

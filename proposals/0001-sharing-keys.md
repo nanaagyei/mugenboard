@@ -212,6 +212,23 @@ Two people can change the same thing while neither sees the other. Every compute
 
 **Who is told that two edits met.** `share/clash.rs` compares while a batch comes in, and keeps what it finds on this computer only. It notices an edit of yours that won over someone's, and one that lost before it was sent. If yours had been sent already, only the other computer notices. Nothing gets lost then either: both values are in History everywhere.
 
+## Attached files
+
+A file doesn't fit in a batch, so it travels beside them. The change that names it goes first, and everyone sees the attachment as "On its way" until the file is there.
+
+- **Each file has a key of its own**, made at random, and is stored under a random name. Both are in the change, which is encrypted. So someone who joins later can open files from before, although the project's key has changed, and the same file attached twice looks like two.
+- **The change says what the file is**: its length and its SHA-256. Everyone in the project has the key and could store something else under that name, so both are checked after opening it. The encryption is also bound to the project's number and the file's name.
+- **Up to 10 MB.** A larger one stays on the computer it was attached on, and the task says so.
+- **Anyone may remove an attachment**, and it goes from everyone's computer. The encrypted file stays in the repository, because Git keeps everything. Someone who is taken out keeps what they had, as with everything else.
+- **Whoever stores it sees** how large each file is, about when it came, and which computer sent it.
+- **Attachments from before this was built stay home**, because people were told so when they shared the project.
+
+A file from someone else is a file from the internet:
+
+- Its name is cleaned: no path, and no characters that turn the reading direction around. Its ending has to be the one it's stored with.
+- It can't take the place of a file that is here already.
+- One that could run as a program is never opened by Mugen, only shown in its folder. macOS and Windows are told that it was downloaded, so they ask too.
+
 ## Through a Git repository
 
 The first way to travel is a private repository, on GitHub or anywhere else, with each person's own `git` and sign-in. Its files are named by random numbers and counts, and commits carry no one's name.
@@ -235,7 +252,8 @@ All of this is built, with its tests. `mugen share` and the Mac and Linux apps u
 6. The three changes to `scope.rs`.
 7. `share/sync.rs`: the engine, and what a way to travel has to offer.
 8. `share/git.rs`: the Git repository. `share/hub.rs`: what a person does, for the command and the apps.
-9. `share/watch.rs`: the sync while an app is open. `share/app.rs`: what the screens show. `share/clash.rs`: two edits that met.
+9. `share/files.rs`: attached files.
+10. `share/watch.rs`: the sync while an app is open. `share/app.rs`: what the screens show. `share/clash.rs`: two edits that met.
 
 Before a project is shared, the app tries the repository without leaving anything in it: whether it's there, empty, not public, and may be written to.
 

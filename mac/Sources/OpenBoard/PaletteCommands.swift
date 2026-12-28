@@ -44,6 +44,8 @@ struct PaletteCommand: Identifiable {
             ) { $0.showsPageFrame.toggle() },
             PaletteCommand(id: "connectors", title: "Show Connectors", symbol: "puzzlepiece.extension", shortcut: "⇧⌘K",
                            keywords: "sync integration settings") { $0.showConnectors() },
+            PaletteCommand(id: "updates", title: "Check for Updates…", symbol: "arrow.down.circle", shortcut: "⇧⌘U",
+                           keywords: "new version release download") { $0.showUpdates() },
         ]
         if model.hasInbox {
             commands.append(PaletteCommand(id: "inbox", title: "Go to Inbox", symbol: "tray", shortcut: "⌥⌘N",
@@ -56,6 +58,15 @@ struct PaletteCommand: Identifiable {
         if model.runsConnectors, !model.connectors.isEmpty {
             commands.append(PaletteCommand(id: "run-connectors", title: "Run All Connectors", symbol: "arrow.triangle.2.circlepath",
                                            shortcut: "⌥⌘R", keywords: "sync now") { $0.runAllConnectors() })
+        }
+
+        if model.canSaveView {
+            commands.append(PaletteCommand(id: "save-view", title: "Save View…", symbol: "bookmark", shortcut: "⇧⌘V",
+                                           keywords: "filter keep") { $0.beginSavingView() })
+        }
+        for view in (try? model.store.views(projectId: nil)) ?? [] {
+            commands.append(PaletteCommand(id: "view-\(view.id)", title: view.name, symbol: "line.3.horizontal.decrease",
+                                           keywords: "view filter") { $0.show(view) })
         }
 
         for (index, style) in HomeStyle.allCases.enumerated() {

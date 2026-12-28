@@ -1,8 +1,9 @@
 //! A stand-in for GitHub on this computer, for tests.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{Shutdown, TcpListener};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -35,12 +36,16 @@ fn serve(mut reply: impl FnMut(&str, &str) -> Reply + Send + 'static) -> String 
             reader.read_exact(&mut sent).unwrap();
             let Some((status, headers, body)) = reply(&head, &String::from_utf8(sent).unwrap()) else { continue };
             let body = if status == 304 { String::new() } else { body.to_string() };
-            write!(
-                stream,
+            let answer = format!(
                 "HTTP/1.1 {status} X\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
-            )
-            .unwrap();
+            );
+            // In one piece, and then the other side hangs up first: Windows can otherwise cut the
+            // connection before the answer was read.
+            stream.write_all(answer.as_bytes()).unwrap();
+            let _ = stream.shutdown(Shutdown::Write);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
         }
     });
     url

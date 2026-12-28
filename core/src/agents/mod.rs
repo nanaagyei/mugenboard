@@ -5,7 +5,7 @@
 mod brief;
 mod checks;
 pub mod command;
-mod find;
+pub(crate) mod find;
 mod launch;
 mod review;
 pub(crate) mod runs;

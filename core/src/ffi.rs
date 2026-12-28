@@ -489,6 +489,18 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "see_inbox" => store.see_inbox(a.get("through")?).map(|_| json!(true)),
         "see_inbox_entry" => store.see_inbox_entry(a.get("id")?).map(|_| json!(true)),
         "inbox_to_tell" => to_json(store.inbox_to_tell()),
+        "filter_tasks" => to_json(store.filter_tasks(a.get("project_id")?, a.get("filter")?)),
+        "views" => to_json(store.views(a.get("project_id")?)),
+        "view_tasks" => to_json(store.view_tasks(a.get("id")?)),
+        "save_view" => to_json(store.save_view(a.get("view")?)),
+        "delete_view" => store.delete_view(a.get("id")?).map(|_| json!(true)),
+        "move_view" => store.move_view(a.get("id")?, a.get("index")?).map(|_| json!(true)),
+        "update_state" => to_json(store.update_state()),
+        "allow_update_checks" => store.allow_update_checks(a.get("allowed")?).map(|_| json!(true)),
+        "update_check_is_due" => to_json(store.update_check_is_due()),
+        // It waits for the network: through `job_start`.
+        "check_for_update" => to_json(store.check_for_update()),
+        "hide_update" => store.hide_update(a.get("version")?).map(|_| json!(true)),
         "reminder_settings" => to_json(store.reminder_settings()),
         "set_reminder_settings" => store.set_reminder_settings(a.get("settings")?).map(|_| json!(true)),
         "task_reminder" => to_json(store.task_reminder(a.get("task_id")?)),
@@ -553,6 +565,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "delete_item_link" => to_json(store.delete_item_link(a.get("id")?)),
         "blocked_task_ids" => to_json(store.blocked_task_ids(a.get("project_id")?)),
         "attachments" => to_json(store.attachments(a.get("task_id")?)),
+        "attachment_notes" => to_json(store.attachment_notes(a.get("task_id")?)),
         "add_attachment" => {
             to_json(store.add_attachment(a.get("task_id")?, a.get("source_path")?, a.optional("filename")?))
         }
@@ -1296,6 +1309,8 @@ mod tests {
         let path_buf = std::path::PathBuf::from(path.as_str().unwrap());
         assert_eq!(std::fs::read(&path_buf).unwrap(), b"hello");
 
+        let notes = ok(call(&store, "attachment_notes", &json!({ "task_id": task["id"] })));
+        assert_eq!(notes, json!([{ "id": added["id"], "note": "", "opens": true }]));
         assert!(ok(call(&store, "remove_attachment", &json!({ "id": added["id"] }))).is_null());
         assert!(!path_buf.exists());
         assert_eq!(ok(call(&store, "attachments", &json!({ "task_id": task["id"] }))), json!([]));
@@ -1369,6 +1384,19 @@ mod tests {
         ok(call(&store, "see_inbox_entry", &json!({ "id": 1 })));
         assert_eq!(ok(call(&store, "inbox_to_tell", &Value::Null)), json!([]));
         ok(call(&store, "postpone_task", &json!({ "id": task["id"] })));
+        let wanted = json!({ "name": "Late", "project_id": project["id"], "filter": { "due": ["late"] } });
+        let view = ok(call(&store, "save_view", &json!({ "view": wanted })));
+        assert_eq!((&view["filter"]["due"], &view["is_list"]), (&json!(["late"]), &json!(false)));
+        ok(call(&store, "move_view", &json!({ "id": view["id"], "index": 0 })));
+        assert_eq!(ok(call(&store, "views", &json!({ "project_id": project["id"] }))), json!([view]));
+        assert!(ok(call(&store, "view_tasks", &json!({ "id": view["id"] }))).is_array());
+        let bugs = json!({ "project_id": null, "filter": { "kinds": ["bug"] } });
+        assert_eq!(ok(call(&store, "filter_tasks", &bugs)), json!([]));
+        ok(call(&store, "delete_view", &json!({ "id": view["id"] })));
+        ok(call(&store, "allow_update_checks", &json!({ "allowed": false })));
+        assert_eq!(ok(call(&store, "update_state", &Value::Null))["permission"], "no");
+        assert_eq!(ok(call(&store, "update_check_is_due", &Value::Null)), false);
+        ok(call(&store, "hide_update", &json!({ "version": "9.0.0" })));
         let settings = json!({ "is_on": true, "minute": 480 });
         ok(call(&store, "set_reminder_settings", &json!({ "settings": settings })));
         assert_eq!(ok(call(&store, "reminder_settings", &Value::Null)), settings);

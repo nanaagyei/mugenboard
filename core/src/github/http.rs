@@ -84,6 +84,12 @@ impl Http {
         answer(sent.call()).is_ok_and(|answer| answer.status == 200 && answer.body["private"] == false)
     }
 
+    /// What everyone can read, asked without a sign-in.
+    pub fn get_public(&self, path: &str) -> Result<Answer, CoreError> {
+        let request = self.agent.get(format!("{}{path}", self.api));
+        answer(request.header("Accept", "application/vnd.github+json").call())
+    }
+
     /// Answers with status 304 and nothing else while `etag` still names the current version.
     pub fn get_if_changed(&self, path: &str, token: &str, etag: &str) -> Result<Answer, CoreError> {
         let mut request = api_call(self.agent.get(format!("{}{path}", self.api)), token);

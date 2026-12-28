@@ -4,6 +4,8 @@
 //! record into it, so no write path can leave it out. Each row carries this device, a clock (see
 //! `clock`), the actor, and raw values (ids, enum names), in the export file's field names. Claims
 //! (`agent`, `agent_session`, `agent_claim`), repository paths, and History are never in it.
+//! Attachments are in it for sharing only (`share::files`): `since` leaves them out, as no connector
+//! carries the files.
 
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -423,7 +425,8 @@ pub(crate) fn since(
     let mut statement = conn.prepare_cached(
         "SELECT seq, origin, clock, at, device, actor, entity, entity_id, project_id, op, field, old, new,
                 COALESCE((SELECT member_id FROM change_member WHERE kind = 'feed' AND change_member.seq = change_feed.seq), '')
-         FROM change_feed WHERE seq > ?1 AND device != ?3 AND (?4 = '' OR lower(actor) != ?4) ORDER BY seq LIMIT ?2",
+         FROM change_feed WHERE seq > ?1 AND device != ?3 AND (?4 = '' OR lower(actor) != ?4)
+           AND entity != 'attachment' ORDER BY seq LIMIT ?2",
     )?;
     let rows = statement.query_map(params![since, limit, skip_device, skip_actor], |row| {
         let seq: i64 = row.get(0)?;

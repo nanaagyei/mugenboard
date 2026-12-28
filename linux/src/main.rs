@@ -21,6 +21,8 @@ mod runs;
 mod sharing;
 mod sidebar;
 mod ui;
+mod updates;
+mod views;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -39,9 +41,11 @@ use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::news::News;
 use openboard_core::share::app::{SharedProject, SharingHub};
+use openboard_core::updates::UpdateState;
+use openboard_core::views::SavedView;
 use openboard_core::{
-    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
-    SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
+    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Profile, Project, ProjectStore,
+    SwimlaneMove, TaskItem, TaskLabel, TaskStatus,
 };
 
 /// What the task panel shows of the selected item.
@@ -68,54 +72,44 @@ pub enum View {
     /// What everyone did, for projects with others in them.
     Activity,
     Archived,
+    /// A saved view of all projects: `State::saved`.
+    Saved,
 }
 
-/// The Filters menu: a work item passes when it matches every part that is set.
-#[derive(Clone, PartialEq, Default)]
-pub struct Filter {
-    pub kinds: Vec<TaskKind>,
-    pub priorities: Vec<Priority>,
-    pub labels: Vec<String>,
-    pub module: Option<String>,
-    /// Member ids; an empty one stands for unassigned items.
-    pub people: Vec<String>,
-    /// Only items that wait for another one.
-    pub blocked: bool,
-}
+/// The Filters menu. What passes is decided in the core.
+pub use openboard_core::views::TaskFilter as Filter;
 
-impl Filter {
-    pub fn module(id: &str) -> Filter {
-        Filter { module: Some(id.to_string()), ..Filter::default() }
-    }
-
-    pub fn label(id: &str) -> Filter {
-        Filter { labels: vec![id.to_string()], ..Filter::default() }
-    }
-
-    pub fn active(&self) -> bool {
-        *self != Filter::default()
-    }
-
-    pub fn matches(&self, task: &TaskItem, blocked: &HashSet<String>) -> bool {
-        (self.kinds.is_empty() || self.kinds.contains(&task.kind))
-            && (self.priorities.is_empty() || self.priorities.contains(&task.priority))
-            && (self.labels.is_empty() || self.labels.iter().any(|id| task.label_ids.contains(id)))
-            && self.module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
-            && (self.people.is_empty() || self.people.contains(&task.assignee_id.clone().unwrap_or_default()))
-            && (!self.blocked || blocked.contains(&task.id))
-    }
-
+/// What the board does with its filter besides hiding items.
+pub trait FilterUse: Sized {
+    fn module(id: &str) -> Self;
+    fn label(id: &str) -> Self;
     /// Who a new work item goes to while the board shows one person's items.
-    pub fn assignee(&self, people: &[Member]) -> Option<String> {
+    fn assignee(&self, people: &[Member]) -> Option<String>;
+    /// Module and label IDs to auto-assign to a new work item, intersected with the project's
+    /// existing modules and labels so stale filter IDs are ignored.
+    fn assign_context(&self, modules: &[Module], labels: &[TaskLabel]) -> (Option<String>, Vec<String>);
+}
+
+impl FilterUse for Filter {
+    fn module(id: &str) -> Filter {
+        Filter { module_ids: vec![id.to_string()], ..Filter::default() }
+    }
+
+    fn label(id: &str) -> Filter {
+        Filter { label_ids: vec![id.to_string()], ..Filter::default() }
+    }
+
+    fn assignee(&self, people: &[Member]) -> Option<String> {
         let [id] = self.people.as_slice() else { return None };
         people.iter().any(|m| &m.id == id && m.state == MemberState::Active).then(|| id.clone())
     }
 
-    /// Module and label IDs to auto-assign to a new work item, intersected with the project's
-    /// existing modules and labels so stale filter IDs are ignored.
-    pub fn assign_context(&self, modules: &[Module], labels: &[TaskLabel]) -> (Option<String>, Vec<String>) {
-        let module_id = self.module.as_ref().filter(|id| modules.iter().any(|m| &m.id == *id)).cloned();
-        let label_ids = labels.iter().filter(|l| self.labels.contains(&l.id)).map(|l| l.id.clone()).collect();
+    fn assign_context(&self, modules: &[Module], labels: &[TaskLabel]) -> (Option<String>, Vec<String>) {
+        let module_id = match self.module_ids.as_slice() {
+            [id] => modules.iter().find(|m| &m.id == id).map(|m| m.id.clone()),
+            _ => None,
+        };
+        let label_ids = labels.iter().filter(|l| self.label_ids.contains(&l.id)).map(|l| l.id.clone()).collect();
         (module_id, label_ids)
     }
 }
@@ -128,6 +122,14 @@ pub struct State {
     pub view: View,
     pub list: bool,
     pub filter: Filter,
+    /// The project's items that pass the filter, or `None` while none is set.
+    pub passing: Option<HashSet<String>>,
+    /// The project's saved views and those of all projects.
+    pub views: Vec<SavedView>,
+    /// Whether a newer Mugen is out, as last seen.
+    pub update: Option<UpdateState>,
+    /// The one `View::Saved` shows.
+    pub saved: Option<String>,
     pub lanes: Vec<Lane>,
     pub tasks: Vec<TaskItem>,
     pub blocked: HashSet<String>,
@@ -387,6 +389,11 @@ impl App {
         let before = std::mem::take(&mut s.blocked);
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
         s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
+        s.passing = s.filter.is_active().then(|| {
+            self.store.filter_tasks(Some(pid.clone()), s.filter.clone()).unwrap_or_default().into_iter().collect()
+        });
+        s.views = self.store.views(Some(pid.clone())).unwrap_or_default();
+        s.update = self.store.update_state().ok();
         s.labels = self.store.labels(pid.clone()).unwrap_or_default();
         s.modules = self.store.modules(pid.clone()).unwrap_or_default();
         s.people = self.store.members(None).unwrap_or_default();
@@ -534,7 +541,8 @@ impl App {
                 s.filter = Filter::default();
                 s.activity_of = None;
             }
-            if matches!(s.view, View::Archived | View::Home | View::Agents | View::Inbox | View::Activity) {
+            if matches!(s.view, View::Archived | View::Home | View::Agents | View::Inbox | View::Activity | View::Saved)
+            {
                 s.view = View::Items;
             }
         }
@@ -567,9 +575,13 @@ impl App {
     pub fn open_task(self: &Rc<Self>, task: &TaskItem) {
         {
             let mut s = self.st.borrow_mut();
-            s.pid = task.project_id.clone();
-            s.view = View::Items;
-            s.filter = Filter::default();
+            // On a board that shows it already, the filter stays.
+            let is_shown = s.view == View::Items && s.passing.as_ref().is_some_and(|ids| ids.contains(&task.id));
+            if !is_shown {
+                s.pid = task.project_id.clone();
+                s.view = View::Items;
+                s.filter = Filter::default();
+            }
             s.selected = Some(task.id.clone());
         }
         self.save_settings();
@@ -963,6 +975,7 @@ fn build(application: &gtk::Application) {
             ("0", true, false, false) => a.go(View::Home),
             ("j", true, true, false) => a.go(View::Agents),
             ("r", true, true, false) => a.show_activity(),
+            ("v", true, true, false) => views::save(&a),
             ("b", true, true, false) => a.show_inbox(),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
@@ -1006,6 +1019,7 @@ fn build(application: &gtk::Application) {
         // Soon after the start, and within a minute of waking up.
         if ticks.get() % 60 == 2 {
             reminders::tell(&a);
+            updates::look(&a);
         }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {
             a.back_up_if_due();
@@ -1158,8 +1172,8 @@ mod tests {
 
         // Multiple labels + module filter, ignoring stale IDs
         let combined = Filter {
-            labels: [bug.id.clone(), design.id.clone(), "stale-label".into()].into_iter().collect(),
-            module: Some(launch.id.clone()),
+            label_ids: vec![bug.id.clone(), design.id.clone(), "stale-label".into()],
+            module_ids: vec![launch.id.clone()],
             ..Default::default()
         };
         assert_eq!(
@@ -1167,7 +1181,7 @@ mod tests {
             (Some(launch.id.clone()), vec![bug.id.clone(), design.id.clone()])
         );
 
-        let stale_module = Filter { module: Some("stale-module".into()), ..Default::default() };
+        let stale_module = Filter::module("stale-module");
         assert_eq!(stale_module.assign_context(&modules, &labels), (None, vec![]));
 
         // End-to-end: apply_filter_to_task updates matching-project items and ignores other projects.
@@ -1190,20 +1204,14 @@ mod tests {
         assert_eq!(updated.module_id.as_deref(), Some(launch.id.as_str()));
         let expected_labels: HashSet<&str> = [bug.id.as_str(), design.id.as_str()].into_iter().collect();
         assert_eq!(updated.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);
-        assert!(combined.matches(&updated, &HashSet::new()));
-        let only_blocked = Filter { blocked: true, ..Filter::default() };
-        assert!(only_blocked.active() && !only_blocked.matches(&updated, &HashSet::new()));
-        assert!(only_blocked.matches(&updated, &HashSet::from([updated.id.clone()])));
 
         // One person's items, or no one's; a new item goes to the one person shown.
         let ben = store.add_member(project.id.clone(), "Ben".into()).unwrap();
         let bens = Filter { people: vec![ben.id.clone()], ..Filter::default() };
-        assert!(!bens.matches(&updated, &HashSet::new()));
-        assert!(Filter { people: vec![String::new()], ..Filter::default() }.matches(&updated, &HashSet::new()));
         let everyone = store.members(Some(project.id.clone())).unwrap();
         let state = State { pid: project.id.clone(), filter: bens.clone(), people: everyone, ..Default::default() };
         let (assigned, errors) = apply_filter_to_task(&store, &state, updated.clone());
-        assert!(errors.is_empty() && bens.matches(&assigned, &HashSet::new()));
+        assert!(errors.is_empty() && assigned.assignee_id == Some(ben.id.clone()));
         let both = Filter { people: vec![ben.id, String::new()], ..Filter::default() };
         assert_eq!(both.assignee(&state.people), None);
         let stored = store.tasks(project.id).unwrap().into_iter().find(|t| t.id == updated.id).unwrap();

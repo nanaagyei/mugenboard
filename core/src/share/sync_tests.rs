@@ -10,21 +10,22 @@ use super::*;
 use crate::model::{Priority, TaskItem, TaskStatus};
 use crate::people::Profile;
 
-fn key() -> StorageKey {
+pub(in crate::share) fn key() -> StorageKey {
     StorageKey::test()
 }
 
 /// Kept in memory, the way a Git repository would: only the batches of one computer are in order.
 /// Loses requests and answers when told to.
 #[derive(Default)]
-struct Memory {
+pub(in crate::share) struct Memory {
     entries: RefCell<Vec<String>>,
     batches: RefCell<BTreeMap<String, Vec<String>>>,
     copy: RefCell<Option<String>>,
+    pub(in crate::share) files: RefCell<BTreeMap<String, Vec<u8>>>,
     requests: RefCell<Vec<String>>,
     dice: Cell<u64>,
     /// One call in so many fails, 0 for none.
-    fails: Cell<usize>,
+    pub(in crate::share) fails: Cell<usize>,
     /// Batches of this computer can't be seen.
     hidden: RefCell<String>,
 }
@@ -125,19 +126,31 @@ impl Route for Memory {
             }
         })
     }
+
+    fn put_files(&self, _: &str, files: &[(String, Vec<u8>)]) -> Result<(), CoreError> {
+        self.call(|| {
+            for (name, sealed) in files {
+                self.files.borrow_mut().entry(name.clone()).or_insert_with(|| sealed.clone());
+            }
+        })
+    }
+
+    fn file(&self, _: &str, name: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        self.call(|| self.files.borrow().get(name).cloned())
+    }
 }
 
 /// A folder for stores in files, gone with the test.
-struct Folder(PathBuf);
+pub(in crate::share) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(in crate::share) fn new() -> Self {
         let path = std::env::temp_dir().join(format!("mugen-sync-{}", db::new_id()));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
 
-    fn open(&self, name: &str) -> Arc<ProjectStore> {
+    pub(in crate::share) fn open(&self, name: &str) -> Arc<ProjectStore> {
         // Each has a folder of its own, since the lock is beside the store.
         let store = ProjectStore::open(self.0.join(name).join("store.sqlite").to_string_lossy().into()).unwrap();
         store.connection().execute_batch("PRAGMA synchronous = OFF").unwrap();
@@ -155,14 +168,30 @@ impl Drop for Folder {
     }
 }
 
-fn engine<'a>(store: &'a ProjectStore, key: &'a StorageKey, route: &'a Memory, number: &str) -> Engine<'a> {
+pub(in crate::share) fn engine<'a>(
+    store: &'a ProjectStore,
+    key: &'a StorageKey,
+    route: &'a Memory,
+    number: &str,
+) -> Engine<'a> {
     Engine { store, storage: key, route, number: number.into() }
 }
 
-fn add_task(store: &ProjectStore, project_id: &str, title: &str) -> TaskItem {
+pub(in crate::share) fn add_task(store: &ProjectStore, project_id: &str, title: &str) -> TaskItem {
     let lanes = store.lanes(project_id.into()).unwrap();
     let lane = lanes.iter().find(|lane| lane.status == TaskStatus::Todo).unwrap_or(&lanes[0]).clone();
     store.create_task(lane.id, title.into(), false).unwrap()
+}
+
+pub(in crate::share) fn attach(
+    store: &ProjectStore,
+    task: &str,
+    name: &str,
+    content: &str,
+) -> crate::model::Attachment {
+    let from = std::path::PathBuf::from(store.connection().path().unwrap()).with_file_name("to-attach");
+    std::fs::write(&from, content).unwrap();
+    store.add_attachment(task.into(), from.to_string_lossy().into(), Some(name.into())).unwrap()
 }
 
 fn rename(store: &ProjectStore, id: &str, title: &str) {
@@ -170,7 +199,7 @@ fn rename(store: &ProjectStore, id: &str, title: &str) {
     store.update_task(TaskItem { title: title.into(), ..task }).unwrap();
 }
 
-fn board(store: &ProjectStore, project_id: &str) -> Vec<String> {
+pub(in crate::share) fn board(store: &ProjectStore, project_id: &str) -> Vec<String> {
     board_without(store, project_id, &[])
 }
 
@@ -190,6 +219,10 @@ fn board_without(store: &ProjectStore, project_id: &str, deleted: &[String]) -> 
             ));
             for one in store.comments(task.id.clone()).unwrap() {
                 seen.push(format!("    {}: {} {:?}", one.who, one.text, one.edited_at));
+            }
+            for one in store.attachments(task.id.clone()).unwrap() {
+                let content = std::fs::read_to_string(store.attachment_path(one.id).unwrap());
+                seen.push(format!("    file {}: {:?}", one.filename, content.ok()));
             }
         }
     }
@@ -218,7 +251,7 @@ fn assert_same(one: &[String], other: &[String], who: &str) {
 }
 
 /// Lets `new` in, the way people would.
-fn join(owner: &Engine, new: &ProjectStore, key: &StorageKey, route: &Memory) {
+pub(in crate::share) fn join(owner: &Engine, new: &ProjectStore, key: &StorageKey, route: &Memory) {
     let link = owner.invite("somewhere", None).unwrap();
     let (joined, code) = Engine::join(new, key, route, &owner.number, &link, |_| Ok(())).unwrap();
     let asking = owner.asking().unwrap();
@@ -229,7 +262,7 @@ fn join(owner: &Engine, new: &ProjectStore, key: &StorageKey, route: &Memory) {
 }
 
 /// Ama's project "Launch", shared with Ben and Eve, on stores in files.
-fn three(folder: &Folder, route: &Memory) -> (String, String) {
+pub(in crate::share) fn three(folder: &Folder, route: &Memory) -> (String, String) {
     let key = key();
     let ama = folder.open("Ama");
     let project = ama.create_project("Launch".into()).unwrap();
@@ -246,7 +279,7 @@ fn three(folder: &Folder, route: &Memory) -> (String, String) {
 const NAMES: [&str; 3] = ["Ama", "Ben", "Eve"];
 
 /// Rounds until nothing is left to send or get.
-fn settle(folder: &Folder, route: &Memory, number: &str, seed: u64) {
+pub(in crate::share) fn settle(folder: &Folder, route: &Memory, number: &str, seed: u64) {
     route.fails.set(0);
     let key = key();
     for _ in 0..10 {
@@ -278,7 +311,7 @@ fn everyone_ends_the_same(seeds: std::ops::RangeInclusive<u64>) {
             let tasks = store.tasks(project.clone()).unwrap();
             let task = tasks.get(route.roll(tasks.len())).cloned();
             let text = format!("{} {step}", NAMES[at]);
-            match (route.roll(23), task) {
+            match (route.roll(26), task) {
                 (0 | 1, _) => drop(add_task(store, &project, &text)),
                 (2 | 3, Some(task)) => drop(store.update_task(TaskItem { title: text, ..task }).unwrap()),
                 (4, Some(task)) => drop(store.update_task(TaskItem { notes: text, ..task }).unwrap()),
@@ -323,6 +356,12 @@ fn everyone_ends_the_same(seeds: std::ops::RangeInclusive<u64>) {
                 (17, _) if route.roll(2) == 0 => {
                     if let Some(module) = store.modules(project.clone()).unwrap().last() {
                         store.delete_module(module.id.clone()).unwrap();
+                    }
+                }
+                (23 | 24, Some(task)) => drop(attach(store, &task.id, &format!("{text}.txt"), &text)),
+                (25, Some(task)) => {
+                    if let Some(one) = store.attachments(task.id).unwrap().last() {
+                        store.remove_attachment(one.id.clone()).unwrap();
                     }
                 }
                 (19 | 20, Some(task)) => drop(store.add_comment(task.id, format!("{text} for @Ben")).unwrap()),

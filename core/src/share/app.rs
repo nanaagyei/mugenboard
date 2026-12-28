@@ -264,7 +264,7 @@ impl SharingHub {
         };
         Ok(format!(
             "Everyone you invite sees this whole project: {what}. They see none of your other projects. Attached files \
-             stay on this computer."
+             go along, up to 10 MB each, and stay in the repository even after someone removes them."
         ))
     }
 

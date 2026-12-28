@@ -21,6 +21,8 @@ use crate::people::{Member, MemberState, Profile};
 use crate::reminders::{ReminderSettings, TaskReminder, parse_time, time_text};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
+use crate::updates::UpdatePermission;
+use crate::views::{DueWindow, SavedView, TaskFilter};
 use crate::worktree;
 
 const AGENTS_MD: &str = include_str!("../../AGENTS.md");
@@ -66,7 +68,7 @@ pub const TOOLS: &[Tool] = &[
             json!({
                 "type": "object",
                 "properties": {
-                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "project": { "type": "string", "description": "Project key, like WEB. Needed without a view" },
                     "status": { "type": "string", "description": "Lane name or status: backlog, todo, doing, done" },
                     "label": { "type": "string" },
                     "module": { "type": "string" },
@@ -75,9 +77,9 @@ pub const TOOLS: &[Tool] = &[
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
                     "include_done": { "type": "boolean" },
                     "archived": { "type": "boolean", "description": "List the archived work items instead" },
-                    "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" }
-                },
-                "required": ["project"]
+                    "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" },
+                    "view": { "type": "string", "description": "A view the user saved, by its name from list_projects: it brings its own filter, so give at most project beside it. A view of all projects needs no project" }
+                }
             })
         },
     },
@@ -352,7 +354,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_attachments",
-        description: "List a work item's local file attachments, including each file's resolved path and whether it exists on disk.",
+        description: "List a work item's local file attachments, including each file's resolved path and whether it exists on disk. In a shared project, `note` says when a file is still on its way or isn't shared.",
         schema: || {
             json!({
                 "type": "object",
@@ -588,6 +590,11 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "list_inbox" => list_inbox(store, &args),
         // When to be reminded is personal too.
         "reminders" => morning_reminder(store, &args),
+        "updates" => updates(store, &args),
+        // Views are personal as well. Agents read them by name in `list_tasks`.
+        "list_views" => list_views(store, &args),
+        "create_view" => create_view(store, &args),
+        "delete_view" => delete_view(store, &args),
         "remind" => remind(store, &args),
         "create_person" => {
             let project = project_by_key(store, &args.required("project")?)?;
@@ -891,6 +898,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
     let context = Context::load(store, project)?;
     let tasks = store.tasks(context.project.id.clone())?;
     let open = tasks.iter().filter(|task| task.status != TaskStatus::Done).count();
+    let views = store.views(Some(context.project.id.clone()))?;
     Ok(json!({
         "key": context.project.key,
         "name": context.project.name,
@@ -903,6 +911,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
         "labels": context.labels.iter().map(|label| label.name.clone()).collect::<Vec<_>>(),
         "modules": context.modules.iter().map(|module| module.name.clone()).collect::<Vec<_>>(),
         "people": context.members.iter().filter(|member| member.active()).map(|member| member.name.clone()).collect::<Vec<_>>(),
+        "views": views.into_iter().map(|view| view.name).collect::<Vec<_>>(),
     }))
 }
 
@@ -1136,7 +1145,161 @@ fn update_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> 
     Ok(json!({ "id": saved.id, "project": context.project.key, "name": saved.name, "description": saved.description }))
 }
 
+fn project_by_id(store: &ProjectStore, id: &str) -> Result<Project, CoreError> {
+    crate::db::project(&store.connection(), id)
+}
+
+/// What of a list call a view decides itself.
+const NOT_WITH_A_VIEW: [&str; 10] =
+    ["status", "label", "labels", "module", "assignee", "agent", "session", "agent_session", "blocked", "archived"];
+
+/// What a saved view shows, of one project or all of them.
+fn list_view(store: &ProjectStore, args: &Args, name: &str) -> Result<Value, CoreError> {
+    if let Some(other) = NOT_WITH_A_VIEW.iter().find(|key| args.0.contains_key(**key)) {
+        return Err(CoreError::invalid(format!("A view has its own filter: leave '{other}' out.")));
+    }
+    let project =
+        args.text("project").filter(|key| !key.is_empty()).map(|key| project_by_key(store, &key)).transpose()?;
+    let view = crate::views::named(store, project.as_ref().map(|project| project.id.as_str()), name)?;
+    let found = store.view_tasks(view.id)?;
+    let blocked: HashSet<String> = store.blocked_task_ids(None)?.into_iter().collect();
+    let mut listed = Vec::new();
+    for of_project in found.chunk_by(|one, next| one.project_id == next.project_id) {
+        if project.as_ref().is_some_and(|project| project.id != of_project[0].project_id) {
+            continue;
+        }
+        let context = Context::load(store, project_by_id(store, &of_project[0].project_id)?)?;
+        for task in of_project {
+            let mut item = context.task_json(task, false);
+            if blocked.contains(&task.id) {
+                item["blocked"] = json!(true);
+            }
+            listed.push(item);
+        }
+    }
+    Ok(json!(listed))
+}
+
+/// A view as people see it: names for ids, and only what its filter sets.
+fn view_json(store: &ProjectStore, view: &SavedView) -> Result<Value, CoreError> {
+    let filter = &view.filter;
+    let mut shown = json!({ "name": view.name });
+    let mut names = |key: &str, values: Vec<String>| {
+        if !values.is_empty() {
+            shown[key] = json!(values);
+        }
+    };
+    names("status", filter.statuses.iter().map(|one| one.as_str().to_string()).collect());
+    names("priority", filter.priorities.iter().map(|one| one.as_str().to_string()).collect());
+    names("type", filter.kinds.iter().map(|one| one.as_str().to_string()).collect());
+    names("due", filter.due.iter().filter_map(|one| json!(one).as_str().map(str::to_string)).collect());
+    let mut key = None;
+    let mut people: Vec<String> = Vec::new();
+    let context = view.project_id.clone().map(|id| Context::load(store, project_by_id(store, &id)?)).transpose()?;
+    if let Some(context) = &context {
+        key = Some(context.project.key.clone());
+        let labels = context.labels.iter().filter(|label| filter.label_ids.contains(&label.id));
+        names("labels", labels.map(|label| label.name.clone()).collect());
+        let modules = context.modules.iter().filter(|module| filter.module_ids.contains(&module.id));
+        names("module", modules.map(|module| module.name.clone()).collect());
+        let members = context.members.iter().filter(|member| filter.people.contains(&member.id));
+        people.extend(members.map(|member| member.name.clone()));
+    }
+    for (id, word) in [("me", "me"), ("", "none")] {
+        if filter.people.iter().any(|person| person == id) {
+            people.push(word.into());
+        }
+    }
+    names("assignee", people);
+    shown["project"] = json!(key);
+    if filter.blocked {
+        shown["blocked"] = json!(true);
+    }
+    if !filter.words.is_empty() {
+        shown["words"] = json!(filter.words);
+    }
+    if view.is_list {
+        shown["layout"] = json!("list");
+    }
+    if view.is_partial {
+        shown["note"] = json!("A label, module, or person of this view is gone.");
+    }
+    Ok(shown)
+}
+
+/// The values of a list option, each read by `parse`.
+fn parsed<T>(args: &Args, key: &str, parse: impl Fn(&str) -> Result<T, CoreError>) -> Result<Vec<T>, CoreError> {
+    args.list(key)?.unwrap_or_default().iter().map(|word| parse(word)).collect()
+}
+
+fn create_view(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = args
+        .text("project")
+        .filter(|key| !key.is_empty())
+        .map(|key| Context::load(store, project_by_key(store, &key)?))
+        .transpose()?;
+    let of_one = |key: &str| CoreError::invalid(format!("'{key}' needs a project: they belong to one."));
+    let mut filter = TaskFilter {
+        priorities: parsed(args, "priority", parse_priority)?,
+        kinds: parsed(args, "type", parse_kind)?,
+        statuses: parsed(args, "status", |word| {
+            status_word(word)
+                .ok_or_else(|| CoreError::invalid(format!("'{word}' is not one of backlog, todo, doing, done.")))
+        })?,
+        due: parsed(args, "due", |word| {
+            DueWindow::parse(word)
+                .ok_or_else(|| CoreError::invalid(format!("'{word}' is not one of late, today, week, none.")))
+        })?,
+        blocked: args.flag("blocked"),
+        words: args.text("words").unwrap_or_default(),
+        ..TaskFilter::default()
+    };
+    if let Some(names) = args.list("labels")? {
+        filter.label_ids = context.as_ref().ok_or_else(|| of_one("label"))?.label_ids(&names)?;
+    }
+    let modules = parsed(args, "module", |name| context.as_ref().ok_or_else(|| of_one("module"))?.module_id(name))?;
+    filter.module_ids = modules.into_iter().flatten().collect();
+    filter.people = parsed(args, "assignee", |name| match (name.trim().to_lowercase().as_str(), &context) {
+        ("me", _) => Ok("me".to_string()),
+        ("none", _) => Ok(String::new()),
+        (_, Some(context)) => assignee_id(store, context, name).map(Option::unwrap_or_default),
+        _ => Err(of_one("assignee")),
+    })?;
+    let saved = store.save_view(SavedView {
+        id: String::new(),
+        project_id: context.map(|context| context.project.id),
+        name: args.required("name")?,
+        filter,
+        is_list: args.flag("list"),
+        is_partial: false,
+    })?;
+    view_json(store, &saved)
+}
+
+fn list_views(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project =
+        args.text("project").filter(|key| !key.is_empty()).map(|key| project_by_key(store, &key)).transpose()?;
+    let views = store.views(project.map(|project| project.id))?;
+    Ok(json!(views.iter().map(|view| view_json(store, view)).collect::<Result<Vec<_>, _>>()?))
+}
+
+fn delete_view(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project =
+        args.text("project").filter(|key| !key.is_empty()).map(|key| project_by_key(store, &key)).transpose()?;
+    let view =
+        crate::views::named(store, project.as_ref().map(|project| project.id.as_str()), &args.required("name")?)?;
+    // Asked for in a project, one of all projects isn't meant.
+    if view.project_id != project.map(|project| project.id) {
+        return Err(CoreError::invalid(format!("'{}' is a view of all projects: mugen view-remove --all.", view.name)));
+    }
+    store.delete_view(view.id)?;
+    Ok(json!({ "removed": view.name }))
+}
+
 fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    if let Some(view) = args.text("view").filter(|name| !name.trim().is_empty()) {
+        return list_view(store, args, &view);
+    }
     let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
     let lanes = args.text("status").filter(|s| !s.is_empty()).map(|s| context.lanes_matching(&s)).transpose()?;
     // The command sends `labels` (from --label); MCP sends `label`.
@@ -1231,9 +1394,7 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if skipped > 0 {
         value["comments_truncated"] = json!(true);
     }
-    let attachments = store.attachments(task.id.clone())?;
-    value["attachments"] =
-        json!(attachments.iter().map(|attachment| format_attachment_json(store, attachment)).collect::<Vec<_>>());
+    value["attachments"] = attachments_json(store, &task.id)?;
     if brief {
         // Appended handoffs are at the end. Slice at a character boundary, even for non-ASCII notes.
         let start = task.notes.char_indices().rev().nth(599).map_or(0, |(i, _)| i);
@@ -1395,6 +1556,19 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         answer["more"] = json!(true);
     }
     Ok(answer)
+}
+
+/// Whether a newer Mugen is out. It asks GitHub only with `check`.
+fn updates(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    if args.flag("on") || args.flag("off") {
+        store.allow_update_checks(args.flag("on"))?;
+    }
+    let state = if args.flag("check") { store.check_for_update()? } else { store.update_state()? };
+    Ok(json!({
+        "version": state.current,
+        "daily_check": state.permission == UpdatePermission::Yes,
+        "new_version": state.new_version.map(|new| json!({ "version": new.version, "page": new.page, "notes": new.notes })),
+    }))
 }
 
 /// The notification each morning with what is due. A time turns it on.
@@ -2030,6 +2204,19 @@ fn unlink_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(json!({ "unlinked": link_id }))
 }
 
+fn attachments_json(store: &ProjectStore, task_id: &str) -> Result<Value, CoreError> {
+    let notes = store.attachment_notes(task_id.into())?;
+    let one = |attachment: &Attachment| {
+        let mut value = format_attachment_json(store, attachment);
+        // Only a shared project has something to say.
+        if let Some(note) = notes.iter().find(|note| note.id == attachment.id && !note.note.is_empty()) {
+            value["note"] = json!(note.note);
+        }
+        value
+    };
+    Ok(store.attachments(task_id.into())?.iter().map(one).collect())
+}
+
 fn format_attachment_json(store: &ProjectStore, attachment: &Attachment) -> Value {
     let path = store.attachment_path(attachment.id.clone()).ok();
     let exists = path.as_deref().is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| meta.is_file()));
@@ -2046,8 +2233,7 @@ fn format_attachment_json(store: &ProjectStore, attachment: &Attachment) -> Valu
 
 fn list_attachments(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (_, task) = find_task(store, &args.required("id")?)?;
-    let attachments = store.attachments(task.id)?;
-    Ok(json!(attachments.iter().map(|attachment| format_attachment_json(store, attachment)).collect::<Vec<_>>()))
+    attachments_json(store, &task.id)
 }
 
 fn add_attachment(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -2254,7 +2440,13 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
+                "on" | "off" | "check" if command == "updates" => {
+                    options.insert(key, json!(true));
+                }
                 "off" if command == "reminders" || command == "remind" => {
+                    options.insert(key, json!(true));
+                }
+                "list" if command == "view-add" => {
                     options.insert(key, json!(true));
                 }
                 "day_before" if command == "remind" => {
@@ -2351,11 +2543,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "import_file"
         }
         "tasks" => {
-            need(
-                1,
-                "tasks <PROJECT> [--status S] [--label L] [--module M] [--assignee P] [--agent A] [--session S] [--all]",
-            )?;
-            options.insert("project".into(), json!(positional[0]));
+            if let Some(project) = positional.first() {
+                options.insert("project".into(), json!(project));
+            } else if !options.contains_key("view") {
+                need(
+                    1,
+                    "tasks <PROJECT> [--status S] [--label L] [--module M] [--assignee P] [--agent A] [--session S] [--view V] [--all]",
+                )?;
+            }
             if options.remove("all").is_some() {
                 options.insert("include_done".into(), json!(true));
             }
@@ -2493,6 +2688,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(0, "inbox [--all] [--seen]")?;
             "list_inbox"
         }
+        "updates" => {
+            exactly(0, "updates [--on | --off | --check]")?;
+            "updates"
+        }
         "reminders" => {
             exactly(0, "reminders [--at <HH:MM> | --off]")?;
             "reminders"
@@ -2501,6 +2700,28 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(1, "remind <ID> [--at <HH:MM> [--day-before] | --off]")?;
             options.insert("id".into(), json!(positional[0]));
             "remind"
+        }
+        "views" => {
+            if positional.len() > 1 {
+                return Err(CoreError::invalid("Usage: mugen views [PROJECT]"));
+            }
+            if let Some(project) = positional.first() {
+                options.insert("project".into(), json!(project));
+            }
+            "list_views"
+        }
+        "view-add" | "view-remove" => {
+            // --all stands where the project does.
+            let name = if options.remove("all").is_some() {
+                need(1, &format!("{command} --all <NAME>"))?;
+                positional.join(" ")
+            } else {
+                need(2, &format!("{command} <PROJECT> <NAME>, or {command} --all <NAME>"))?;
+                options.insert("project".into(), json!(positional[0]));
+                positional[1..].join(" ")
+            };
+            options.insert("name".into(), json!(name));
+            if command == "view-add" { "create_view" } else { "delete_view" }
         }
         "person-add" => {
             need(2, "person-add <PROJECT> <NAME> [--color …] [--icon …]")?;
@@ -3694,6 +3915,61 @@ mod tests {
         command("news|new|--seen").unwrap();
         assert_eq!(command("news").unwrap(), json!([]));
         assert!(parse_command(&argv("news|NEW|APP")).is_err());
+    }
+
+    #[test]
+    fn views_from_the_command_and_for_agents() {
+        let store = store();
+        let on = |line: &str| match parse_command(&argv(line))? {
+            Command::Tool(tool, args) => run(&store, tool, args),
+            other => panic!("{other:?}"),
+        };
+        on("label-add|WEB|Perf").unwrap();
+        on("add|WEB|Slow page|--type|bug|--label|Perf|--due|2020-01-01").unwrap();
+        on("add|WEB|Broken link|--type|bug").unwrap();
+        on("add|WEB|New page").unwrap();
+        let made = on("view-add|WEB|Slow bugs|--type|bug|--label|Perf|--due|late,today|--list").unwrap();
+        let expected = json!({
+            "name": "Slow bugs", "project": "WEB", "type": ["bug"], "labels": ["Perf"], "due": ["late", "today"], "layout": "list",
+        });
+        assert_eq!(made, expected);
+        on("view-add|--all|Bugs|--type|bug").unwrap();
+        let titles = |line: &str| -> Vec<String> {
+            let found = on(line).unwrap();
+            found.as_array().unwrap().iter().map(|item| item["title"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(titles("tasks|--view|slow-bugs"), ["Slow page"]);
+        assert_eq!(titles("tasks|WEB|--view|bugs").len(), 2);
+        assert_eq!(on("views|WEB").unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(run(&store, "list_projects", json!({})).unwrap()[0]["views"], json!(["Slow bugs", "Bugs"]));
+
+        for (line, says) in [
+            ("tasks|WEB|--view|bugs|--status|todo", "leave 'status' out"),
+            ("tasks|WEB|--view|nope", "Views: Slow bugs, Bugs"),
+            ("view-add|--all|Slow|--label|Perf", "needs a project"),
+            ("view-add|WEB|Soon|--due|someday", "late, today, week, none"),
+            ("view-add|WEB|Everything", "Set a filter first"),
+            ("view-remove|WEB|Bugs", "--all"),
+        ] {
+            assert!(on(line).unwrap_err().to_string().contains(says), "{line}");
+        }
+        assert!(parse_command(&argv("tasks")).is_err() && parse_command(&argv("view-add|WEB")).is_err());
+        on("view-remove|--all|bugs").unwrap();
+        on("view-remove|WEB|Slow bugs").unwrap();
+        assert_eq!(on("views").unwrap(), json!([]));
+    }
+
+    #[test]
+    fn updates_from_the_command() {
+        let store = store();
+        let on = |line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(&store, tool, args)
+        };
+        assert_eq!(on("updates").unwrap()["daily_check"], false);
+        assert_eq!(on("updates|--on").unwrap()["daily_check"], true);
+        assert_eq!(on("updates|--off").unwrap()["daily_check"], false);
+        assert!(parse_command(&argv("updates|now")).is_err());
     }
 
     #[test]

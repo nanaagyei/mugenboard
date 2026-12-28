@@ -4,7 +4,9 @@ const names = { mac: "Mac", windows: "Windows", linux: "Linux" };
 // Downloads. Until there is a release, the same buttons lead to the build steps.
 const released = Boolean(facts.version);
 const linkFor = (os) =>
-  released ? `${facts.repo}/releases/latest/download/${facts.files[os]}` : `${facts.repo}#${facts.build[os] ?? facts.build.windows}`;
+  released
+    ? `${facts.repo}/releases/latest/download/${facts.files[os]}`
+    : `${facts.repo}/blob/dev/BUILDING.md#${facts.build[os] ?? facts.build.windows}`;
 /** @type {NodeListOf<HTMLAnchorElement>} */
 const downloads = document.querySelectorAll("[data-os]");
 for (const a of downloads) {

@@ -1,247 +1,181 @@
-<p align="center">
-  <img src="site/shared/icons/mugen-dark.png" alt="" width="96" height="96">
-</p>
+# <img src="site/shared/icons/mugen-dark.png" alt="" width="40" height="40" align="top"> Mugen
 
-<h1 align="center">Mugen</h1>
+[![Latest version](https://img.shields.io/github/v/release/nanaagyei/mugenboard?label=version&color=46a758)](https://github.com/nanaagyei/mugenboard/releases/latest)
+[![Quality checks](https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml/badge.svg?branch=dev)](https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml?query=branch%3Adev)
 
-<p align="center">
-  <a href="https://github.com/nanaagyei/mugenboard/releases/latest"><img src="https://img.shields.io/github/v/release/nanaagyei/mugenboard?label=version&color=46a758" alt="Latest version"></a>
-  <a href="https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml?query=branch%3Adev"><img src="https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml/badge.svg?branch=dev" alt="Quality checks"></a>
-</p>
+**A project board that lives on your computer. Work alone, invite a few people, or hand a card to an AI agent
+and review what it did.**
 
-<p align="center"><b>Plan. Organize. Execute.</b><br>
-A small, native project manager for one person on macOS, Windows, and Linux, with room for your AI agents.</p>
+Mugen is a free, native app for Mac, Windows, and Linux. There is no account and no Mugen server: a board
+is a file you own.
 
-<p align="center">
-  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg">Download for Mac</a> ·
-  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-x64.zip">Windows x64</a> ·
-  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-arm64.zip">Windows ARM64</a> ·
-  <a href="https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-linux-x86_64.tar.gz">Linux x86_64</a> ·
-  <a href="#build-from-source">Build for Mac</a> ·
-  <a href="https://nanaagyei.github.io/mugenboard/">Website</a>
-</p>
+[Install](#install) · [What it does](#what-it-does) · [The `mugen` command](#the-mugen-command) ·
+[Your data](#your-data) · [Website](https://nanaagyei.github.io/mugenboard/)
 
-<p align="center"><img src="site/shared/shots/readme-board.webp" alt="Mugen: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/shared/shots/mugen-dark.webp">
+  <img src="site/shared/shots/mugen-light.webp" alt="A board for a night market in Mugen on Linux: lanes with work items, saved views and modules in the sidebar, and an open item with its details and a flowchart in its notes.">
+</picture>
 
-No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it as
-JSON whenever you like.
+> [!NOTE]
+> The download is still 0.3.0. What is marked **new** below was added after it and comes with the next
+> release. To use it today, [build Mugen from source](BUILDING.md).
 
-## Features
+## What it does
 
-The screenshots and shortcuts below show the Mac app. See [feature parity](FEATURE_PARITY.md)
-for the Windows and Linux shortcuts and differences between apps.
+### Plan the work
 
-- **Kanban or List.** Backlog as the first column, your own lanes after it. Drag a card and the
-lane makes room; ⌘] and ⌘[ move it a lane, ⌘↩ marks it done.
-- **Work items** with ids like `WEB-12`, four types, five priorities, colored labels, due dates,
-modules, and notes. Click a title to rename it in place (⇧⌘R).
-- **People**: say who works on a project, assign work items to them, and see their picture on the
-  card. Filter the board by person, find your own on Home, and History says who did what ("Claude
-  for Ama"). A board you use alone shows none of it.
-- **Task panel** beside the board with Details and **History**: every change to a work item, one
-entry per change, what it was and what it became, with the time.
-- **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,
-and Labels, then pins and folding sections. Swipe two fingers, or press the mouse's back and
-forward buttons, to change project (⌥⌘→, ⌃1–⌃9) and the window takes its colors.
-- **A theme per project**: up to three colors, a light or dark sidebar, transparency, and grain,
-with an SF Symbol or any emoji as its icon (⇧⌘T, ⌃⌘I).
-- **Home** (⌘0): what's overdue, due this week, and in progress across every project. Each
-project's Overview, Modules, and Labels show how much is done.
-- **⌘K** searches every project (titles, ids, notes, labels, modules; words in any order, any
-language), finds settings, and runs commands.
-- **Window**: ⌘S hides the sidebar and the window buttons with it, and it peeks in from the left
-edge; the sidebar resizes by its edge; the page sits in a frame on the theme (⌥⌘F). Liquid Glass
-on macOS 26, or solid: one setting for the interface, one for cards.
-- **Git commits**: link a local working tree in Project Settings, then enter a commit ID on a
-task. Git supplies its full hash and exact committer timestamp, including timezone. The UI
-shows seven characters; Copy Full Commit ID (⌥⌘C) copies the full hash. The timestamp is
-read-only and right-aligned. The card shows Completed, Committed, and Commit ID with
-matching property-row separators; dates use `dd MMM yyyy HH:mm` in the local timezone.
-Click the ID to copy the full hash; right-click to change it.
-Hide the commit date with ⌥⌘D. Settings > General > Open commits in selects Mugen,
-GitHub, or GitNav (requires its commit-link handler). Creation and update timestamps
-remain in History. Agents use
-`mugen repository WEB /path/to/repo` and `--commit-id abc1234` (`--no-commit-id` unlinks).
-JSON export retains resolved commits; repository paths stay local to this machine.
-- **Archive** work items: off the board and out of search, history kept, back in a click.
-- **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
-merged or replacing (⇧⌘I), and a daily backup with your attachments.
-- **Settings**: light, dark, or system; accent color; card density and what cards show; Mugen's
-icon or ten others in black and white.
-- **Agents**: the `mugen` command and its MCP server let Claude, Codex, or any agent list,
-add, edit, move, and archive work items, and claim one so two agents never take the same item;
-cards show which agent holds it. The app shows each change within a second. See
-[AGENTS.md](AGENTS.md).
-- **Keyboard first**: use the command bar to find actions and shortcuts.
+- **Board or list**, with a backlog and lanes you name yourself. Items have an id such as `WEB-12`, a type,
+  priority, labels, a module, a due date, attachments, and links to what blocks them.
+- **Home** gathers what is late, due this week, and in progress from every project.
+- **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
+- **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
+  diagrams, tables, and images right in the note. **new**
+- **Saved views** keep a filter under a name in the sidebar, for one project or all of them. **new**
+- **Reminders** each morning for what is due, or for a single item at a time you pick. **new**
+- **History** keeps every change to an item: what it was, what it became, and who did it. Any of them can be
+  set back.
+- **A look per project**: up to three colors, light or dark, grain, and an icon or emoji.
 
-Try it with test data: File › Import… and pick `samples/sample-data.json`.
+### Hand a card to an agent
 
-## macOS
+- **Start with Agent** makes a branch in a folder of its own, opens your terminal, and starts Claude Code,
+  Codex, or another tool you have installed. You read the brief it gets before it starts. **new**
+- **Follow it** on the Agents page and on the card: working, waiting for you, or done. **new**
+- **Review it** in Mugen: its summary, the changed lines, and your project's own checks. Then accept, ask for
+  changes, or discard. **new**
+- **Claims** keep two agents off the same item. Agents read and change the board through the
+  [`mugen` command or its MCP server](#the-mugen-command), and everything they do is in History.
 
-**Download** the [latest DMG](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg),
-open it, and drag Mugen into Applications. The app isn't notarized, so the first time you open
-it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
-down, and click **Open Anyway**. You only do this once.
+### Work with GitHub
 
-Updates will install themselves in a later release. Until then, download the new DMG from
-[Releases](https://github.com/nanaagyei/mugenboard/releases) and replace the app; your data stays
-where it is.
+<img src="site/shared/shots/mugen-github.webp" alt="Mugen on Windows: an open item shows its GitHub issue, its pull request, its branch, and a button to start an agent." width="720">
 
-| The whole app | CPU when idle | Memory when idle | Accounts to make |
+- **Issues** come onto the board as items, and the two stay in step: title, notes, labels, open or
+  closed. **new**
+- **Start Work** makes the branch from the card. The card then shows the state of its pull
+  request, and moves to Done once the branch is merged. **new**
+- **Commits**: tie an item to a commit in your local repository, with its exact time.
+
+### Share it with people you choose
+
+- **Share a project** through a private Git repository of yours. Its changes are encrypted before they leave
+  your computer, and only the people you let in can read them. Attached files up to 10 MB go along. **new**
+- **Assign items, comment, and mention** people with `@`. The Inbox shows what is for you, and the Activity
+  page what changed since you last looked. **new**
+- A board you use alone shows none of this.
+
+> [!WARNING]
+> No security specialist has reviewed the encryption yet. Don't share anything that would do harm if it
+> leaked.
+
+### Connect the rest
+
+[Connectors](CONNECTORS.md) are small programs in any language that sync a board with something else. Two come
+with the code: [S3 Sync](samples/connector/s3/), which keeps your own computers in step through a bucket you own,
+and a [text file inbox](samples/connector/inbox/).
+
+The three apps share one core and nearly all of this, but not every detail.
+[Feature parity](FEATURE_PARITY.md) lists what each one has, with its shortcuts.
+
+## Install
+
+| | Download | Size | Needs |
 | --- | --- | --- | --- |
-| 5.9 MB | 0.05% | 46 MB | 0 |
+| **Mac** | [Mugen.dmg](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg) | 4 MB | macOS 15 or later |
+| **Windows** | [x64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-x64.zip) or [ARM64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-arm64.zip) | 70 MB | Windows 10 version 2004 or later |
+| **Linux** | [x86_64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-linux-x86_64.tar.gz) | 3 MB | GTK 4.12 or later, such as Ubuntu 24.04 |
 
-Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
-then CPU and memory a minute after launch with the window open.
+- **Mac:** drag Mugen into Applications. It isn't notarized, so macOS stops it the first time: open System
+  Settings › Privacy & Security, scroll down, and click **Open Anyway**. Once is enough.
+- **Windows:** unzip it anywhere and run `Mugen.exe`. Nothing else has to be installed.
+- **Linux:** unpack it and run `./install.sh` in the `Mugen` folder. It installs for you only, without root.
 
-Data lives in `~/Library/Application Support/Mugen/Mugen.sqlite`.
+To look around with something on the board, import
+[`samples/sample-data.json`](samples/sample-data.json) from the app.
 
-### Build from source
+**Updates:** Mugen asks once whether it may look for new versions, and tells you when one is out **(new)**. You
+download and install it yourself, and your data stays where it is.
 
-Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
-Rust 1.91 or later (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
+## The `mugen` command
+
+The app comes with a command that follows the same rules. Changes show in the open window within a second.
 
 ```bash
-git clone https://github.com/nanaagyei/mugenboard
-cd mugenboard
-mac/build.sh --open
+mugen projects                             # what is there
+mugen add WEB "Fix the footer links" --label Bug --due 2027-01-15
+mugen next WEB                             # what to do now
+mugen claim WEB-12 --agent claude          # no other agent can take it
+mugen help                                 # all of it, for people and agents
 ```
 
-This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/Mugen.app`, and links the agent command to `~/.local/bin/mugen`.
-`mac/build.sh --dmg` also writes `dist/Mugen-<version>.dmg`; `mac/build.sh --clean` removes all
-build output.
+It is also an MCP server. To give it to Claude Code:
 
-## Windows
+```bash
+claude mcp add mugen -- mugen mcp
+```
 
-Download `Mugen-windows-x64.zip` or
-`Mugen-windows-arm64.zip` from
-[Releases](https://github.com/nanaagyei/mugenboard/releases), unzip it anywhere, and run
-`Mugen.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
-The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
-`bin\mugen.exe` is the agent command.
-Settings › General › “Add mugen to PATH” makes it available in every terminal. Data lives in
-`%APPDATA%\Mugen\Mugen.sqlite`, in the same format as the Mac app's.
+Other MCP clients need the command `mugen` with the argument `mcp`. [AGENTS.md](AGENTS.md) is the full guide.
 
-To connect an MCP client on Windows, use the full path to `bin\mugen.exe` as the
-command and `mcp` as its only argument. It uses the same local database as the app.
+**Getting the command**
 
-### WSL
+- **Linux:** `install.sh` puts it in `~/.local/bin`.
+- **Windows:** turn on Settings › General › Add mugen to PATH, or use the full path of `bin\mugen.exe`.
+- **Mac:** Settings › General › Command installs it **(new)**. In 0.3.0 it is at
+  `/Applications/Mugen.app/Contents/Helpers/mugen`.
 
-From WSL, run the Windows `bin\mugen.exe` directly through WSL interop rather than installing
-the Linux `mugen` binary:
+<details>
+<summary><b>Using the Windows app from WSL</b></summary>
+
+<br>
+
+Run the Windows program from WSL. Don't install the Linux one there:
 
 ```bash
 claude mcp add mugen -- /mnt/c/path/to/Mugen/bin/mugen.exe mcp
 ```
 
-Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/Mugen/`,
-so edits never appear in the Windows app. Pointing the Linux binary at `/mnt/c/...` with `--store`
-is also unsafe because SQLite WAL mode is not safe across the WSL filesystem bridge. Running the
-Windows `.exe` from WSL avoids both issues and talks directly to the Windows app's store.
+The Linux program would keep a board of its own that the Windows app never shows. Pointing it at the Windows
+file under `/mnt/c` isn't safe either, because SQLite's locking doesn't work across that border.
 
-### Build from source
+</details>
 
-Install Rust, the .NET 8 SDK, and Visual Studio 2022 Build Tools with the Desktop development with
-C++ workload and the Windows SDK. Run these commands from a Developer PowerShell at the repository
-root. `dotnet` runs from `windows/`, where `global.json` pins the SDK (dotnet looks for it only in
-the current folder and its parents).
+## Your data
 
-```powershell
-Push-Location core
-cargo build --release --locked --lib --bin openboard
-Pop-Location
-Push-Location windows
-dotnet publish src/OpenBoard.App -c Release -r win-x64 -p:Platform=x64 -o ../dist/Mugen-windows-x64
-Pop-Location
-& .\dist\Mugen-windows-x64\Mugen.exe
-```
+Everything is in one SQLite file, with attachments in a folder beside it:
 
-## Linux
-
-The same Rust core with a GTK 4 window, in `linux/`. Ubuntu 24.04 or later (GTK 4.12 or later).
-
-Download `Mugen-linux-x86_64.tar.gz` from the
-[Releases page](https://github.com/nanaagyei/mugenboard/releases), unpack it, and run
-`./install.sh` in the `Mugen` folder.
-
-That installs `~/.local/bin/mugen`, a desktop entry, and the icon. The Inter font and the app icons
-are inside the binary, so it looks the same on any desktop. `mugen` alone opens the
-app; with arguments it is the agent command (`mugen projects`, `mugen mcp`). The data is
-`~/.local/share/Mugen/Mugen.sqlite`, with a daily JSON backup in `Backups` beside it.
-
-| The whole app | CPU when idle | Memory when idle | Video memory |
-| --- | --- | --- | --- |
-| 2.2 MB | 0.1% | 69 MB (31 MB of its own) | 0 |
-
-Measured on Ubuntu with an RTX 5060 and the sample data, 20 seconds after launch with a board open.
-It draws on the CPU by default: the GPU renderer cost 206 MB, 46 MB of video memory, and five times
-the idle CPU for the same flat window. `GSK_RENDERER=gl mugen` switches it back.
-
-Shortcuts use Ctrl where the Mac uses ⌘: Ctrl K search and commands, Ctrl N new work item,
-Ctrl Shift N new project, Ctrl Shift J agents, Ctrl Shift B Inbox, Ctrl Shift Y review an agent's work, Ctrl 0 Home,
-Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a lane, Ctrl Return marks it done, Alt 1 to
-9 switch projects, Ctrl , Settings.
-
-Notes are Markdown, formatted as you type; the line with the caret shows its marks. Insert puts in
-code, diagrams, tables, and images (Ctrl Alt C, F, Q, T, and more), drawn right in the notes. A sideways
-swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app
-icon is chosen in Settings.
-
-### Build from source
-
-```bash
-sudo apt install build-essential libgtk-4-dev   # and Rust: https://rustup.rs
-git clone https://github.com/nanaagyei/mugenboard
-cd mugenboard
-linux/install.sh
-```
-
-## Agents
-
-```bash
-mugen help                                  # the guide, for people and agents
-mugen add WEB "Fix the footer links" --label Bug
-mugen claim WEB-12 --agent claude              # no other agent can take it now
-claude mcp add mugen -- mugen mcp       # or any MCP client
-```
-
-Agents use the same names and rules as the app, and archive instead of delete. The full guide is
-[AGENTS.md](AGENTS.md).
-
-## How it's built
-
-Three native apps share one Rust core (`core/`): models, rules, SQLite, export and import, and the
-agent command.
-
-| Platform | UI | Bridge to the core |
-| --- | --- | --- |
-| macOS | SwiftUI in `mac/` | UniFFI Swift bindings |
-| Windows | WinUI 3 in `windows/` (C#) | JSON C ABI (`core/src/ffi.rs`) |
-| Linux | GTK 4 in `linux/` (Rust) | direct crate dependency |
-
-| Platform | Data file |
+| | |
 | --- | --- |
-| macOS | `~/Library/Application Support/Mugen/Mugen.sqlite` |
+| Mac | `~/Library/Application Support/Mugen/Mugen.sqlite` |
 | Windows | `%APPDATA%\Mugen\Mugen.sqlite` |
 | Linux | `~/.local/share/Mugen/Mugen.sqlite` |
 
-The website is in [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of
-the code and its rules, for people and agents changing it.
+Mugen makes a backup every day, and exports everything or one project as JSON. It has no telemetry. It goes
+online only for what you turn on:
 
-## Contributing
+| When you | It talks to |
+| --- | --- |
+| connect GitHub | GitHub, about the repositories you link |
+| share a project | the Git repository you chose, with encrypted changes |
+| allow update checks | GitHub, once a day, with nothing about you |
+| turn on a connector | whatever that connector is for |
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+An agent you start is a program of its own and uses the network the way it always does.
 
-## Credits
+## Take part
 
-Mugen is a fork of [OpenBoard](https://github.com/igorsyrbu/openboard) by igorsyrbu and its
-[contributors](https://github.com/igorsyrbu/openboard/graphs/contributors), who built the core and all
-three apps. The two apps keep their data apart; move a board across with Export and Import. The
-command is `mugen`. `openboard`, its name in OpenBoard, works too, unless OpenBoard itself is
-installed: then that name stays OpenBoard's. The `OPENBOARD_*` settings and the names inside the code
-are the same as OpenBoard's.
+| | |
+| --- | --- |
+| [Building](BUILDING.md) | build each app from source, and how the code is laid out |
+| [Contributing](CONTRIBUTING.md) | how to report a bug, pick something to work on, and send a change |
+| [Roadmap](https://github.com/nanaagyei/mugenboard/issues/9) | what is planned, and what is only an idea |
+| [Security](SECURITY.md) | how to report a vulnerability in private |
 
-## License
+## Where it comes from
 
-[MIT](LICENSE)
+Mugen started as a fork of [OpenBoard](https://github.com/igorsyrbu/openboard) by igorsyrbu and its
+[contributors](https://github.com/igorsyrbu/openboard/graphs/contributors). The core and all three apps were
+theirs first, and fixes still come from there. The two apps keep their data apart; Export and Import move a
+board between them. The command also answers to `openboard`, unless OpenBoard itself is installed.
+
+[MIT license](LICENSE)

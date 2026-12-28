@@ -6,6 +6,7 @@ mod apply;
 mod attachments;
 pub mod cli;
 mod clock;
+pub mod command_setup;
 pub mod comments;
 pub mod connector;
 mod db;
@@ -27,6 +28,8 @@ mod search;
 pub mod share;
 mod store;
 mod transfer;
+pub mod updates;
+pub mod views;
 pub mod worktree;
 
 pub use attachments::AttachmentCopies;
@@ -38,6 +41,7 @@ pub use model::{
 };
 pub use people::{Member, MemberState, Profile, initials};
 pub use search::SearchResults;
+pub use share::AttachmentNote;
 pub use store::ProjectStore;
 pub use transfer::{BundleSummary, ImportMode, ImportSummary};
 

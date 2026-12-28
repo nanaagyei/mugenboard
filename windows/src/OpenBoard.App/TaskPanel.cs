@@ -45,7 +45,7 @@ public sealed class TaskPanel
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
     private readonly ComboBox remind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly TimePicker remindAt = new() { MinWidth = 0 };
+    private readonly TimePicker remindAt = new TimePicker { Width = 180, HorizontalAlignment = HorizontalAlignment.Left }.Narrow();
     private readonly FrameworkElement remindRow;
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -992,11 +992,12 @@ public sealed class TaskPanel
     private void RenderAttachments(TaskItem task)
     {
         var items = Model.AttachmentsFor(task.Id);
+        var notes = Model.AttachmentNotesFor(task.Id);
         var resolved = items.Select(item =>
         {
             var path = Model.AttachmentPath(item.Id);
             var safe = NoteImages.IsSafeExistingFile(path);
-            return (Attachment: item, Path: path, Exists: safe);
+            return (Attachment: item, Path: path, Exists: safe, Said: notes.GetValueOrDefault(item.Id) ?? new AttachmentNote());
         }).ToList();
         var key = $"{task.Id}|{Ui.IsDark}|" + string.Join('|', resolved.Select(entry =>
         {
@@ -1006,7 +1007,7 @@ public sealed class TaskPanel
                 try { ticks = new FileInfo(entry.Path).LastWriteTimeUtc.Ticks; }
                 catch (IOException) { }
             }
-            return $"{entry.Attachment.Id}\0{entry.Attachment.Filename}\0{entry.Attachment.SizeBytes}\0{entry.Path}\0{entry.Exists}\0{ticks}";
+            return $"{entry.Attachment.Id}\0{entry.Attachment.Filename}\0{entry.Attachment.SizeBytes}\0{entry.Path}\0{entry.Exists}\0{ticks}\0{entry.Said}";
         }));
         if (key == lastAttachmentsKey) return;
         lastAttachmentsKey = key;
@@ -1034,9 +1035,11 @@ public sealed class TaskPanel
             return;
         }
 
-        foreach (var (item, path, exists) in resolved)
+        foreach (var (item, path, exists, said) in resolved)
         {
             var missing = !exists || path is null;
+            // One that is on its way isn't lost.
+            var lost = missing && said.Note.Length == 0;
             var isImage = NoteImages.IsPreviewableImage(item.Filename, item.StorageKey);
             var thumbBox = new Border
             {
@@ -1046,25 +1049,28 @@ public sealed class TaskPanel
                 Background = Ui.CardBackgroundSecondary,
                 BorderBrush = Ui.Divider,
                 BorderThickness = new Thickness(1),
-                Child = Ui.Icon(missing ? "\uE7BA" : isImage ? "\uEB9F" : "\uE8A5", 14, missing ? Ui.Critical : Ui.TextSecondary).Center(),
+                Child = Ui.Icon(lost ? "\uE7BA" : missing ? "\uE823" : isImage ? "\uEB9F" : "\uE8A5", 14, lost ? Ui.Critical : Ui.TextSecondary).Center(),
                 VerticalAlignment = VerticalAlignment.Center,
             };
 
             var sizeText = NoteImages.FormatFileSize(item.SizeBytes);
-            var nameText = Ui.Text(item.Filename, 12.5, FontWeights.Medium, missing ? Ui.Critical : Ui.TextPrimary)
-                .Tip(missing ? $"{item.Filename} — Missing file" : item.Filename);
-            var subText = Ui.Text(missing ? $"Missing file · {sizeText}" : sizeText, 11.5, null, missing ? Ui.Critical : Ui.TextSecondary);
-            var meta = Ui.Column(1, nameText, subText).Margin(8, 0, 6, 0).Align(vertical: VerticalAlignment.Center);
+            var nameText = Ui.Text(item.Filename, 12.5, FontWeights.Medium, lost ? Ui.Critical : Ui.TextPrimary)
+                .Tip(lost ? $"{item.Filename} — Missing file" : item.Filename);
+            var subText = Ui.Text(lost ? $"Missing file · {sizeText}" : sizeText, 11.5, null, lost ? Ui.Critical : Ui.TextSecondary);
+            var noteText = Ui.Text(said.Note, 11.5, null, Ui.TextSecondary).Id($"panel-attachment-note-{item.Id}");
+            noteText.TextWrapping = TextWrapping.Wrap;
+            noteText.Visibility = said.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var meta = Ui.Column(1, nameText, subText, noteText).Margin(8, 0, 6, 0).Align(vertical: VerticalAlignment.Center);
 
             var targetPath = path;
             var attachmentId = item.Id;
-            var openBtn = CompactIconButton("\uE8A7", missing ? "File is missing" : "Open", () =>
+            var openBtn = CompactIconButton("\uE8A7", lost ? "File is missing" : missing || !said.Opens ? said.Note : "Open", () =>
             {
                 if (targetPath is not null) OpenAttachmentAsync(targetPath);
             }, 11);
-            openBtn.IsEnabled = !missing;
+            openBtn.IsEnabled = !missing && said.Opens;
 
-            var revealBtn = CompactIconButton("\uE8B7", missing ? "File is missing" : "Reveal in Explorer", () =>
+            var revealBtn = CompactIconButton("\uE8B7", lost ? "File is missing" : missing ? said.Note : "Reveal in Explorer", () =>
             {
                 if (targetPath is not null) RevealInExplorer(targetPath);
             }, 11);
@@ -1081,7 +1087,7 @@ public sealed class TaskPanel
                 Background = Ui.CardBackgroundSecondary,
                 Padding = new Thickness(6, 5, 4, 5),
                 Child = Ui.Columns("auto,*,auto", thumbBox, meta, actions),
-            }.Id($"panel-attachment-{item.Id}", missing ? $"{item.Filename}, missing file" : item.Filename);
+            }.Id($"panel-attachment-{item.Id}", lost ? $"{item.Filename}, missing file" : item.Filename);
             attachments.Children.Add(row);
 
             if (!missing && isImage && targetPath is not null)

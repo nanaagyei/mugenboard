@@ -324,6 +324,13 @@ public static class Dialogs
         return dialog;
     }
 
+    public static ContentDialog DeleteView(MainWindow shell, SavedView view)
+    {
+        var dialog = Confirmation($"Delete the “{view.Name}” view?", "The work items it shows stay as they are.", "Delete View", true);
+        dialog.PrimaryButtonClick += (_, _) => shell.Model.DeleteView(view);
+        return dialog;
+    }
+
     public static ContentDialog DeleteLane(MainWindow shell, Lane lane)
     {
         var receiving = shell.Model.LaneReceivingTasks(lane)?.Name ?? "";

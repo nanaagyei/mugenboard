@@ -1065,6 +1065,10 @@ impl ProjectStore {
                 created_at: db::now_millis(),
             };
             db::write_attachment(&transaction, &attachment)?;
+            let project_id = db::task(&transaction, &task_id)?.project_id;
+            if crate::share::is_shared(&transaction, &project_id)? {
+                crate::share::offer_file(&transaction, &dir, &project_id, &attachment)?;
+            }
             record(&transaction, &task_id, "attachments", "", &attachment.filename, &self.current_actor())?;
             transaction.commit()?;
             Ok(attachment)
@@ -1081,6 +1085,8 @@ impl ProjectStore {
             let mut connection = self.connection();
             let transaction = db::write(&mut connection)?;
             let attachment = db::attachment(&transaction, &id)?;
+            let project_id = db::task(&transaction, &attachment.task_id)?.project_id;
+            crate::share::withdraw_file(&transaction, &project_id, &id)?;
             db::delete_attachment(&transaction, &id)?;
             record(&transaction, &attachment.task_id, "attachments", &attachment.filename, "", &self.current_actor())?;
             transaction.commit()?;
@@ -1501,6 +1507,11 @@ impl ProjectStore {
     /// The file name of every attachment, archived items' too.
     fn attachment_keys(&self) -> Result<Vec<String>, CoreError> {
         Ok(db::attachments(&self.connection(), None)?.into_iter().map(|attachment| attachment.storage_key).collect())
+    }
+
+    /// Where attachments are kept, or `None` for a store in memory.
+    pub(crate) fn attachments_dir(&self) -> Option<&std::path::Path> {
+        self.attachments_dir.as_deref()
     }
 
     /// The newest change feed number, 0 when there is none.

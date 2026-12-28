@@ -22,6 +22,7 @@ env:
     samples/
     .*
     README.md
+    BUILDING.md
     LICENSE
     CONTRIBUTING.md
     CONNECTORS.md

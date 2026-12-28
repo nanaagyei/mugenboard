@@ -172,6 +172,37 @@ fn a_project_travels_through_a_repository() {
 }
 
 #[test]
+fn attachments_travel_through_a_repository_as_they_are() {
+    let world = World::new();
+    let ([ama, ben, eve], project) = world.three();
+    let task = ama.store.tasks(project.clone()).unwrap().remove(0).id;
+    // Every byte there is, so nothing on the way may take it for text.
+    let picture: Vec<u8> = (0..=255).cycle().take(300_000).collect();
+    let from = world.folder.join("picture.png");
+    std::fs::write(&from, &picture).unwrap();
+    let made = ama.store.add_attachment(task.clone(), from.to_string_lossy().into(), None).unwrap();
+    all_sync(&[ama, ben, eve]);
+    let read = |who: &str| {
+        let store = world.person(who).store;
+        std::fs::read(store.attachment_path(made.id.clone()).unwrap()).ok()
+    };
+    assert!(read("Ben") == Some(picture.clone()) && read("Eve") == Some(picture.clone()));
+    let stored: Vec<String> = world.files().into_iter().filter(|path| path.starts_with("files/")).collect();
+    assert_eq!(stored.len(), 1);
+    assert!(!stored[0].contains("picture"));
+
+    // Taken away and changed by hand: it's put back, and nobody loses theirs.
+    let clone = world.clone();
+    std::fs::write(clone.join(&stored[0]), "something else").unwrap();
+    git(&clone, &["commit", "--quiet", "-am", "by hand"]);
+    git(&clone, &["push", "--quiet"]);
+    let ben = world.person("Ben");
+    std::fs::remove_file(ben.store.attachment_path(made.id.clone()).unwrap()).unwrap();
+    ben.sync().unwrap();
+    assert!(read("Ben") == Some(picture));
+}
+
+#[test]
 fn everyone_can_push_at_the_same_time() {
     let world = World::new();
     let (people, project) = world.three();

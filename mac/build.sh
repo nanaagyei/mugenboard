@@ -19,7 +19,8 @@ name=Mugen
 # The Swift product and its folder keep the upstream name, so upstream fixes still merge.
 product=OpenBoard
 version=${VERSION:-0.1.0}
-export OPENBOARD_VERSION=$version # the core reports it to agents
+# The core reports a release's version to agents and looks for a newer one; a local build has none.
+if [[ -n ${VERSION:-} ]]; then export OPENBOARD_VERSION=$VERSION; fi
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
 scratch="$HOME/Library/Developer/$name/build"

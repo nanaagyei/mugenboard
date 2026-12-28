@@ -63,6 +63,9 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::news::create_tables,
     crate::comments::create_tables,
     crate::reminders::create_tables,
+    crate::views::create_tables,
+    crate::updates::create_tables,
+    crate::share::create_file_tables,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -606,7 +609,7 @@ pub(crate) fn ensure_module_archive_and_task_agent(conn: &Connection) -> Result<
 }
 
 /// Local file attachments on work items. Bytes live in `attachments/<storage_key>` beside the store.
-/// Excluded from `change_feed` and `keep_deleted` in v1.
+/// Only in `change_feed` once shared (`share::files`), and never in `keep_deleted`.
 fn add_attachments(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
         r"

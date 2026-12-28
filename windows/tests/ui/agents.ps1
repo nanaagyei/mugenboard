@@ -130,7 +130,8 @@ foreach ($theme in 'light', 'dark') {
             if (-not $heard.Contains('Use plain words.')) { throw 'The project''s own lines are missing' }
             $isScript = $theme -eq 'light'
             if ($isScript -eq (Heard 'words').Contains($title)) { throw "The agent got these words: $(Heard 'words')" }
-            if (Get-ChildItem -LiteralPath (Join-Path $folder 'AgentRuns') -Filter '*.md') { throw 'The file with the brief was left behind' }
+            # It goes when the agent's program has ended, a moment after the agent said it's finished.
+            Until 'the file with the brief to go' { -not (Get-ChildItem -LiteralPath (Join-Path $folder 'AgentRuns') -Filter '*.md') } | Out-Null
         }
 
         Step 'the board, the page, and the runs of an item' {
