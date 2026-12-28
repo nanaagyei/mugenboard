@@ -77,8 +77,10 @@ fn insert(
     new: &Value,
 ) -> Result<(), CoreError> {
     let Some(actor) = actor(conn) else { return Ok(()) };
-    // First, since a person can join the project with this change.
-    let author = people::author(conn, target.project_id, &actor)?;
+    // A person can join the project with this change, which comes first then. A new project is the
+    // exception: elsewhere nobody can be in it before it's there.
+    let is_new_project = target.entity == "project" && op == "create";
+    let author = if is_new_project { None } else { people::author(conn, target.project_id, &actor)? };
     let device = db::device_id(conn)?;
     let clock = db::next_clock(conn)?;
     conn.prepare_cached(
@@ -98,8 +100,10 @@ fn insert(
         old.to_string(),
         new.to_string()
     ])?;
+    let seq = conn.last_insert_rowid();
+    let author = if is_new_project { people::author(conn, target.project_id, &actor)? } else { author };
     if let Some(author) = author {
-        people::sign_last(conn, "feed", &author)?;
+        people::sign(conn, "feed", seq, &author)?;
     }
     bump_clock(conn, target.entity, target.id, &clock_key(op, field), &clock)
 }
