@@ -559,7 +559,16 @@ public sealed class MainWindow : Window
     {
         if (renderQueued) return;
         renderQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RenderNow);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+        {
+            // An error that leaves a queued call ends the app without a word, past every handler.
+            try { RenderNow(); }
+            catch (Exception error)
+            {
+                Program.Log($"drawing failed: {error}");
+                ShowError(error.Message);
+            }
+        });
     }
 
     private void SyncShortcuts()
