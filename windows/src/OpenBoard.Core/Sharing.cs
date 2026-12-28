@@ -237,7 +237,9 @@ public sealed class SharingModel
         try
         {
             var found = Ask<System.Text.Json.JsonElement>(operation, args);
-            return found.ValueKind == System.Text.Json.JsonValueKind.Null ? null : Json.Read<T>(found.GetRawText());
+            // An answer of nothing at all comes as Undefined.
+            return found.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined
+                ? null : Json.Read<T>(found.GetRawText());
         }
         catch (CoreException) { return null; }
     }

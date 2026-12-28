@@ -5,6 +5,20 @@ namespace OpenBoard.Core.Tests;
 
 public class PeopleTests
 {
+    /// What the People window asks before anything is shared.
+    [Fact]
+    public void APrivateProjectHasNoSharing()
+    {
+        using var temp = new TempStore();
+        var model = temp.Model();
+        var id = temp.Store.CreateProject("Home").Id;
+        model.Reload();
+        Assert.Null(model.Sharing.Of(id));
+        Assert.Null(model.Sharing.People(id));
+        Assert.Empty(model.Sharing.Requests(id));
+        Assert.False(model.CanInvite(model.Projects.First(project => project.Id == id)));
+    }
+
     [Fact]
     public void AnItemIsAssignedAndEditsLeaveItSo()
     {
