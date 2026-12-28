@@ -126,6 +126,7 @@ public sealed class MainWindow : Window
     private SettingsWindow? settingsWindow;
     private AgentsView? agentsView;
     private InboxView? inboxView;
+    private SavedViewPage? viewPage;
     private readonly Notices? notices;
     private readonly LinkDoor links;
     private SettingsWindow? hiddenSecondary;
@@ -655,6 +656,12 @@ public sealed class MainWindow : Window
             inboxView ??= new InboxView(this);
             if (!ReferenceEquals(pageHost.Content, inboxView.Element)) pageHost.Content = inboxView.Element;
             inboxView.Render();
+        }
+        else if (Model.Destination.ViewId is not null)
+        {
+            viewPage ??= new SavedViewPage(this);
+            if (!ReferenceEquals(pageHost.Content, viewPage.Element)) pageHost.Content = viewPage.Element;
+            viewPage.Render();
         }
         else if (Model.Destination.IsHome || Model.SelectedProject is null)
         {

@@ -138,7 +138,7 @@ foreach ($theme in @('light', 'dark')) {
 
         # Right Shift-click on header opens TaskSheet with module filter context and creates one task.
         Invoke-Ui 'filter-module'
-        Invoke-Ui 'Launch' --type RadioButton
+        Invoke-Ui 'Launch' --type CheckBox
         Keys 'esc'
         ShiftClick 'lane-add-To Do' -RightShift
         Wait 'task-sheet'
@@ -342,6 +342,41 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'filter-priority'
         Invoke-Ui 'filter-priority-clear'
         Keys 'esc'
+        Wait 'card-WEB-5'
+    }
+
+    Step 'saved views' {
+        Invoke-Ui 'filter-priority'
+        Invoke-Ui 'filter-priority-urgent'
+        Keys 'esc'
+        Gone 'card-WEB-5'
+        Keys 'ctrl+shift+v'
+        Wait 'view-editor'
+        Set-UiValue 'view-name' 'Most urgent'
+        Shot 'save-view' -Screen
+        Keys 'enter'
+        Gone 'view-editor'
+        Wait 'sidebar-view-Most urgent'
+        Shot 'view-of-a-project'
+        Invoke-Ui 'scope-clear'
+        Wait 'card-WEB-5'
+        Invoke-Ui 'sidebar-view-Most urgent'
+        Gone 'card-WEB-5'
+        Wait 'card-WEB-4'
+        Invoke-Ui 'scope-clear'
+        Agent view-add --all 'Late everywhere' --due late | Out-Null
+        Wait 'sidebar-view-Late everywhere'
+        Invoke-Ui 'sidebar-view-Late everywhere'
+        Wait 'view-title'
+        Shot 'view-of-all-projects'
+        $views = @(Agent views WEB)
+        if ($views.Count -ne 2) { throw "expected 2 views in the store, found $($views.Count)" }
+        Agent view-remove WEB 'Most urgent' | Out-Null
+        Gone 'sidebar-view-Most urgent'
+        Agent view-remove --all 'Late everywhere' | Out-Null
+        Gone 'sidebar-view-Late everywhere'
+        Keys 'alt+1'
+        Keys 'ctrl+2'
         Wait 'card-WEB-5'
     }
 

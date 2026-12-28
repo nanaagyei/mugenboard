@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (158 feature rows; a cell's first
+Counts generated mechanically from the tables below (160 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 134 | 11 | 13 | 158 |
-| Windows | 125 | 25 | 8 | 158 |
-| Linux | 71 | 55 | 32 | 158 |
+| macOS | 136 | 11 | 13 | 160 |
+| Windows | 128 | 25 | 7 | 160 |
+| Linux | 73 | 55 | 32 | 160 |
 
 Headline gaps:
 
@@ -146,6 +146,8 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
+| Filters by state, due date (late, today, next 7 days, none), and words in the title, notes, or ID | ✅ words with ⇧⌘F | ✅ words with Ctrl+Shift+F | ✅ all in the Filters menu |
+| Saved views: a filter with a name in the sidebar, for one project or all of them; rename, reorder, change its filter, delete | ✅ ⇧⌘V, also in ⌘K | ✅ Ctrl+Shift+V, also in Ctrl+K | ✅ Ctrl+Shift+V, also in Ctrl+K |
 | Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ✅ same as macOS | ✅ same as macOS |
 | My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ✅ a My tasks block | ✅ a My tasks block |
 | What others changed since you last looked: a summary above the page, a dot on changed items | ✅ on cards and rows; opening an item or Mark Changes as Read (⌥⌘U) clears it | ✅ the same, Ctrl+Alt+W | ✅ on cards and rows; opening an item or marking all as read clears it |
@@ -155,9 +157,9 @@ Headline gaps:
 | Notifications about the Inbox while Mugen isn't in front, with a setting | ✅ asks macOS for permission when the first one is due | ✅ | ✅ |
 | Reminder each morning of what is due and late, at a time you choose, while Mugen is open | ✅ Settings › General | ✅ Settings › General | ✅ Settings |
 | Reminder of a single work item, on its due date or the day before; its notification has Open, Done, and Tomorrow | ✅ task panel or Task › Remind Me, ⇧⌘D | ✅ task panel | ✅ task panel |
-| Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
-| Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
-| Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
+| Blocked filter on board and list | ✅ | ✅ in the Words and views menu | ✅ "Blocked only" in the Filters menu |
+| Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening an item the board doesn’t show |
+| Active module scope chip with clear | ✅ view, module, or words chip (no label chip) | ✅ view, module, or words chip | ✅ view or module pill with ✕ clears it (Filters button also tinted) |
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid and swimlanes) |
 | Board display settings per project | ❌ one global UserDefaults set for every project | ✅ layout, backlog, density, swimlanes, done window, card fields, and card style under `boardPrefs` in `settings.json`; a project with none starts from the previous global value | ❌ one global key=value set for every project |
 | Modules tab: cards, progress, editor | ✅ name + description in one sheet | ✅ name + description in one editor | ◐ create asks name only; description via separate prompt |

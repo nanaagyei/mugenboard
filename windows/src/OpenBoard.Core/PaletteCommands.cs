@@ -54,6 +54,9 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 m => m.ShowsPageFrame = !m.ShowsPageFrame),
         };
 
+        if (model.CanSaveView) commands.Add(C("save-view", "Save View…", "\uE71C", "Ctrl+Shift+V", "filter keep", m => m.BeginSavingView()));
+        foreach (var view in model.Attempt(() => model.Store.Views(null)) ?? new())
+            commands.Add(C($"view-{view.Id}", view.Name, "\uE71C", null, "view filter", m => m.Show(view)));
         if (!model.HasInbox) commands.RemoveAll(command => command.Id == "inbox");
         if (model.Inbox.Unread > 0)
             commands.Add(C("inbox-read", "Mark Inbox as Read", "\uE8C3", null, "seen mentions comments", m => m.MarkInboxRead()));
