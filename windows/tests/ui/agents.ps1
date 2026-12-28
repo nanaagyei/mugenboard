@@ -212,7 +212,8 @@ foreach ($theme in 'light', 'dark') {
             Invoke-Ui 'agent-resume'
             Wait-Run $second 'review' | Out-Null
             Wait 'agent-review'
-            Invoke-Ui 'agent-review'
+            # The panel draws the run anew when its checks start and end.
+            Until 'Review' { Invoke-Ui 'agent-review'; $true } | Out-Null
             Wait 'review-lines' 20000
             Until 'Discard' { Invoke-Ui 'review-discard'; $true } | Out-Null
             Wait 'review-discard-confirm'
