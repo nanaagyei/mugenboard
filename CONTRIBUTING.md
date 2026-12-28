@@ -21,7 +21,7 @@ taking, so two people don't build the same thing.
 
 ## Making a change
 
-1. Follow the build steps for [macOS](README.md#macos), [Windows](README.md#windows), or [Linux](README.md#linux).
+1. Follow the build steps for [macOS](BUILDING.md#mac), [Windows](BUILDING.md#windows), or [Linux](BUILDING.md#linux).
 2. Rules and data changes go in the Rust core (`core/`), each with a test: `cd core && cargo test`.
 3. A new stored field needs a migration appended to `FORK_MIGRATIONS` in `core/src/db.rs`, so existing
    data keeps loading.

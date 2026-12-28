@@ -233,12 +233,12 @@ const ok = (n, v, x = "") => {
   }
   const nojs = await (await b.newContext({ javaScriptEnabled: false })).newPage();
   await nojs.goto(url);
-  ok("no JavaScript: text and links there", (await href(nojs, "[data-os=mac]")).endsWith("#build-from-source"));
+  ok("no JavaScript: text and links there", (await href(nojs, "[data-os=mac]")).endsWith("/BUILDING.md#mac"));
   VER = "";
   p = await mk();
   ok(
     "no release: buttons lead to build steps",
-    (await href(p, "[data-os=linux]")).endsWith("#build-from-source-2") && (await href(p, "#hero-download")) === "#download",
+    (await href(p, "[data-os=linux]")).endsWith("/BUILDING.md#linux") && (await href(p, "#hero-download")) === "#download",
   );
   ok("no release: no install steps", (await p.locator(".platforms small").count()) === 0);
   await p.evaluate(() => scrollTo({ top: 1e6, behavior: "instant" }));
