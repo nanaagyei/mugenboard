@@ -47,12 +47,12 @@ internal sealed class PeopleDialog
         };
         body.Content = Ui.Column(14, status, list,
             Ui.Columns("*,auto", name, Ui.Button("Add", Add).Id("people-add").Margin(8, 0, 0, 0)));
-        var content = Ui.Column(12, body, problem, note);
-        content.Width = 520;
+        var content = Ui.Column(12, new ScrollViewer { Content = Ui.Column(12, body, note), MaxHeight = 540, Padding = new Thickness(0, 0, 12, 0) }, problem);
+        content.Width = 532;
         dialog = new ContentDialog
         {
             Title = $"People in {project.Name}",
-            Content = new ScrollViewer { Content = content, MaxHeight = 600, Padding = new Thickness(0, 0, 12, 0) },
+            Content = content,
             CloseButtonText = "Done",
             DefaultButton = ContentDialogButton.None,
         }.Id("people-dialog");

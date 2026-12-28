@@ -73,7 +73,8 @@ internal sealed class SharingFrame
         this.model = model;
         Dialog = new ContentDialog
         {
-            Content = new ScrollViewer { Content = Ui.Column(14, body, status).Width(width), Padding = new Thickness(0, 0, 12, 0), MaxHeight = 560 },
+            // What is wrong stays below the rest, in view however far that is scrolled.
+            Content = Ui.Column(14, new ScrollViewer { Content = body, Padding = new Thickness(0, 0, 12, 0), MaxHeight = 500 }, status).Width(width + 12),
             // A click beside it would lose what is on its way.
             Tag = (Func<bool>)(() => !IsBusy),
         }.Id(id);
