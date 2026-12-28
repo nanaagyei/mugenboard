@@ -1038,7 +1038,7 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 20] = [
+            let commands: [Command; 21] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
@@ -1054,6 +1054,7 @@ pub fn palette(app: &A) {
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
+                ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
                 ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),

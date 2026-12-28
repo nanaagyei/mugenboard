@@ -60,6 +60,12 @@ pub fn build(app: &A) {
             let bar = bar("tag", "Labels", s.labels.len(), vec![add.upcast()]);
             shell(&page, app, p, "tag", "Labels", Some(bar), labels(app, &s))
         }
+        (View::Activity, Some(p)) => {
+            let bar = ui::hbox(10);
+            bar.add_css_class("ob-page-head");
+            bar.append(&crate::news::person_menu(app, &s));
+            shell(&page, app, p, "clock", "Activity", Some(bar), crate::news::page(app, &s, p))
+        }
         (View::Archived, Some(p)) => shell(&page, app, p, "archive", "Archived", None, archived(app, p)),
     }
     app.page.append(&page);
@@ -97,6 +103,9 @@ fn shell(
     }
     head.append(&ui::menu_button(&ui::icon("dots"), "Project", dialogs::project_items(app, project)));
     page.append(&head);
+    if let Some(news) = crate::news::banner(app, &app.st.borrow()) {
+        page.append(&news);
+    }
     if let Some(toolbar) = toolbar {
         page.append(&toolbar);
     }
@@ -296,6 +305,9 @@ fn card(app: &A, s: &State, key: &str, task: &TaskItem, row: Option<&SwimlaneMov
     top.append(&ui::glyph(Glyph::Kind(task.kind), 16));
     if s.show[0] {
         top.append(&ui::lbl(&task_id(key, task), "dim small"));
+    }
+    if let Some(dot) = crate::news::dot(app, s, &task.id) {
+        top.append(&dot);
     }
     if let Some(person) = crate::people::assignee(s, task) {
         top.append(&ui::spacer());
@@ -868,6 +880,9 @@ fn line(app: &A, s: &State, key: &str, task: &TaskItem, extra: Option<&gtk::Widg
     let title = ui::lbl(&task.title, if task.status == TaskStatus::Done { "dim" } else { "" });
     title.set_hexpand(true);
     row.append(&title);
+    if let Some(dot) = crate::news::dot(app, s, &task.id) {
+        row.append(&dot);
+    }
     for (chip, _) in chips(s, task) {
         row.append(&chip);
     }

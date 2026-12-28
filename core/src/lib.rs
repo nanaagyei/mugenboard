@@ -16,7 +16,7 @@ pub mod ffi;
 mod git;
 pub mod github;
 mod model;
-mod news;
+pub mod news;
 mod people;
 pub mod picture;
 mod process;
