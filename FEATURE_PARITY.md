@@ -27,8 +27,8 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 127 | 11 | 15 | 153 |
-| Windows | 118 | 25 | 10 | 153 |
+| macOS | 129 | 11 | 13 | 153 |
+| Windows | 120 | 25 | 8 | 153 |
 | Linux | 66 | 55 | 32 | 153 |
 
 Headline gaps:
@@ -148,8 +148,8 @@ Headline gaps:
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
 | Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ✅ same as macOS | ✅ same as macOS |
 | My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ✅ a My tasks block | ✅ a My tasks block |
-| What others changed since you last looked: a summary above the page, a dot on changed items | ❌ CLI (`mugen news`) | ❌ CLI (`mugen news`) | ✅ on cards and rows; opening an item or marking all as read clears it |
-| Activity of a shared project by day, with a filter by person | ❌ | ❌ | ✅ Activity in the sidebar, Ctrl+Shift+R |
+| What others changed since you last looked: a summary above the page, a dot on changed items | ✅ on cards and rows; opening an item or Mark Changes as Read (⌥⌘U) clears it | ✅ the same, Ctrl+Alt+W | ✅ on cards and rows; opening an item or marking all as read clears it |
+| Activity of a shared project by day, with a filter by person | ✅ ⌘5 | ✅ Ctrl+5 | ✅ Activity in the sidebar, Ctrl+Shift+R |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |

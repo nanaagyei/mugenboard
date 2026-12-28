@@ -17,6 +17,9 @@ public sealed class ProjectView
     private readonly Grid root = new();
     private readonly Grid header = new() { Padding = new Thickness(24, 14, 16, 12) };
     private readonly ContentControl content = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    /// The line that says what others changed.
+    private readonly ContentControl news = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
+    private string? drawnNews;
     private readonly BoardView board;
     private readonly ScrollViewer scroll = new()
     {
@@ -89,12 +92,15 @@ public sealed class ProjectView
         };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(header);
         var divider = new Border { Background = Ui.Divider };
         Grid.SetRow(divider, 1);
         root.Children.Add(divider);
-        Grid.SetRow(content, 2);
+        Grid.SetRow(news, 2);
+        root.Children.Add(news);
+        Grid.SetRow(content, 3);
         root.Children.Add(content);
         root.Id("project-page");
         root.Unloaded += (_, _) =>
@@ -133,6 +139,7 @@ public sealed class ProjectView
             else RenderHeader(project);
         }
         lastPage = page;
+        RenderNews();
         switch (Model.ProjectTab)
         {
             case ProjectTab.Overview:
@@ -167,12 +174,26 @@ public sealed class ProjectView
                 listRowUpdaters.Clear();
                 Show(Modules(project), keepScroll);
                 break;
+            case ProjectTab.Activity:
+                showingList = false;
+                listRowUpdaters.Clear();
+                Show(NewsParts.Page(Model), keepScroll);
+                break;
             default:
                 showingList = false;
                 listRowUpdaters.Clear();
                 Show(Labels(project), keepScroll);
                 break;
         }
+    }
+
+    /// Drawn again only when it says something else, so its buttons keep the focus.
+    private void RenderNews()
+    {
+        var now = $"{Model.News.Summary}|{Model.ProjectTab == ProjectTab.Activity}|{Ui.IsDark}|{Ui.AccentColor}";
+        if (now == drawnNews) return;
+        drawnNews = now;
+        news.Content = Model.ProjectTab == ProjectTab.Activity ? null : NewsParts.Banner(Model);
     }
 
     private void Show(FrameworkElement page, bool keepScroll)
@@ -415,6 +436,9 @@ public sealed class ProjectView
                 break;
             case ProjectTab.Modules:
                 actions.Children.Add(Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true, glyph: "").Id("modules-new"));
+                break;
+            case ProjectTab.Activity:
+                actions.Children.Add(NewsParts.PersonMenu(Model, project));
                 break;
             default:
                 actions.Children.Add(Ui.Button("Edit Labels", () => Model.ProjectBeingEdited = project, accent: true, glyph: "").Id("labels-edit"));
@@ -993,6 +1017,7 @@ public sealed class ProjectView
     {
         var selected = Model.SelectedTaskId == task.Id;
         var chips = Ui.Row(6);
+        if (NewsParts.Dot(Model, task) is { } news) chips.Children.Add(news);
         if (Model.IsBlocked(task.Id)) chips.Children.Add(Parts.BlockedChip());
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));

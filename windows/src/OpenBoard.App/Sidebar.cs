@@ -187,7 +187,7 @@ public sealed class SidebarView
             .Append('|').Append(Model.RenamingProjectId)
             .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
-            .Append('|').Append(SharingSignature())
+            .Append('|').Append(SharingSignature()).Append('|').Append(Model.News.Entries.Count)
             .Append('|').Append(Model.ModuleFilter).Append('|');
         foreach (var lf in Model.LabelFilter.OrderBy(id => id, StringComparer.Ordinal)) parts.Append(lf).Append(',');
         parts.Append('|');
@@ -294,11 +294,13 @@ public sealed class SidebarView
         var isCurrent = Model.Destination.ProjectId == project.Id;
         foreach (var tab in ProjectTabs.All)
         {
+            if (tab == ProjectTab.Activity && !Model.HasActivity(project.Id)) continue;
+            var fresh = tab == ProjectTab.Activity && isCurrent ? Model.News.Entries.Count : 0;
             column.Children.Add(NavItem(tab.Glyph(), tab.Title(), isCurrent && Model.ProjectTab == tab, () =>
             {
                 Model.Destination = Destination.Project(project.Id);
                 Model.ProjectTab = tab;
-            }, $"sidebar-tab-{AppSettings.RawValue(tab)}"));
+            }, $"sidebar-tab-{AppSettings.RawValue(tab)}", fresh == 0 ? null : Ui.Text($"{fresh}", 12, null, primaryInk).Tip("Changed since you last looked")));
         }
         if (Model.Sharing.Of(project.Id) is { } shared)
         {

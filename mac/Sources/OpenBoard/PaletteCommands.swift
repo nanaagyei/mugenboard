@@ -110,7 +110,11 @@ struct PaletteCommand: Identifiable {
                     model.projectTab = .overview
                 })
             }
-            for (index, tab) in ProjectTab.allCases.enumerated() {
+            if !model.news.news.entries.isEmpty {
+                commands.append(PaletteCommand(id: "news-read", title: "Mark Changes in \(name) as Read", symbol: "checkmark.circle",
+                                               shortcut: "⌥⌘U", keywords: "news seen activity others") { $0.markNewsRead() })
+            }
+            for (index, tab) in ProjectTab.allCases.enumerated() where tab != .activity || model.hasActivity(project) {
                 commands.append(PaletteCommand(id: "tab-\(tab)", title: "Go to \(tab.title)", symbol: tab.symbol,
                                                shortcut: "⌘\(index + 1)", keywords: name) { model in
                     model.destination = .project(project.id)

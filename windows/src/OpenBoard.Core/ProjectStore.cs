@@ -51,6 +51,12 @@ public sealed class ProjectStore : IDisposable
     public List<TaskItem> MyTasks() => Call<List<TaskItem>>("my_tasks", null);
     public TaskItem AssignToMe(string taskId) => Call<TaskItem>("assign_to_me", new { task_id = taskId });
 
+    public News News(string projectId) => Call<News>("news", new { project_id = projectId });
+    public bool SeeNews(string projectId, long through) => Call<bool>("see_news", new { project_id = projectId, through });
+    public bool SeeTask(string taskId) => Call<bool>("see_task", new { task_id = taskId });
+    public Activity Activity(string projectId, string? memberId, int limit) =>
+        Call<Activity>("activity", new { project_id = projectId, member_id = memberId, limit });
+
     private sealed record JobState
     {
         public bool Done { get; init; }

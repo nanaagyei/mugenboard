@@ -13,17 +13,19 @@ public sealed record Destination(string? ProjectId, bool IsAgents = false)
     public bool IsHome => ProjectId is null && !IsAgents;
 }
 
-public enum ProjectTab { Overview, WorkItems, Modules, Labels }
+/// Activity shows only for a project with others in it (`AppModel.HasActivity`).
+public enum ProjectTab { Overview, WorkItems, Modules, Labels, Activity }
 
 public static class ProjectTabs
 {
-    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels };
+    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Activity };
 
     public static string Title(this ProjectTab tab) => tab switch
     {
         ProjectTab.Overview => "Overview",
         ProjectTab.WorkItems => "Board",
         ProjectTab.Modules => "Modules",
+        ProjectTab.Activity => "Activity",
         _ => "Labels",
     };
 
@@ -32,6 +34,7 @@ public static class ProjectTabs
         ProjectTab.Overview => "",
         ProjectTab.WorkItems => "",
         ProjectTab.Modules => "",
+        ProjectTab.Activity => "\uE81C",
         _ => "",
     };
 }
@@ -173,6 +176,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
             ClearFilters();
+            activityPerson = null;
+            activityLimit = ActivityPart;
+            if (projectTab == ProjectTab.Activity) ProjectTab = ProjectTab.WorkItems;
             if (value.ProjectId is { } id)
             {
                 Settings.Set(SettingKey.LastProjectId, id);
@@ -192,6 +198,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (!Set(ref projectTab, value)) return;
             SelectedTaskId = null;
             AddingTaskInLaneId = null;
+            ReloadActivity();
         }
     }
 
@@ -205,6 +212,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (RenamingTaskId is not null && RenamingTaskId != value) RenamingTaskId = null;
             Changed(nameof(SelectedTask));
             Changed(nameof(ShowsInspector));
+            LookAtSelected();
         }
     }
 
@@ -538,6 +546,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         ReloadGitHub();
         Agents.ReloadRuns();
         Sharing.Reload();
+        ReloadNews();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));

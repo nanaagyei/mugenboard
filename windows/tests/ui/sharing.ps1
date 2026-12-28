@@ -190,6 +190,36 @@ foreach ($theme in 'light', 'dark') {
             Shot 'share-arrived'
         }
 
+        Step 'what changed while Ben was away' {
+            As $ama
+            Agent edit $item --priority high | Out-Null
+            $added = (Agent add WEB 'Tell everyone about it').id
+            Keys 'ctrl+alt+s'
+            Start-Sleep -Seconds 3
+            As $script:ben
+            Until 'the news to arrive' {
+                Keys 'ctrl+alt+s'
+                Start-Sleep -Seconds 2
+                Ui wait-for 'news-summary' --timeout 1000
+            } 60 | Out-Null
+            if ((Named 'news-summary') -ne 'Ama Mensah added 1 task and changed 1.') { throw "It says $(Named 'news-summary')" }
+            Shot 'news-board'
+            Invoke-Ui "card-$added"
+            Wait 'panel-id'
+            Until 'the opened item to be read' { (Named 'news-summary') -eq 'Ama Mensah changed 1 task.' } | Out-Null
+            Invoke-Ui 'news-show'
+            Wait 'activity-new'
+            Wait 'activity-person'
+            Shot 'news-activity'
+            Keys 'ctrl+alt+w'
+            Gone 'activity-new'
+            Wait 'activity-day'
+            Shot 'news-read'
+            Keys 'ctrl+2'
+            Wait "card-$item"
+            Gone 'news-summary'
+        }
+
         Step 'both changed the title' {
             As $script:ben
             Agent edit $item --title 'Launch the page on Monday' | Out-Null

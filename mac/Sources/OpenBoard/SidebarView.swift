@@ -197,8 +197,9 @@ private struct SpacePage: View {
                         ThemeEditor(model: model, project: project)
                     }
 
-                ForEach(ProjectTab.allCases) { tab in
-                    SidebarRow(title: tab.title, symbol: tab.symbol, isSelected: isSelected(tab)) { open(tab) }
+                ForEach(ProjectTab.allCases.filter { $0 != .activity || model.hasActivity(project) }) { tab in
+                    SidebarRow(title: tab.title, symbol: tab.symbol, detail: tab == .activity ? newsCount : nil,
+                               isSelected: isSelected(tab)) { open(tab) }
                 }
 
                 if let shared = model.sharing.shared(project.id) {
@@ -269,6 +270,12 @@ private struct SpacePage: View {
         )
     }
 
+    /// How many changes the others made since the person here last looked.
+    private var newsCount: String? {
+        let count = isOpen ? model.news.news.entries.count : 0
+        return count == 0 ? nil : "\(count)"
+    }
+
     private func isSelected(_ tab: ProjectTab) -> Bool {
         guard isOpen, model.projectTab == tab else { return false }
         return tab != .workItems || (model.moduleFilter == nil && model.labelFilter.isEmpty)
@@ -303,7 +310,7 @@ struct SidebarRow: View {
 
     /// A tap target with a button's accessibility, not a `Button`: a button brings its own keyboard
     /// focus view and focus ring, about 80 KB a row, and the sidebar rebuilds its rows on every
-    /// project switch. (⌘1 to ⌘4 and the Go menu reach the same places from the keyboard.)
+    /// project switch. (⌘1 to ⌘5 and the Go menu reach the same places from the keyboard.)
     var body: some View {
         label
             .onTapGesture(perform: action)
@@ -377,6 +384,7 @@ extension ProjectTab {
         case .overview: "square.grid.2x2"
         case .workItems: "square.stack.3d.up"
         case .labels: "tag"
+        case .activity: "clock"
         case .modules: "shippingbox"
         }
     }
