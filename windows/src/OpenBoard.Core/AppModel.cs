@@ -51,6 +51,7 @@ public sealed record TaskDraft
     public HashSet<string> LabelIds { get; set; } = new();
     public string? DueDate { get; set; }
     public string? ModuleId { get; set; }
+    public string? AssigneeId { get; set; }
     public string? EditingTaskId { get; set; }
     /// The work item as it was when the sheet opened, so saving changes only what the sheet changed.
     public TaskItem? Base { get; init; }
@@ -59,7 +60,7 @@ public sealed record TaskDraft
     {
         ProjectId = task.ProjectId, LaneId = task.LaneId, Title = task.Title, Notes = task.Notes, Kind = task.Kind,
         Priority = task.Priority, LabelIds = task.LabelIds.ToHashSet(), DueDate = task.DueDate, ModuleId = task.ModuleId,
-        EditingTaskId = task.Id, Base = task,
+        AssigneeId = task.AssigneeId, EditingTaskId = task.Id, Base = task,
     };
 }
 
@@ -1324,6 +1325,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             }
             var validLabelIds = Labels.Select(label => label.Id).ToHashSet();
             draft.LabelIds = LabelFilter.Where(validLabelIds.Contains).ToHashSet();
+            draft.AssigneeId = FilteredAssignee(projectId);
         }
         TaskDraft = draft;
     }
@@ -1352,6 +1354,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         };
         Attempt(() => Store.UpdateTask(edited));
         if (draft.LabelIds.Count > 0) Attempt(() => Store.SetTaskLabels(task.Id, draft.LabelIds));
+        if (draft.AssigneeId is { } person) Attempt(() => Store.SetAssignee(task.Id, person));
         ReloadTasks();
         return true;
     }
@@ -1380,6 +1383,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             var labels = now.LabelIds.Except(baseTask.LabelIds.Except(draft.LabelIds)).Union(draft.LabelIds.Except(baseTask.LabelIds));
             Attempt(() => Store.SetTaskLabels(id, labels));
         }
+        if (draft.AssigneeId != baseTask.AssigneeId) Attempt(() => Store.SetAssignee(id, draft.AssigneeId));
         if (draft.LaneId != baseTask.LaneId && LanesFor(task.ProjectId).FirstOrDefault(lane => lane.Id == draft.LaneId) is { } target)
         {
             MoveTask(id, target, 0);
@@ -1404,6 +1408,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             {
                 if (Attempt(() => Store.SetTaskLabels(task.Id, filteredLabels)) is { } labeled) task = labeled;
             }
+            if (FilteredAssignee(lane.ProjectId) is { } person && Attempt(() => Store.SetAssignee(task.Id, person)) is { } assigned) task = assigned;
         }
         if (lane.ProjectId == SelectedProject?.Id) InsertLocally(task, atTop);
         else ReloadTasks();

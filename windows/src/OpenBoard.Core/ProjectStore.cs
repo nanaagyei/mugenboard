@@ -48,6 +48,7 @@ public sealed class ProjectStore : IDisposable
     public Member ReturnMember(string id) => Call<Member>("return_member", new { id });
     public Member SetMe(string memberId) => Call<Member>("set_me", new { member_id = memberId });
     public TaskItem SetAssignee(string taskId, string? memberId) => Call<TaskItem>("set_assignee", new { task_id = taskId, member_id = memberId });
+    public List<TaskItem> MyTasks() => Call<List<TaskItem>>("my_tasks", null);
     public TaskItem AssignToMe(string taskId) => Call<TaskItem>("assign_to_me", new { task_id = taskId });
 
     public News News(string projectId) => Call<News>("news", new { project_id = projectId });

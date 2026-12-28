@@ -81,6 +81,14 @@ public sealed partial class AppModel
     /// Member ids; the empty one stands for items that are nobody's.
     public HashSet<string> PersonFilter { get => personFilter; set { personFilter = value; FiltersChanged(); } }
 
+    /// Who a new item goes to while the board shows one person's items.
+    private string? FilteredAssignee(string projectId) =>
+        PersonFilter.Count == 1 ? PeopleIn(projectId).FirstOrDefault(member => PersonFilter.Contains(member.Id))?.Id : null;
+
+    /// Open items of the person here in every project, what they work on first.
+    public List<TaskItem> MyTasks() =>
+        Tasks.Any(IsMine) ? Attempt(() => Store.MyTasks()) ?? new List<TaskItem>() : new List<TaskItem>();
+
     /// Asks for their name first when it isn't set yet.
     public void AssignToMe(TaskItem task)
     {
