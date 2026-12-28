@@ -253,6 +253,22 @@ fn the_inbox_has_what_is_for_the_person_here() {
 }
 
 #[test]
+fn an_answer_stands_below_what_it_answers() {
+    let (ama, ben, _, task) = two();
+    // Written in one go, and after someone whose clock is ahead.
+    let words: Vec<String> = (0..20).map(|n| n.to_string()).collect();
+    for word in &words {
+        say(&ama, &task, word);
+    }
+    ama.connection().execute("UPDATE comment SET created_at = created_at + 60000 WHERE text = '19'", []).unwrap();
+    say(&ama, &task, "last");
+    get(&ben, &ama);
+    let shown: Vec<_> = ama.comments(task.id.clone()).unwrap().into_iter().map(|one| one.text).collect();
+    assert_eq!((&shown[..20], shown[20].as_str()), (&words[..], "last"));
+    assert_eq!(ben.comments(task.id.clone()).unwrap().last().unwrap().text, "last");
+}
+
+#[test]
 fn a_notification_tells_everything_once() {
     let (ama, ben, _, task) = two();
     say(&ben, &task, "@Ama one");
