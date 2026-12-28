@@ -173,8 +173,7 @@ internal static class AgentDialogs
             Box("Resume a session", "None", "add-agent-resume", "", text => draft.Resume = text, true),
             Box("Print the version", "None", "add-agent-version", "", text => draft.Version = text, true));
         content.Width = 460;
-        // What is wrong stays below the fields, in view however far they are scrolled.
-        dialog.Content = Ui.Column(12, new ScrollViewer { Content = content, MaxHeight = 500, Padding = new Thickness(0, 0, 14, 0) }, problem);
+        dialog.Content = Ui.Over(content, problem, 560);
         dialog.PrimaryButtonClick += (_, e) =>
         {
             try { agents.Add(draft); }
