@@ -319,6 +319,19 @@ public static class Ui
         _ => new GridLength(double.Parse(part, CultureInfo.InvariantCulture)),
     };
 
+    /// A dialog's content that scrolls, over a message that stays in view: in a small window the content
+    /// gives way, not the message.
+    public static Grid Over(UIElement content, FrameworkElement message, double maxHeight)
+    {
+        var grid = new Grid { RowSpacing = 12 };
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.Children.Add(new ScrollViewer { Content = content, MaxHeight = maxHeight, Padding = new Thickness(0, 0, 14, 0) });
+        Grid.SetRow(message, 1);
+        grid.Children.Add(message);
+        return grid;
+    }
+
     public static Border Card(UIElement content, double padding = 16, double radius = 8) => new()
     {
         Child = content,
