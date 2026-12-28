@@ -113,7 +113,7 @@ foreach ($theme in 'light', 'dark') {
             Invoke-Ui 'CloseButton'
             Gone 'sheet-assignee'
             Keys 'ctrl+0'
-            Wait 'home-my-tasks'
+            # It has no due date and isn't in progress, so only My tasks can show it.
             Wait "home-task-$item"
             Shot 'people-my-tasks'
             Invoke-Ui 'spacebar-project-WEB'
