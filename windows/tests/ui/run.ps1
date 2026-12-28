@@ -72,11 +72,15 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'task panel details and history' {
+        # A time to see in the picture; the day before is over, so it never notifies.
+        Agent remind WEB-7 --at 14:00 --day-before | Out-Null
         Invoke-Ui 'card-WEB-7'
         Wait 'task-panel'
         Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
         Wait 'panel-title'
+        Wait 'panel-remind-at'
         Shot 'task-panel'
+        Agent remind WEB-7 --off | Out-Null
         Invoke-Ui 'panel-tab-history'
         Wait 'panel-history'
         Shot 'task-history'
@@ -475,6 +479,10 @@ foreach ($theme in @('light', 'dark')) {
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"
             }
+            Invoke-Ui 'settings-tab-general'
+            Wait 'setting-morning-reminder'
+            Ui scroll-into-view 'setting-opens-links' | Out-Null
+            Shot 'settings-reminder'
             Set-UiValue 'settings-search' 'backup'
             Wait 'settings-result-automaticBackups'
             Shot 'settings-search'

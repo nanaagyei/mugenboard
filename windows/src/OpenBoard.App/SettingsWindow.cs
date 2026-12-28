@@ -469,7 +469,7 @@ public sealed class SettingsWindow : Window
     private FrameworkElement MorningReminder()
     {
         var saved = Model.ReminderSettings;
-        var time = new TimePicker { Time = TimeSpan.FromMinutes(saved.Minute), IsEnabled = saved.IsOn }.Id("setting-reminder-time", "Time of the reminder");
+        var time = new TimePicker { Time = TimeSpan.FromMinutes(saved.Minute), IsEnabled = saved.IsOn, Width = 180 }.Narrow().Id("setting-reminder-time", "Time of the reminder");
         var on = new ToggleSwitch { IsOn = saved.IsOn, OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-morning-reminder");
         void Save()
         {
@@ -492,7 +492,7 @@ public sealed class SettingsWindow : Window
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");
         yield return Card(SettingEntry.NotifiesInbox, "In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you.",
             Switch(SettingKey.NotifiesInbox, "setting-notifies-inbox"), InboxView.Glyph);
-        yield return Card(SettingEntry.MorningReminder, "One notification with what is due today and late, while Mugen is open. None when nothing is. A single item can have a time of its own.",
+        yield return Card(SettingEntry.MorningReminder, "One notification with what is due today and late, while Mugen is open.",
             MorningReminder(), "\uE823");
         var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
         links.Toggled += (_, _) =>
