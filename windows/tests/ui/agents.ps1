@@ -71,7 +71,12 @@ foreach ($theme in 'light', 'dark') {
                 Shot 'agents-add'
                 Set-UiValue 'add-agent-name' 'Fake Agent'
                 Set-UiValue 'add-agent-program' (Join-Path $fake 'agent.cmd')
+                # It can't resume by an id it was never given.
                 Set-UiValue 'add-agent-resume' "again`r{session}`r{brief}"
+                Invoke-Ui 'PrimaryButton'
+                Wait 'agent-problem'
+                Shot 'agents-add-refused'
+                Set-UiValue 'add-agent-open' "{session}`r{brief}"
                 Invoke-Ui 'PrimaryButton'
                 Wait 'agent-tool-fake-agent' 30000
                 Shot 'agents-settings'
@@ -81,7 +86,7 @@ foreach ($theme in 'light', 'dark') {
             if ($theme -eq 'dark') {
                 $pwsh = (Get-Command pwsh).Source
                 $words = '-NoProfile', '-File', (Join-Path $fake 'agent.ps1')
-                $open = $words + '{brief}' | ForEach-Object { '--open', $_ }
+                $open = $words + '{session}', '{brief}' | ForEach-Object { '--open', $_ }
                 $resume = $words + 'again', '{session}', '{brief}' | ForEach-Object { '--resume', $_ }
                 Agent agents add 'Fake Agent' $pwsh @open @resume | Out-Null
             }
