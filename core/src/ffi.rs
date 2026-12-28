@@ -489,6 +489,12 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "see_inbox" => store.see_inbox(a.get("through")?).map(|_| json!(true)),
         "see_inbox_entry" => store.see_inbox_entry(a.get("id")?).map(|_| json!(true)),
         "inbox_to_tell" => to_json(store.inbox_to_tell()),
+        "filter_tasks" => to_json(store.filter_tasks(a.get("project_id")?, a.get("filter")?)),
+        "views" => to_json(store.views(a.get("project_id")?)),
+        "view_tasks" => to_json(store.view_tasks(a.get("id")?)),
+        "save_view" => to_json(store.save_view(a.get("view")?)),
+        "delete_view" => store.delete_view(a.get("id")?).map(|_| json!(true)),
+        "move_view" => store.move_view(a.get("id")?, a.get("index")?).map(|_| json!(true)),
         "reminder_settings" => to_json(store.reminder_settings()),
         "set_reminder_settings" => store.set_reminder_settings(a.get("settings")?).map(|_| json!(true)),
         "task_reminder" => to_json(store.task_reminder(a.get("task_id")?)),
@@ -1369,6 +1375,15 @@ mod tests {
         ok(call(&store, "see_inbox_entry", &json!({ "id": 1 })));
         assert_eq!(ok(call(&store, "inbox_to_tell", &Value::Null)), json!([]));
         ok(call(&store, "postpone_task", &json!({ "id": task["id"] })));
+        let wanted = json!({ "name": "Late", "project_id": project["id"], "filter": { "due": ["late"] } });
+        let view = ok(call(&store, "save_view", &json!({ "view": wanted })));
+        assert_eq!((&view["filter"]["due"], &view["is_list"]), (&json!(["late"]), &json!(false)));
+        ok(call(&store, "move_view", &json!({ "id": view["id"], "index": 0 })));
+        assert_eq!(ok(call(&store, "views", &json!({ "project_id": project["id"] }))), json!([view]));
+        assert!(ok(call(&store, "view_tasks", &json!({ "id": view["id"] }))).is_array());
+        let bugs = json!({ "project_id": null, "filter": { "kinds": ["bug"] } });
+        assert_eq!(ok(call(&store, "filter_tasks", &bugs)), json!([]));
+        ok(call(&store, "delete_view", &json!({ "id": view["id"] })));
         let settings = json!({ "is_on": true, "minute": 480 });
         ok(call(&store, "set_reminder_settings", &json!({ "settings": settings })));
         assert_eq!(ok(call(&store, "reminder_settings", &Value::Null)), settings);
