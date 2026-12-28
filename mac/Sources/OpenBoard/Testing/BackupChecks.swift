@@ -64,6 +64,10 @@ extension SnapshotRunner {
             check(false, "TIP no icon")
             return
         }
+        log("DIAG tip: active \(NSApp.isActive), key \(settings.isKeyWindow), screen \(NSScreen.main?.frame.size ?? .zero)")
+        NSApp.activate(ignoringOtherApps: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("DIAG tip, asked again: active \(NSApp.isActive), key \(settings.isKeyWindow), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-")")
         let center = icon.convert(NSPoint(x: icon.bounds.midX, y: icon.bounds.midY), to: nil)
         let elsewhere = NSPoint(x: center.x, y: center.y - 200)
         func post(_ type: NSEvent.EventType, at point: NSPoint) {

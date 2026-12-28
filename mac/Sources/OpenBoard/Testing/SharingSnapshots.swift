@@ -3,7 +3,7 @@ import AppKit
 import OpenBoardCore
 
 /// Sharing in snapshot runs, with made-up people and states: no repository, and no keys in the Keychain.
-/// Saves `share-*.png` and `news-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J and `NEWS` lines for ⌘5 and ⌥⌘U.
+/// Saves `share-*.png`, `news-*.png`, and `reminder-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J and `NEWS` lines for ⌘5 and ⌥⌘U.
 extension SnapshotRunner {
     static func captureSharing(model: AppModel, window: NSWindow, output: URL) async {
         guard let project = model.projects.first else { return }
@@ -165,6 +165,14 @@ extension SnapshotRunner {
         if !reminds { failures += 1 }
         log("\(reminds ? "" : "FAIL ")REMIND ⇧⌘D set a reminder \(reminds)")
         await shots("comments")
+        // Opened again, the panel starts at its top, where the "Remind me" row is.
+        model.selectedTaskID = nil
+        try? await Task.sleep(for: .milliseconds(400))
+        model.selectedTaskID = task.id
+        await shots("reminder")
+        model.openNotice(task.id)
+        model.inbox.isAskedForComments = true
+        try? await Task.sleep(for: .milliseconds(1200))
         var suggests = false
         if let composer = editors(in: window.contentView).last(where: \.isEditable) {
             window.makeFirstResponder(composer)

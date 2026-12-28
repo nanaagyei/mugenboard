@@ -737,7 +737,7 @@ struct TaskGitHubSection: View {
                         PropertyRow("Pull request", symbol: "arrow.triangle.pull", isLast: !showsBranch && !showsAgent) { pullControl(pull) }
                     }
                     if showsBranch {
-                        PropertyRow("Branch", symbol: "arrow.triangle.branch", isLast: !showsAgent) { branchControl }
+                        PropertyRow("Branch", symbol: "arrow.triangle.branch", isLast: !showsAgent, wraps: true) { branchControl }
                     }
                     if showsAgent {
                         PropertyRow("Agent", symbol: "sparkles", isLast: true) {
@@ -818,6 +818,8 @@ struct TaskGitHubSection: View {
         Button("Start Work…") { model.taskStartingWork = task }
             .glassButton()
             .controlSize(.small)
+            // A long branch name beside it gives way, not the button.
+            .fixedSize()
     }
 
     private func page(_ text: String, _ address: String) -> some View {

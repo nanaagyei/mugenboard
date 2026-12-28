@@ -22,6 +22,7 @@ enum SnapshotRunner {
             log("SNAPSHOT no window")
             exit(1)
         }
+        letWindowsPassTheScreen(window)
         window.setContentSize(NSSize(width: 1500, height: 900))
         // Liquid Glass doesn't show in a cached window image, so the shots use solid cards.
         model.defaults.set(SurfaceStyle.solid.rawValue, forKey: SettingKey.cardStyle)
@@ -365,9 +366,10 @@ enum SnapshotRunner {
         }
         NSApp.appearance = NSAppearance(named: .aqua)
         window.makeFirstResponder(nil)
-        // Diagrams and tables stand in place of their text, and below it with the caret in it.
-        let kept = notes.string
-        notes.string = """
+        // Diagrams and tables stand in place of their text, and below it with the caret in it. Saved like any
+        // edit: text put straight into the view goes when the panel is next drawn.
+        var pictured = task
+        pictured.notes = """
         How a save travels:
 
         ```mermaid
@@ -384,7 +386,8 @@ enum SnapshotRunner {
 
         The rest.
         """
-        notes.coordinator?.restyle()
+        model.save(pictured, from: task)
+        try? await Task.sleep(for: .milliseconds(600))
         for place in ["folded", "edited"] {
             if place == "edited" {
                 window.makeFirstResponder(notes)
@@ -400,9 +403,8 @@ enum SnapshotRunner {
             }
         }
         NSApp.appearance = NSAppearance(named: .aqua)
-        notes.string = kept
-        notes.coordinator?.restyle()
         window.makeFirstResponder(nil)
+        model.save(task, from: model.tasks.first { $0.id == task.id } ?? pictured)
         model.selectedTaskID = nil
         try? await Task.sleep(for: .milliseconds(400))
     }
@@ -1049,6 +1051,15 @@ enum SnapshotRunner {
         return model.isSidebarVisible ? Int(model.defaults.double(forKey: SettingKey.sidebarWidth)) : 0
     }
 
+    /// AppKit keeps a window as tall as the screen at most, and CI's is short: the task panel then has no
+    /// room for the notes, and the pictures cut it off. The window server photographs what is off screen too.
+    private static func letWindowsPassTheScreen(_ window: NSWindow) {
+        let selector = #selector(NSWindow.constrainFrameRect(_:to:))
+        guard let type = object_getClass(window), let method = class_getInstanceMethod(type, selector) else { return }
+        let asAsked: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, frame, _ in frame }
+        class_replaceMethod(type, selector, imp_implementationWithBlock(asAsked), method_getTypeEncoding(method))
+    }
+
     /// Sends a key press through the main menu, as the keyboard would.
     static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags, keyCode: UInt16 = 0) {
         // A real Shift key press carries the shifted character ("A" for ⇧⌘A).
@@ -1068,8 +1079,46 @@ enum SnapshotRunner {
             for item in menu.items { if let submenu = item.submenu { update(submenu) } }
         }
         NSApp.mainMenu.map(update)
+        if modifiers.contains(.shift) { probeShift(key, modifiers) }
         let handled = NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
         log("KEY \(modifiers.contains(.control) ? "⌃" : "")\(modifiers.contains(.option) ? "⌥" : "")\(modifiers.contains(.shift) ? "⇧" : "")\(modifiers.contains(.command) ? "⌘" : "")\(key): handled \(handled)")
+    }
+
+    /// DIAG, temporary: what the menu item looks like, and which made-up events match one like it.
+    private static func probeShift(_ key: String, _ modifiers: NSEvent.ModifierFlags) {
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) } }
+        for item in NSApp.mainMenu.map(items) ?? [] where item.keyEquivalent.lowercased() == key {
+            log("DIAG item '\(item.title)' key '\(item.keyEquivalent)' mask \(item.keyEquivalentModifierMask.rawValue) enabled \(item.isEnabled)")
+        }
+        let codes: [String: UInt16] = ["g": 5, "j": 38, "m": 46, "s": 1, "y": 16, "d": 2]
+        let code = codes[key] ?? 0
+        func made(_ characters: String, _ ignoring: String, _ code: UInt16) -> NSEvent? {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                             windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: ignoring,
+                             isARepeat: false, keyCode: code)
+        }
+        let cg = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+        cg?.flags = [.maskCommand, .maskShift]
+        let big = key.uppercased()
+        let events: [(String, NSEvent?)] = [
+            ("G/G code 0", made(big, big, 0)), ("G/G", made(big, big, code)), ("g/G", made(key, big, code)),
+            ("g/g", made(key, key, code)), ("g/g code 0", made(key, key, 0)), ("keyboard", cg.flatMap { NSEvent(cgEvent: $0) }),
+        ]
+        for (name, event) in events {
+            guard let event else { log("DIAG \(name): no event"); continue }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let holder = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            let inner = NSMenu()
+            inner.autoenablesItems = false
+            let item = NSMenuItem(title: "x", action: #selector(NSApplication.updateWindows), keyEquivalent: key)
+            item.target = NSApp
+            item.keyEquivalentModifierMask = modifiers
+            inner.addItem(item)
+            holder.submenu = inner
+            menu.addItem(holder)
+            log("DIAG \(name): characters '\(event.characters ?? "-")' ignoring '\(event.charactersIgnoringModifiers ?? "-")' code \(event.keyCode) flags \(event.modifierFlags.rawValue) matches \(menu.performKeyEquivalent(with: event))")
+        }
     }
 
     /// Holds the sidebar halfway between the first two projects, so the shot shows both pages and the
