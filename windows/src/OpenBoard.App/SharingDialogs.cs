@@ -424,7 +424,7 @@ internal static class SharingDialogs
     /// Leaving, after asking what becomes of the project on this computer.
     private static ContentDialog Leave(AppModel model, Project project)
     {
-        var frame = new SharingFrame(model, "leave-dialog", 440);
+        var frame = new SharingFrame(model, "leave-dialog", 560);
         if (model.Sharing.People(project.Id) is { } people) Ask(LeaveQuestion.Of(project.Name, people, model.Sharing.Of(project.Id)?.IsOut ?? false));
         else frame.Show("This Project Isn’t Shared", new Grid(), close: "OK");
         return frame.Dialog;
@@ -454,7 +454,7 @@ internal static class SharingDialogs
         var frame = new SharingFrame(model, "both-dialog", 620);
         var sides = Ui.Columns("*,16,*", Side("Yours", "mine", clash.Mine, clash.MineCounts), null,
             Side($"From {clash.Who}", "theirs", clash.Theirs, !clash.MineCounts));
-        frame.Show($"{clash.Who} Changed the {clash.Field} Too", Ui.Column(14,
+        frame.Show($"{clash.Who} changed the {clash.Field} too", Ui.Column(14,
             Ui.Caption(model.Identifier(task)),
             Ui.Text("You both changed it before seeing the other’s. The newest one is on the board. Both stay in History.", 13, null, Ui.TextSecondary, wrap: true),
             sides), close: "Decide Later");
