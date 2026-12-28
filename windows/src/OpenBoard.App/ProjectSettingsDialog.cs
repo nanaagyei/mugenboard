@@ -144,6 +144,7 @@ public static class ProjectSettingsDialog
                 dialog.Hide();
                 return true;
             }).Id("project-github")),
+            Section("Agent", new ProjectAgentView(model.Agents, project.Id)),
             ProjectConnectors.Shown(model).Any() ? Section("Connectors", new ProjectConnectors(shell, project.Id)) : null,
             error);
         content.Width = 520;

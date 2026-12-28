@@ -245,6 +245,14 @@ public static class Ui
         return block;
     }
 
+    /// The name over a field whose text is in the code font, which the name would take too.
+    public static TextBlock FieldName(string text)
+    {
+        var header = Text(text);
+        header.FontFamily = (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
+        return header;
+    }
+
     public static TextBlock Caption(string text, Brush? brush = null) => Text(text, 13, null, brush ?? TextSecondary);
     public static TextBlock BodyStrong(string text) => Text(text, 14, FontWeights.SemiBold);
     public static TextBlock Subtitle(string text) => Text(text, 20, FontWeights.SemiBold);
@@ -310,6 +318,19 @@ public static class Ui
         _ when part.EndsWith('*') => new GridLength(double.Parse(part[..^1], CultureInfo.InvariantCulture), GridUnitType.Star),
         _ => new GridLength(double.Parse(part, CultureInfo.InvariantCulture)),
     };
+
+    /// A dialog's content that scrolls, over a message that stays in view: in a small window the content
+    /// gives way, not the message.
+    public static Grid Over(UIElement content, FrameworkElement message, double maxHeight)
+    {
+        var grid = new Grid { RowSpacing = 12 };
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.Children.Add(new ScrollViewer { Content = content, MaxHeight = maxHeight, Padding = new Thickness(0, 0, 14, 0) });
+        Grid.SetRow(message, 1);
+        grid.Children.Add(message);
+        return grid;
+    }
 
     public static Border Card(UIElement content, double padding = 16, double radius = 8) => new()
     {

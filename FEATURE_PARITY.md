@@ -28,7 +28,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 127 | 11 | 13 | 151 |
-| Windows | 105 | 24 | 22 | 151 |
+| Windows | 110 | 24 | 17 | 151 |
 | Linux | 64 | 55 | 32 | 151 |
 
 Headline gaps:
@@ -37,9 +37,9 @@ Headline gaps:
   notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
-- **Windows** matches macOS on everyday features, connectors, and GitHub. People, agents, and
-  shared projects are only in the command: `core/src/ffi.rs` doesn't have those hubs yet. Its notes
-  don't draw diagrams and tables yet.
+- **Windows** matches macOS on everyday features, connectors, GitHub, and agents. People and shared
+  projects are only in the command: `core/src/ffi.rs` doesn't have those hubs yet. Its notes don't
+  draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -196,11 +196,11 @@ Headline gaps:
 | Your name, emoji picture, and color | ✅ Settings › General | ❌ CLI (`mugen me`) | ✅ Settings › You |
 | People of a project: add, rename, This Is Me, remove, bring back | ✅ Project Settings | ❌ CLI (`mugen people`, `person-add`, `person-edit`, `person-remove`) | ✅ Project settings › Manage…, Ctrl+K |
 | Assign a work item to a person, shown on its card | ✅ task panel, sheet, context and Task menus, ⇧⌘M for yourself, ⌘K | ❌ CLI (`--assignee`) | ✅ task panel, form, card menu, Ctrl+Shift+A, Ctrl+Shift+M for yourself |
-| See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ❌ CLI (`mugen agents`, `agents add`, `remove`) | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
-| Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ❌ CLI (`mugen agents default`) | ✅ Settings › Agents, Project settings |
-| Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ❌ CLI (`mugen agents start`, `brief`) | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
-| Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ❌ CLI (`mugen agents runs`, `stop`, `resume`) | ✅ Ctrl+Shift+J |
-| Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ❌ CLI (`mugen agents review`, `check`, `accept`, `ask`, `discard`, `checks`) | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
+| See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
+| Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project settings |
+| Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ✅ Ctrl+Shift+B, the task panel, card menu, Ctrl+K; Windows Terminal or a console window; optional offer on a move to In Progress; your own lines per project | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
+| Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ✅ Ctrl+Shift+J | ✅ Ctrl+Shift+J |
+| Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
@@ -296,8 +296,8 @@ binary on all three platforms, and the GUIs above simply don't expose them.
     `create_project`, `update_task_from`, `restore_change`,
     `save_project_settings`, `suggest_project_key`, `rename_project`, repository and commit.
 - **FFI gaps:** the dispatch lacks `resolve_commit` (`set_task_commit` resolves on save), and the
-  agent and sharing hubs (`agents/`, `share/app.rs`) are UniFFI-only; `hub_*` is the connector hub,
-  `github_*` the GitHub one, and `job_*` runs any call that takes a while.
+  sharing hub (`share/app.rs`) is UniFFI-only; `hub_*` is the connector hub, `github_*` the GitHub
+  one, `agent_*` the agent one, and `job_*` runs any call that takes a while.
 
 ## Appendix B — Windows implementation and checks
 

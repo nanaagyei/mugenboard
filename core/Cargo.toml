@@ -52,6 +52,15 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
+# A job that ends an agent with all it started (agents/windows.rs).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 # Secret Service over D-Bus; libdbus is built in, so no system headers are needed.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]

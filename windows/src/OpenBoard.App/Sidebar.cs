@@ -185,6 +185,7 @@ public sealed class SidebarView
         parts.Append(dark).Append('|').Append(Ui.AccentColor).Append('|').Append(Model.Destination).Append('|').Append(Model.ProjectTab)
             .Append('|').Append(currentId).Append('|').Append(Pager.AnchorId).Append('|').Append(Pager.NeighborId).Append('|').Append(Pager.Direction)
             .Append('|').Append(Model.RenamingProjectId)
+            .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
             .Append('|').Append(Model.ModuleFilter).Append('|');
         foreach (var lf in Model.LabelFilter.OrderBy(id => id, StringComparer.Ordinal)) parts.Append(lf).Append(',');
@@ -208,10 +209,17 @@ public sealed class SidebarView
         return parts.ToString();
     }
 
+    private int AgentsWaiting => Model.Agents.Runs.Count(run => run.NeedsYou);
+
     private void RenderHome()
     {
         homeArea.Children.Clear();
         homeArea.Children.Add(NavItem("", "Home", Model.Destination.IsHome, () => Model.Destination = Destination.Home, "sidebar-home"));
+        // A list of agents is of use once one was started, or while its page is open.
+        if (Model.Agents.Runs.Count == 0 && !Model.Destination.IsAgents) return;
+        var waiting = AgentsWaiting;
+        var count = waiting == 0 ? null : Ui.Text($"{waiting}", 12, null, primaryInk).Tip(waiting == 1 ? "1 agent waits for you" : $"{waiting} agents wait for you").Id("sidebar-agents-waiting");
+        homeArea.Children.Add(NavItem(AgentParts.Glyph, "Agents", Model.Destination.IsAgents, () => Model.Destination = Destination.Agents, "sidebar-agents", count));
     }
 
     private FrameworkElement NavItem(string glyph, string title, bool selected, Action click, string id, UIElement? trailing = null,

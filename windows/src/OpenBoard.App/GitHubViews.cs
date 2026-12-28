@@ -333,6 +333,9 @@ internal static class TaskGitHub
         else if (task.Status != TaskStatus.Done && (isLinked || hasFolder))
             rows.Children.Add(Property("Branch", "\uE8B7", hasFolder ? Start(model, task)
                 : Ui.Button("Choose Git Folder…", () => _ = ChooseFolder(shell, task)).Tip("Start Work needs the project’s folder on this computer").Id("panel-git-folder")));
+        if (model.CanStartAgent(task))
+            rows.Children.Add(Property("Agent", AgentParts.Glyph, Ui.Button("Start with Agent…", () => model.TaskStartingAgent = task)
+                .Tip("Read what an agent would be told, then start it in a terminal (Ctrl+Shift+B)").Id("panel-start-agent")));
         card.Visibility = rows.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 

@@ -292,6 +292,7 @@ public sealed class SettingsWindow : Window
             SettingsTab.Data => Data(),
             SettingsTab.Connectors => new FrameworkElement[] { connectorsPage = new ConnectorsPage(shell, this, openConnectors, revealedSettingId) },
             SettingsTab.GitHub => GitHubPage(),
+            SettingsTab.Agents => AgentsPage(),
             _ => IconPage(),
         })
         {
@@ -448,6 +449,21 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.GitHubAccount, null, new GitHubAccountView(Model.GitHub), stacked: true);
         yield return Card(SettingEntry.GitHubProjects, null, new GitHubProjectsView(Model), stacked: true);
         yield return Footnote("Choose a project’s repository in its Project Settings. Linked projects sync about once a minute while Mugen is open.");
+    }
+
+    private IEnumerable<FrameworkElement> AgentsPage()
+    {
+        var agents = Model.Agents;
+        agents.Reload();
+        yield return Card(SettingEntry.AgentTools, null, new AgentToolsView(agents), stacked: true);
+        yield return Card(SettingEntry.DefaultAgent, "Projects use it unless they choose another in their Project Settings.", new DefaultAgentView(agents), AgentParts.Glyph);
+        yield return Heading(SettingEntry.StartingSection);
+        yield return Card(SettingEntry.AgentTerminal, "The command that opens it, such as alacritty -e. Empty uses Windows Terminal, or a console window without it.",
+            AgentParts.Field(agents.Terminal, "Windows Terminal", false, agents.SetTerminal, "setting-agent-terminal", "Terminal").Width(220), "\uE756");
+        var offers = new ToggleSwitch { IsOn = agents.OffersStart, OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-agent-offer");
+        offers.Toggled += (_, _) => agents.SetOffersStart(offers.IsOn);
+        yield return Card(SettingEntry.AgentOffer, "It only asks: nothing starts until you read the brief and choose Start.", offers, "\uE768");
+        yield return Footnote("Everything here stays on this computer. Your own AI tools do the work, with your own accounts.");
     }
 
     private IEnumerable<FrameworkElement> General()

@@ -124,6 +124,7 @@ public sealed class MainWindow : Window
     private string? shownProjectId;
     private bool shownInspector;
     private SettingsWindow? settingsWindow;
+    private AgentsView? agentsView;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
     private Windows.Foundation.TypedEventHandler<object, WindowEventArgs>? hiddenSecondaryClosedHandler;
@@ -178,6 +179,7 @@ public sealed class MainWindow : Window
         {
             model.PollOutsideChanges();
             model.Connectors.Poll();
+            model.Agents.Watch();
             // In Settings the question is on the connector's row already.
             if (settingsWindow is null) model.OfferConnectorQuestion();
         };
@@ -189,6 +191,13 @@ public sealed class MainWindow : Window
         if (!launch.IsTest) RunBackup();
         model.Connectors.Changed += Sidebar.ConnectorsChanged;
         model.Connectors.Start();
+        var agentsShown = model.Agents.Revision;
+        model.Agents.Changed += () =>
+        {
+            if (model.Agents.Revision == agentsShown) return;
+            agentsShown = model.Agents.Revision;
+            Invalidate();
+        };
         AppWindow.Closing += (_, _) => IsClosing = true;
         Closed += (_, _) =>
         {
@@ -550,7 +559,16 @@ public sealed class MainWindow : Window
     {
         if (renderQueued) return;
         renderQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, RenderNow);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+        {
+            // An error that leaves a queued call ends the app without a word, past every handler.
+            try { RenderNow(); }
+            catch (Exception error)
+            {
+                Program.Log($"drawing failed: {error}");
+                ShowError(error.Message);
+            }
+        });
     }
 
     private void SyncShortcuts()
@@ -576,6 +594,7 @@ public sealed class MainWindow : Window
             "|", task is not null && task.AgentSession.Holds(),
             "|", task is not null && Model.CanMoveTask(task, 1),
             "|", task is not null && Model.CanMoveTask(task, -1),
+            "|", Model.CanStartAgent(task), Model.RunToReview(task)?.Id,
             "|", Model.ShowsPageFrame,
             "|", Model.IsSidebarVisible,
             "|", Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded),
@@ -607,7 +626,13 @@ public sealed class MainWindow : Window
 
         Backdrop.Render();
         Sidebar.Render();
-        if (Model.Destination.IsHome || Model.SelectedProject is null)
+        if (Model.Destination.IsAgents)
+        {
+            agentsView ??= new AgentsView(this);
+            if (!ReferenceEquals(pageHost.Content, agentsView.Element)) pageHost.Content = agentsView.Element;
+            agentsView.Render();
+        }
+        else if (Model.Destination.IsHome || Model.SelectedProject is null)
         {
             var homeView = EnsureHome();
             if (!ReferenceEquals(pageHost.Content, homeView.Element)) pageHost.Content = homeView.Element;

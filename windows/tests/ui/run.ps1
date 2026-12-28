@@ -470,7 +470,7 @@ foreach ($theme in @('light', 'dark')) {
         $script:appId = 'Mugen Settings'
         try {
             Wait 'settings-window' 15000
-            foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'github', 'connectors', 'icon') {
+            foreach ($tab in 'general', 'appearance', 'sidebar', 'board', 'data', 'github', 'agents', 'connectors', 'icon') {
                 Invoke-Ui "settings-tab-$tab"
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"

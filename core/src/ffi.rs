@@ -15,8 +15,9 @@
 //! `storage`, `not_found`, `invalid_input`, `import` (the [`CoreError`] cases), and `bad_call` for a
 //! method or argument the bridge doesn't know.
 //!
-//! Methods starting with `hub_` are the connector hub's, those with `github_` the GitHub hub's. Any call that can take a while goes through
-//! `job_start` with `{"method", "args"}` instead, which answers at once ([`jobs`]).
+//! Methods starting with `hub_` are the connector hub's, those with `github_` the GitHub hub's, and
+//! those with `agent_` the agent hub's. Any call that can take a while goes through `job_start` with
+//! `{"method", "args"}` instead, which answers at once ([`jobs`]).
 
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::agents::{AgentHub, AgentRun};
 use crate::connector::app::ConnectorHub;
 use crate::error::CoreError;
 use crate::github::app::{GitHubHub, explain_github_problem};
@@ -32,6 +34,7 @@ use crate::model::{
     AgentSession, Cycle, LinkKind, Module, NewProject, PinKind, Project, TaskItem, TaskLabel, TaskStatus,
 };
 use crate::people::{Member, Profile};
+use crate::picture::note_gist;
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -54,6 +57,7 @@ struct Core {
     store: Arc<ProjectStore>,
     hub: Arc<ConnectorHub>,
     github: Arc<GitHubHub>,
+    agents: Arc<AgentHub>,
 }
 
 impl StoreHandle {
@@ -61,7 +65,8 @@ impl StoreHandle {
         let store = ProjectStore::open(path.clone())?;
         let hub = ConnectorHub::new(Arc::clone(&store), path.clone());
         let github = GitHubHub::new(Arc::clone(&store), path);
-        Ok(StoreHandle { core: Core { store, hub, github }, jobs: Jobs::default() })
+        let agents = AgentHub::new(Arc::clone(&store));
+        Ok(StoreHandle { core: Core { store, hub, github, agents }, jobs: Jobs::default() })
     }
 
     fn call(&self, method: &str, args: &Value) -> Value {
@@ -100,6 +105,8 @@ impl Core {
             answer(hub_call(&self.hub, op, args, job))
         } else if let Some(op) = method.strip_prefix("github_") {
             answer(github_call(&self.github, op, args))
+        } else if let Some(op) = method.strip_prefix("agent_") {
+            answer(agent_call(&self.agents, op, args))
         } else {
             call(&self.store, method, args)
         }
@@ -291,6 +298,58 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "tasks" => to_json(h.tasks(a.get("project_ids")?)),
         "explain" => Ok(json!(explain_github_problem(&a.get::<String>("message")?))),
         _ => return Err(format!("Unknown GitHub operation '{op}'.")),
+    })
+}
+
+/// Runs `op` (a method without its `agent_`) on the agent hub the Mac app uses through UniFFI. `find`,
+/// `brief`, `start`, `resume`, `run_files`, and all from `run_checks` to `discard` start programs or ask Git:
+/// `job_start` is for those. `start`, `resume`, and the three answers to a review are only for what
+/// the person just did in the window.
+fn agent_call(h: &AgentHub, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+    let a = Args(args);
+    let id = || a.get::<String>("id");
+    let project = || a.get::<String>("project_id");
+    let run = || a.get::<String>("run_id");
+    Ok(match op {
+        "find" => to_json(h.find(a.get("again")?)),
+        "profiles" => to_json(h.profiles()),
+        "save_profile" => to_json(h.save_profile(a.get("profile")?)),
+        "remove_profile" => h.remove_profile(id()?).map(|_| json!(true)),
+        "default" => to_json(h.default_agent()),
+        "set_default" => h.set_default_agent(a.optional("id")?).map(|_| json!(true)),
+        "project" => to_json(h.project_agent(project()?)),
+        "set_project" => h.set_project_agent(project()?, a.optional("id")?).map(|_| json!(true)),
+        "suggested" => to_json(h.suggested_agent(project()?)),
+        "terminal" => to_json(h.terminal()),
+        "set_terminal" => h.set_terminal(a.get("terminal")?).map(|_| json!(true)),
+        "offers_start" => to_json(h.offers_start()),
+        "set_offers_start" => h.set_offers_start(a.get("offers")?).map(|_| json!(true)),
+        "project_brief" => to_json(h.project_brief(project()?)),
+        "set_project_brief" => h.set_project_brief(project()?, a.get("lines")?).map(|_| json!(true)),
+        "project_checks" => to_json(h.project_checks(project()?)),
+        "set_project_checks" => h.set_project_checks(project()?, a.get("lines")?).map(|_| json!(true)),
+        "brief" => to_json(h.brief(a.get("task_id")?, a.get("agent")?, a.get("branch")?)),
+        "start" => h.start(a.get("start")?).map(|_| json!(true)),
+        // With the first words of what each said last, which is what a card has room for.
+        "runs" => h.runs(a.optional("task_id")?).map(|runs| {
+            let shown = |run: &AgentRun| {
+                let mut shown = json!(run);
+                let words = if run.summary.is_empty() { &run.note } else { &run.summary };
+                shown["gist"] = json!(note_gist(words.clone()));
+                shown
+            };
+            runs.iter().map(shown).collect()
+        }),
+        "run_files" => to_json(h.run_files(run()?)),
+        "resume" => h.resume(run()?).map(|_| json!(true)),
+        "stop" => h.stop(run()?).map(|_| json!(true)),
+        "run_checks" => h.run_checks(run()?, a.get("by_hand")?).map(|_| json!(true)),
+        "review" => to_json(h.review(run()?)),
+        "review_file" => to_json(h.review_file(run()?, a.get("path")?)),
+        "accept" => to_json(h.accept(run()?, a.optional("message")?)),
+        "ask_for_changes" => h.ask_for_changes(run()?, a.get("comment")?).map(|_| json!(true)),
+        "discard" => h.discard(run()?).map(|_| json!(true)),
+        _ => return Err(format!("Unknown agent operation '{op}'.")),
     })
 }
 
@@ -932,6 +991,60 @@ mod tests {
         // Windows doesn't remove a file that is still open.
         drop((handle, store));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn agents_are_chosen_and_briefed_and_one_that_is_missing_changes_nothing() {
+        let handle = StoreHandle::open(IN_MEMORY.to_string()).unwrap();
+        let store = Arc::clone(&handle.core.store);
+        let project = store.create_project("Website".into()).unwrap();
+        let lane = store.lanes(project.id.clone()).unwrap()[1].id.clone();
+        let task = store.create_task(lane, "Fix \"%PATH%\"".into(), false).unwrap();
+        let (path, _) = crate::git::test_repository();
+        store.set_project_repository(project.id.clone(), Some(path.clone())).unwrap();
+        let get = |method: &str, args: Value| ok(handle.call(&format!("agent_{method}"), &args));
+        let of = |more: Value| {
+            let mut args = json!({ "project_id": project.id });
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            args
+        };
+
+        let words = |words: &[&str]| json!(words);
+        let gone = std::env::temp_dir().join("mugen-no-such-agent.exe");
+        let profile = json!({ "id": "", "name": "My Agent", "program": gone, "version": words(&[]),
+            "open": words(&["{brief}"]), "headless": words(&[]), "resume": words(&[]) });
+        assert_eq!(get("save_profile", json!({ "profile": profile }))["id"], "my-agent");
+        assert_eq!(get("profiles", Value::Null).as_array().unwrap().len(), 5);
+        get("set_default", json!({ "id": "codex" }));
+        get("set_project", of(json!({ "id": "my-agent" })));
+        assert_eq!((get("default", Value::Null), get("project", of(json!({})))), (json!("codex"), json!("my-agent")));
+        assert_eq!(get("suggested", of(json!({}))), "my-agent");
+        get("set_terminal", json!({ "terminal": "wt -p Work" }));
+        assert_eq!(get("terminal", Value::Null), "wt -p Work");
+        assert_eq!(get("offers_start", Value::Null), false);
+        get("set_offers_start", json!({ "offers": true }));
+        assert_eq!(get("offers_start", Value::Null), true);
+        get("set_project_checks", of(json!({ "lines": "cargo test\n" })));
+        assert_eq!(get("project_checks", of(json!({}))), "cargo test");
+        get("set_project_brief", of(json!({ "lines": "Use tabs." })));
+        assert_eq!(get("project_brief", of(json!({}))), "Use tabs.");
+
+        let brief = get("brief", json!({ "task_id": task.id, "agent": "my-agent", "branch": "fix/1-path" }));
+        let brief = brief.as_str().unwrap();
+        assert!(brief.contains("Fix \"%PATH%\"") && brief.contains("Use tabs."), "{brief}");
+        let start =
+            json!({ "task_id": task.id, "agent": "my-agent", "branch": "fix/1-path", "offline": true, "brief": brief });
+        let refused = handle.call("agent_start", &json!({ "start": start }));
+        assert_eq!(refused["error"]["kind"], "invalid_input", "{refused}");
+        assert_eq!(get("runs", Value::Null), json!([]));
+        assert_eq!(store.task(task.id.clone()).unwrap().unwrap().status, TaskStatus::Todo);
+        assert!(handle.call("agent_review", &json!({ "run_id": "x" })).get("error").is_some());
+
+        get("set_project", of(json!({ "id": null })));
+        get("remove_profile", json!({ "id": "my-agent" }));
+        assert_eq!(get("project", of(json!({}))), Value::Null);
+        assert_eq!(handle.call("agent_claim", &Value::Null)["error"]["kind"], "bad_call");
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[cfg(unix)]

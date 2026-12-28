@@ -20,6 +20,11 @@ const USAGE: &str = "mugen agents [--again] | default NAME|none [--project WEB] 
                      accept ID [--commit MESSAGE] | ask ID COMMENT | discard ID --yes | \
                      finish ID --agent NAME --claim KEY [--summary TEXT]";
 
+/// `mugen agents open FILE`, in the terminal the app opened. The file says which store it's for.
+pub fn open(file: &str) -> Result<(), CoreError> {
+    super::launch::open_file(file)
+}
+
 /// Runs `mugen agents …` and returns what to print.
 pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreError> {
     let hub = AgentHub::new(store.clone());
@@ -110,7 +115,7 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             finish(store, &hub, id, agent, claim, summary)
         }
         // What a terminal the app opened runs.
-        ["open", file] => super::launch::open_file(file).map(|()| Value::Null),
+        ["open", file] => open(file).map(|()| Value::Null),
         ["brief-lines", key] => Ok(json!(hub.project_brief(project_by_key(store, key)?.id)?)),
         ["brief-lines", key, text] => {
             let project = project_by_key(store, key)?;

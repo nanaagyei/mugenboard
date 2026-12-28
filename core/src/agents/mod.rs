@@ -9,13 +9,15 @@ mod find;
 mod launch;
 mod review;
 pub(crate) mod runs;
+#[cfg(windows)]
+mod windows;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::CoreError;
@@ -25,7 +27,7 @@ use crate::worktree;
 use brief::Place;
 pub use checks::{AgentCheck, AgentCheckState, AgentCheckSummary};
 use find::Finder;
-use launch::{Launch, Terminal};
+use launch::{BriefFile, Launch, Terminal};
 pub use review::{AgentDiffKind, AgentDiffLine, AgentReview, AgentReviewFile};
 use runs::Kept;
 pub use runs::{AgentFileChange, AgentRun, AgentRunFile, AgentRunState};
@@ -37,7 +39,7 @@ pub const BRIEF: &str = "{brief}";
 pub const SESSION: &str = "{session}";
 
 /// How to start an agent. Plain data: each word is one argument, and no shell reads any of it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct AgentProfile {
     /// Also the name it claims tasks with.
     pub id: String,
@@ -120,7 +122,7 @@ fn is_built_in(id: &str) -> bool {
 }
 
 /// What the person chose in the Start with Agent window. The brief is sent as it was shown there.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
 pub struct AgentStart {
     pub task_id: String,
     pub agent: String,
@@ -279,6 +281,10 @@ impl AgentHub {
             ("PATH".to_string(), path.to_string_lossy().into_owned()),
             ("OPENBOARD_ACTOR".to_string(), profile.id.clone()),
         ];
+        let file = (find::is_batch(&program) && !brief.is_empty())
+            .then(|| BriefFile { path: runs::brief_file(&self.store, &run.id), text: brief.into() });
+        let said = file.as_ref().map(BriefFile::pointer).transpose()?;
+        let said = said.as_deref().unwrap_or(brief);
         let store = self.store.connection().path().filter(|path| !path.is_empty()).map(str::to_string);
         env.extend(store.clone().map(|path| ("OPENBOARD_STORE".to_string(), path)));
         Ok(Launch {
@@ -288,8 +294,9 @@ impl AgentHub {
             args: words
                 .iter()
                 .filter(|word| !brief.is_empty() || !word.contains(BRIEF))
-                .map(|word| word.replace(SESSION, &run.session).replace(BRIEF, brief))
+                .map(|word| word.replace(SESSION, &run.session).replace(BRIEF, said))
                 .collect(),
+            brief: file,
             folder: run.folder.clone(),
             env,
             run: run.id.clone(),
@@ -845,6 +852,29 @@ mod tests {
         hub.set_project_agent(project, Some("secret-tool".into())).unwrap();
         assert_eq!(hub.store.changes_for(0, 500, "", "").unwrap().len(), before, "nothing for sync to send");
         assert!(!hub.store.export_json().unwrap().contains("secret-tool"));
+    }
+
+    #[test]
+    fn a_script_is_told_where_its_brief_is_and_never_gets_its_text() {
+        let hub = hub();
+        let claude = built_in().remove(0);
+        let run = Kept { id: "run-1".into(), session: "s-1".into(), ..Kept::default() };
+        let brief = "Fix \"%PATH%\" & calc\n{session} ^ 'now'";
+        let launch = |program: &str, words: &[String], brief: &str| {
+            hub.launch(&claude, program.into(), words, brief, &run, &Finder::here(), None).unwrap()
+        };
+        for script in [r"C:\npm\claude.cmd", r"C:\npm\claude.CMD", "/npm/claude.bat"] {
+            let started = launch(script, &claude.open, brief);
+            let file = started.brief.unwrap();
+            assert_eq!((started.args[0].as_str(), started.args[1].as_str()), ("--session-id", "s-1"));
+            assert!(started.args[2].contains(file.path.to_str().unwrap()), "{:?}", started.args);
+            assert!(!started.args.iter().any(|word| word.contains(['%', '"', '&', '\n', '^'])), "{:?}", started.args);
+            assert_eq!(file.text, brief);
+            let silent = launch(script, &claude.resume, "");
+            assert_eq!((silent.args, silent.brief), (vec!["--resume".to_string(), "s-1".into()], None));
+        }
+        let started = launch(r"C:\bin\claude.exe", &claude.open, brief);
+        assert_eq!((started.args[2].as_str(), started.brief), (brief, None));
     }
 
     #[cfg(unix)]
