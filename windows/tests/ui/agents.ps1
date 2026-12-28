@@ -80,6 +80,9 @@ foreach ($theme in 'light', 'dark') {
                 Invoke-Ui 'PrimaryButton'
                 Wait 'agent-tool-fake-agent' 30000
                 Shot 'agents-settings'
+                # Left open, it would take the shortcuts of the next steps.
+                Keys 'esc'
+                Gone 'settings-window'
             } finally {
                 $script:appId = $script:main
             }
@@ -210,8 +213,8 @@ foreach ($theme in 'light', 'dark') {
             Wait-Run $second 'review' | Out-Null
             Wait 'agent-review'
             Invoke-Ui 'agent-review'
-            Wait 'review-discard'
-            Invoke-Ui 'review-discard'
+            Wait 'review-lines' 20000
+            Until 'Discard' { Invoke-Ui 'review-discard'; $true } | Out-Null
             Wait 'review-discard-confirm'
             Shot 'agents-discard' -Screen
             Invoke-Ui 'review-discard-confirm'
