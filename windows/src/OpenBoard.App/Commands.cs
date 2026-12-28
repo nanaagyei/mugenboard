@@ -101,6 +101,8 @@ public static class Commands
             null,
             C("connectors", "Connectors…", "\uE71B", VirtualKey.K, CtrlAlt, Always, () => shell.OpenSettings(SettingsTab.Connectors)),
             C("run-connectors", "Run All Connectors", "\uE895", VirtualKey.F5, Ctrl, Always, model.Connectors.RunAll),
+            C("updates", "Check for Updates…", UpdateParts.Glyph, VirtualKey.F1, CtrlShift, Always,
+                () => shell.OpenSettings(SettingsTab.General, SettingEntry.Updates.Id)),
             C("settings", "Settings", "", Comma, Ctrl, Always, () => shell.OpenSettings()),
             null,
             C("exit", "Exit", null, VirtualKey.None, None, Always, shell.Close),

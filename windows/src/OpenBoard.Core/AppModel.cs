@@ -76,7 +76,7 @@ public enum Presentation
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
     StartAgent, AgentReview, StopAgent,
-    AskName, Sharing, SaveView, ViewDeletion, FilterWords,
+    AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
 }
 
 public interface IPager
@@ -503,6 +503,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         cachedModulesByProject.Clear();
         Changed(nameof(Projects));
         ReloadPins();
+        ReloadUpdate();
         if (destination.ProjectId is { } id && !projectsById.ContainsKey(id))
         {
             Destination = Destination.Home;
@@ -850,6 +851,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : ViewBeingSaved is not null ? Presentation.SaveView
         : ViewPendingDeletion is not null ? Presentation.ViewDeletion
         : IsFilteringByWords ? Presentation.FilterWords
+        : VersionBeingRead is not null ? Presentation.WhatsNew
         : null;
 
     private bool isClosingPresentations;
@@ -889,6 +891,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.SaveView) ViewBeingSaved = null;
             if (kept != Presentation.ViewDeletion) ViewPendingDeletion = null;
             if (kept != Presentation.FilterWords) IsFilteringByWords = false;
+            if (kept != Presentation.WhatsNew) VersionBeingRead = null;
         }
         finally
         {
@@ -917,6 +920,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         ViewBeingSaved = null;
         ViewPendingDeletion = null;
         IsFilteringByWords = false;
+        VersionBeingRead = null;
         IsShowingProjectList = false;
         ConnectorAsking = null;
         GitHubProject = null;

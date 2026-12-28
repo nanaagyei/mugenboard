@@ -83,7 +83,8 @@ open it, and drag Mugen into Applications. The app isn't notarized, so the first
 it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
 down, and click **Open Anyway**. You only do this once.
 
-Updates will install themselves in a later release. Until then, download the new DMG from
+Mugen asks once whether it may look for a new version. If you say yes, it asks GitHub once a day,
+says nothing about you, and shows a line in the sidebar when one is out. To update, download it from
 [Releases](https://github.com/nanaagyei/mugenboard/releases) and replace the app; your data stays
 where it is.
 

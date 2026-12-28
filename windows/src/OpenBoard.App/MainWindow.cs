@@ -183,7 +183,11 @@ public sealed class MainWindow : Window
         poll.Tick += (_, _) =>
         {
             // Soon after the start, and within a minute of waking up.
-            if (ticks++ % 60 == 2) model.TellReminders();
+            if (ticks++ % 60 == 2)
+            {
+                model.TellReminders();
+                _ = model.LookForUpdate();
+            }
             model.PollOutsideChanges();
             model.Connectors.Poll();
             model.Agents.Watch();

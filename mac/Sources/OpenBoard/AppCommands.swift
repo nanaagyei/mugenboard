@@ -31,6 +31,11 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { model?.showUpdates() }
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+                .disabled(model == nil)
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Work Item…") { model?.beginNewTask() }
                 .keyboardShortcut("n")

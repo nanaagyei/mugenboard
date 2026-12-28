@@ -75,6 +75,10 @@ public sealed class ProjectStore : IDisposable
     public bool DeleteView(string id) => Call<bool>("delete_view", new { id });
     public bool MoveView(string id, int index) => Call<bool>("move_view", new { id, index });
 
+    public UpdateState UpdateState() => Call<UpdateState>("update_state", null);
+    public bool AllowUpdateChecks(bool allowed) => Call<bool>("allow_update_checks", new { allowed });
+    public bool UpdateCheckIsDue() => Call<bool>("update_check_is_due", null);
+    public bool HideUpdate(string version) => Call<bool>("hide_update", new { version });
     public ReminderSettings ReminderSettings() => Call<ReminderSettings>("reminder_settings", null);
     public bool SetReminderSettings(ReminderSettings settings) => Call<bool>("set_reminder_settings", new { settings });
     public TaskReminder? TaskReminder(string taskId) => CallOptional<TaskReminder>("task_reminder", new { task_id = taskId });

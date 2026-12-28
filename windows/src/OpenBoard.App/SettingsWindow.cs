@@ -494,6 +494,7 @@ public sealed class SettingsWindow : Window
             Switch(SettingKey.NotifiesInbox, "setting-notifies-inbox"), InboxView.Glyph);
         yield return Card(SettingEntry.MorningReminder, "One notification with what is due today and late, while Mugen is open. None when nothing is. A single item can have a time of its own.",
             MorningReminder(), "\uE823");
+        yield return Card(SettingEntry.Updates, AppModel.UpdateQuestion, UpdateParts.Settings(Model), UpdateParts.Glyph);
         var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
         links.Toggled += (_, _) =>
         {

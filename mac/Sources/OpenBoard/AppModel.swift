@@ -318,6 +318,15 @@ final class AppModel {
     var viewPendingDeletion: SavedView? {
         didSet { if viewPendingDeletion != nil { opened(.viewDeletion) } }
     }
+    /// The new version whose notes are open.
+    var versionBeingRead: NewVersion? {
+        didSet { if versionBeingRead != nil { opened(.whatsNew) } }
+    }
+    /// Whether a newer Mugen is out, as last seen (`AppModel+Updates.swift`).
+    var update: UpdateState?
+    var isCheckingForUpdate = false
+    var updateProblem: String?
+    @ObservationIgnored var isPretendingUpdate = false
     var isFilteringByWords = false {
         didSet { if isFilteringByWords { opened(.filterWords) } }
     }
@@ -430,7 +439,10 @@ final class AppModel {
                 guard let self else { return }
                 // Soon after the start, and within a minute of waking up.
                 ticks += 1
-                if ticks % 60 == 2 { self.tellReminders() }
+                if ticks % 60 == 2 {
+                    self.tellReminders()
+                    self.lookForUpdate()
+                }
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
@@ -581,6 +593,7 @@ final class AppModel {
     func reload() {
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         reloadPins()
+        reloadUpdate()
         if case .project(let id) = destination, !projects.contains(where: { $0.id == id }) {
             destination = .home
         }
@@ -763,7 +776,7 @@ final class AppModel {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, commentDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
-        case name, sharing, savedView, viewDeletion, filterWords
+        case name, sharing, savedView, viewDeletion, filterWords, whatsNew
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -805,6 +818,7 @@ final class AppModel {
         if kept != .savedView { viewBeingSaved = nil }
         if kept != .viewDeletion { viewPendingDeletion = nil }
         if kept != .filterWords { isFilteringByWords = false }
+        if kept != .whatsNew { versionBeingRead = nil }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn

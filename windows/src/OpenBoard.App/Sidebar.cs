@@ -20,6 +20,8 @@ public sealed class SidebarView
     private bool floating;
     private readonly Grid pages = new();
     private readonly Grid spaceBar = new() { Height = 52 };
+    /// The question about updates, or the version that is out.
+    private readonly Border updates = new();
     private readonly StackPanel homeArea = new() { Margin = new Thickness(8, 4, 8, 4) };
     private readonly SolidColorBrush primaryInk = new();
     private readonly SolidColorBrush secondaryInk = new();
@@ -56,7 +58,10 @@ public sealed class SidebarView
             if (!e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift)) Pager.OnWheel(e, pages);
         }), true);
         root.Children.Add(pages);
-        Grid.SetRow(spaceBar, 2);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(updates, 2);
+        root.Children.Add(updates);
+        Grid.SetRow(spaceBar, 3);
         root.Children.Add(spaceBar);
         host.Children.Add(root);
         root.Id("sidebar");
@@ -108,7 +113,7 @@ public sealed class SidebarView
         if (peekBackdrop is null)
         {
             peekBackdrop = new ThemeBackdrop(shell);
-            Grid.SetRowSpan(peekBackdrop.Element, 3);
+            Grid.SetRowSpan(peekBackdrop.Element, 4);
             root.Children.Insert(0, peekBackdrop.Element);
         }
         var dark = shell.Backdrop.SidebarIsDark();
@@ -149,6 +154,7 @@ public sealed class SidebarView
         {
             RenderHome();
             Pager.RenderPages(pages);
+            updates.Child = UpdateParts.Card(shell);
             RenderSpaceBar();
         }
         finally
@@ -185,6 +191,7 @@ public sealed class SidebarView
         parts.Append(dark).Append('|').Append(Ui.AccentColor).Append('|').Append(Model.Destination).Append('|').Append(Model.ProjectTab)
             .Append('|').Append(currentId).Append('|').Append(Pager.AnchorId).Append('|').Append(Pager.NeighborId).Append('|').Append(Pager.Direction)
             .Append('|').Append(Model.RenamingProjectId)
+            .Append('|').Append(Model.AsksAboutUpdates).Append(Model.NewVersion?.Version)
             .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
             .Append('|').Append(Model.HasInbox).Append(Model.Inbox.Unread)
             .Append('|').Append(folded).Append('|').Append(showPlanning)

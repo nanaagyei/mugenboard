@@ -11,6 +11,8 @@ $port = 18475
 $env:OPENBOARD_GITHUB = "http://127.0.0.1:$port"
 # The sign-in stays beside the test's store, not in this computer's Credential Manager.
 $env:OPENBOARD_SECRETS = 'file'
+# A release has a version to compare; a build from source doesn't.
+$env:OPENBOARD_PRETEND_VERSION = '0.3.0'
 
 foreach ($theme in 'light', 'dark') {
     $script:theme = $theme
@@ -38,6 +40,33 @@ foreach ($theme in 'light', 'dark') {
         $process.Refresh()
         [OpenBoardTests.Window]::ShowWindowAsync($process.MainWindowHandle, 3) | Out-Null
         Agent repository WEB $site | Out-Null
+
+        Step 'tell about a new version' {
+            Wait 'updates-question'
+            Shot 'updates-question'
+            Invoke-Ui 'updates-yes'
+            Wait 'updates-new'
+            Invoke-Ui 'updates-whats-new'
+            Wait 'whats-new'
+            Shot 'updates-whats-new' -Screen
+            Keys 'esc'
+            Gone 'whats-new'
+            Keys 'ctrl+,'
+            $script:main = $script:appId
+            $script:appId = 'Mugen Settings'
+            try {
+                Wait 'settings-window' 15000
+                Invoke-Ui 'settings-tab-general'
+                Wait 'updates-line'
+                Shot 'updates-settings'
+                Keys 'esc'
+            } finally {
+                $script:appId = $script:main
+            }
+            if (-not (Agent updates).daily_check) { throw 'The answer was not kept' }
+            Invoke-Ui 'updates-hide'
+            Gone 'updates-new'
+        }
 
         Step 'connect GitHub' {
             Invoke-Ui 'spacebar-project-WEB'

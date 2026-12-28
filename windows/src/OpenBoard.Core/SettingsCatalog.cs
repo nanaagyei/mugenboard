@@ -45,6 +45,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry MorningReminder = new(
         "morningReminder", SettingsTab.General, "Remind me each morning of what is due",
         "notification due date late overdue today time alarm");
+    public static readonly SettingEntry Updates = new(
+        "updates", SettingsTab.General, "Look for a new version once a day",
+        Keywords: "update upgrade release download latest check github");
     public static readonly SettingEntry OpensLinks = new(
         SettingKey.OpensLinks, SettingsTab.General, "Open mugen:// links in Mugen",
         Keywords: "invitation join share project browser register scheme url");
@@ -184,7 +187,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             Keywords: pane == SettingsTab.Connectors ? "preferences sync integrations add install run" : "preferences"))
         .Concat(new[]
         {
-            You, LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, NotifiesInbox, MorningReminder, OpensLinks, CommandPath, CopyMcpCommand,
+            You, LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, NotifiesInbox, MorningReminder, Updates, OpensLinks, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, DoneDisplay, DoneWindow,
