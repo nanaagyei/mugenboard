@@ -22,7 +22,7 @@ internal static class UpdateParts
                 Ui.Text(AppModel.UpdateQuestion, 12, null, shell.Sidebar.SecondaryInk, wrap: true),
                 Ui.Row(8,
                     Ui.Button("Yes", () => _ = model.AllowUpdateChecks(true), accent: true).Id("updates-yes"),
-                    Ui.Button("No", () => _ = model.AllowUpdateChecks(false)).Id("updates-no")))).Id("updates-question");
+                    Ui.Button("No", () => _ = model.AllowUpdateChecks(false)).Id("updates-no"))));
         }
         if (model.NewVersion is not { } found) return null;
         var hide = Ui.IconButton("\uE711", "Hide until the next version", model.HideNewVersion, 12).Id("updates-hide");
@@ -30,7 +30,7 @@ internal static class UpdateParts
         title.VerticalAlignment = VerticalAlignment.Center;
         return Card(Ui.Column(8,
             Ui.Columns("*,auto", title, hide),
-            Ui.Button("What’s new…", () => model.VersionBeingRead = found).Id("updates-whats-new"))).Id("updates-new");
+            Ui.Button("What’s new…", () => model.VersionBeingRead = found).Id("updates-whats-new")));
     }
 
     private static Border Card(UIElement content) => new()

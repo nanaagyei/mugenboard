@@ -42,10 +42,10 @@ foreach ($theme in 'light', 'dark') {
         Agent repository WEB $site | Out-Null
 
         Step 'tell about a new version' {
-            Wait 'updates-question'
+            Wait 'updates-yes'
             Shot 'updates-question'
             Invoke-Ui 'updates-yes'
-            Wait 'updates-new'
+            Wait 'updates-title'
             Invoke-Ui 'updates-whats-new'
             Wait 'whats-new'
             Shot 'updates-whats-new' -Screen
@@ -65,7 +65,7 @@ foreach ($theme in 'light', 'dark') {
             }
             if (-not (Agent updates).daily_check) { throw 'The answer was not kept' }
             Invoke-Ui 'updates-hide'
-            Gone 'updates-new'
+            Gone 'updates-title'
         }
 
         Step 'connect GitHub' {
