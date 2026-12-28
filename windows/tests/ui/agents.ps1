@@ -82,10 +82,10 @@ foreach ($theme in 'light', 'dark') {
                 Shot 'agents-settings'
                 # Left open, it would take the shortcuts of the next steps.
                 Keys 'esc'
-                Gone 'settings-window'
             } finally {
                 $script:appId = $script:main
             }
+            Gone 'settings-window'
             if ($theme -eq 'dark') {
                 $pwsh = (Get-Command pwsh).Source
                 $words = '-NoProfile', '-File', (Join-Path $fake 'agent.ps1')
