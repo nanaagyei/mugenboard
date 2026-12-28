@@ -116,6 +116,7 @@ impl Names {
                 Some(lane) => format!("moved it to {}", lane.name),
                 None => "moved it".into(),
             },
+            (_, "comment") => "commented".into(),
             (_, "title") => "renamed it".into(),
             (_, "notes") => "changed the notes".into(),
             (_, "label_ids") => "changed the labels".into(),
@@ -235,6 +236,8 @@ fn still_so(conn: &Connection, row: &TaskRow, task: Option<&TaskItem>) -> Result
         // Someone else's delete keeps the task here, archived.
         "archive" | "delete" => task.archived_at.is_some(),
         "restore" => task.archived_at.is_none(),
+        // A deleted one isn't among the changes.
+        _ if row.field == "comment" => true,
         _ => {
             let entity = if row.field == "member_id" { "assignee" } else { "task" };
             row.clock >= feed::current_clock(conn, entity, &row.task_id, &row.field)?
@@ -373,13 +376,16 @@ impl ProjectStore {
         mark(&connection, &project_id, through.min(feed::latest(&connection)?))
     }
 
-    /// The person here opened the task, so what changed on it isn't news anymore. Writes nothing
-    /// when it wasn't.
+    /// The person here opened the task, so what changed on it isn't news anymore, and the Inbox has
+    /// nothing unread about it. Writes nothing when there was nothing.
     pub fn see_task(&self, task_id: String) -> Result<(), CoreError> {
         let connection = self.connection();
         let task = db::task(&connection, &task_id)?;
+        crate::comments::see_task(&connection, &task_id)?;
         let newest: i64 = connection.query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM change_feed WHERE entity IN ('task', 'assignee') AND entity_id = ?1",
+            "SELECT COALESCE(MAX(seq), 0) FROM change_feed
+             WHERE (entity IN ('task', 'assignee') AND entity_id = ?1)
+                OR (entity = 'comment' AND entity_id IN (SELECT id FROM comment WHERE task_id = ?1))",
             [&task_id],
             |row| row.get(0),
         )?;

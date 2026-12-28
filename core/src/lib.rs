@@ -6,6 +6,7 @@ mod apply;
 mod attachments;
 pub mod cli;
 mod clock;
+pub mod comments;
 pub mod connector;
 mod db;
 mod discard;

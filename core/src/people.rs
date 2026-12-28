@@ -272,7 +272,7 @@ pub(crate) fn profile(conn: &Connection) -> Result<Option<Profile>, CoreError> {
         .optional()?)
 }
 
-fn known_me(conn: &Connection, project_id: &str) -> Result<Option<String>, CoreError> {
+pub(crate) fn known_me(conn: &Connection, project_id: &str) -> Result<Option<String>, CoreError> {
     Ok(conn
         .prepare_cached(
             "SELECT member_id FROM member_device WHERE project_id = ?1 AND device_id = (SELECT id FROM device)",
@@ -916,7 +916,7 @@ mod tests {
         let web = a.create_project("Web".into()).unwrap();
         sync(&a, &b);
         let mut line = lines(&a).pop().unwrap();
-        line["entity"] = json!("comment");
+        line["entity"] = json!("reaction");
         line["id"] = json!(format!("{}x", line["id"].as_str().unwrap()));
         for _ in 0..2 {
             let summary = b.apply_changes(std::slice::from_ref(&line)).unwrap();

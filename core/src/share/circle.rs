@@ -141,6 +141,12 @@ pub(super) fn circle(conn: &Connection, project_id: &str) -> Result<Option<Circl
     Ok(load(conn, "project_id", project_id)?.and_then(|saved| saved.circle()))
 }
 
+pub(crate) fn is_shared(conn: &Connection, project_id: &str) -> Result<bool, CoreError> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM share_circle WHERE project_id = ?1)")?
+        .query_row([project_id], |row| row.get(0))?)
+}
+
 /// Refuses to change someone who is in a shared project with a computer of their own.
 pub(crate) fn check_typed_in(conn: &Connection, member: &Member) -> Result<(), CoreError> {
     let joined = circle(conn, &member.project_id)?.is_some_and(|circle| circle.people.contains_key(&member.id));

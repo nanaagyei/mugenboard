@@ -309,12 +309,14 @@ pub(crate) struct TaskRow {
     pub clock: String,
 }
 
-/// Changes to the task fields people see, oldest first: not their order, nor what follows from
+/// Changes to the task fields people see, and comments that are still there (`comment`), oldest first: not their order, nor what follows from
 /// another field (`status` from the lane, `completed_at`).
 pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Vec<TaskRow>, CoreError> {
     let order = if wanted.since.is_some() { "ASC" } else { "DESC" };
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT seq, at, actor, entity_id, project_id, op, field, old, new,
+        "SELECT seq, at, actor, COALESCE((SELECT c.task_id FROM comment c WHERE c.id = entity_id), entity_id), project_id,
+                CASE entity WHEN 'comment' THEN 'set' ELSE op END, CASE entity WHEN 'comment' THEN 'comment' ELSE field END, old,
+                CASE entity WHEN 'comment' THEN json_quote(json_extract(new, '$.text')) ELSE new END,
                 COALESCE((SELECT m.name FROM change_member c JOIN member m ON m.id = c.member_id
                           WHERE c.kind = 'feed' AND c.seq = change_feed.seq), ''),
                 COALESCE((SELECT c.member_id FROM change_member c
@@ -322,7 +324,9 @@ pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Ve
                 clock
          FROM change_feed
          WHERE seq > ?1
-           AND (entity = 'assignee' OR (entity = 'task'
+           AND (entity = 'assignee'
+                OR (entity = 'comment' AND op = 'create' AND EXISTS (SELECT 1 FROM comment c WHERE c.id = entity_id))
+                OR (entity = 'task'
            AND (op IN ('create', 'archive', 'restore', 'delete') OR (op = 'set' AND field IN
                ('title', 'notes', 'priority', 'kind', 'due_date', 'lane_id', 'module_id', 'label_ids')))))
            AND (?2 = '' OR project_id = ?2)

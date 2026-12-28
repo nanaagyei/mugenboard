@@ -184,6 +184,7 @@ The boundary treats who sent something as already proven. Now that it can be, th
 1. **Who made a change comes from the signature.** Today `coming_in` accepts any member of the project as the author.
 2. **People who joined are changed only by themselves**, and only their name, picture, and color. Whether they're in comes from the member list, never from a change line. People who were only typed in, without a computer, stay editable by everyone.
 3. **Each project gets its own computer id**, made from the signing key, in lines and in clocks. That closes the known limit of #31: today two projects can be compared to see that they're on one computer. The order of two edits must come out the same everywhere, so this needs its own test with edits made in the same millisecond.
+4. **A comment is its author's alone.** Only a computer of whoever wrote it can add, edit, or delete it, so nobody passes on a comment for someone else. The one exception is the starting copy, where the person who makes it is trusted for everything in it. A change to a comment that isn't here yet waits for it, and a comment from before its task came into the project isn't sent.
 
 It also has to cover edits older than the sharing, which can carry the ids of your other computers.
 

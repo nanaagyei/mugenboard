@@ -17,7 +17,9 @@
 //! who is in two of them can't tell that both are on one computer.
 //!
 //! Who made a change is who signed it, never what a line says. Someone who joined with a computer of
-//! their own is changed only by themselves, and whether they are in comes from the member list.
+//! their own is changed only by themselves, and whether they are in comes from the member list. A
+//! comment is made, edited, and deleted only by its author, so nobody passes on someone else's, except
+//! in the copy for people who join.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -27,6 +29,7 @@ use serde_json::{Map, Value, json};
 use super::circle::Circle;
 use super::{clash, shared};
 use crate::apply::{self, Line, Refusal, Shown, Summary, Unreadable};
+use crate::comments;
 use crate::db;
 use crate::discard;
 use crate::error::CoreError;
@@ -44,7 +47,7 @@ struct Kind {
     home: &'static [&'static str],
 }
 
-static KINDS: [Kind; 9] = [
+static KINDS: [Kind; 10] = [
     Kind {
         entity: "project",
         fixed: &["id", "created_at"],
@@ -96,6 +99,12 @@ static KINDS: [Kind; 9] = [
         home: &["agent", "agent_session", "agent_claim", "assignee_id"],
     },
     Kind { entity: "assignee", fixed: &[], open: &["member_id"], home: &[] },
+    Kind {
+        entity: "comment",
+        fixed: &["id", "project_id", "task_id", "member_id", "actor", "created_at"],
+        open: &["text", "edited_at"],
+        home: &[],
+    },
     // Made and removed, never changed.
     Kind {
         entity: "link",
@@ -145,6 +154,11 @@ fn home(conn: &Connection, entity: &str, id: &str) -> Result<Option<String>, Cor
         "module" => "SELECT project_id FROM module WHERE id = ?1",
         "member" => "SELECT project_id FROM member WHERE id = ?1",
         "task" | "assignee" => "SELECT project_id FROM task WHERE id = ?1",
+        // One that was written before its task came here stays home.
+        "comment" => {
+            "SELECT comment.project_id FROM comment JOIN task ON task.id = comment.task_id
+             WHERE comment.id = ?1 AND task.project_id = comment.project_id"
+        }
         "link" => {
             "SELECT source.project_id FROM item_link link
              JOIN task source ON source.id = link.source_item
@@ -169,7 +183,7 @@ fn points_at(field: &str) -> Option<&'static str> {
         "cycle_id" => "cycle",
         "member_id" => "member",
         "label_ids" => "label",
-        "source_item" | "target_item" => "task",
+        "source_item" | "target_item" | "task_id" => "task",
         _ => return None,
     })
 }
@@ -251,6 +265,8 @@ struct Outgoing<'a> {
     /// This device's newest clock, for lines that aren't one edit.
     clock: String,
     latest: i64,
+    /// For people who join: also what others wrote.
+    whole: bool,
     batch: Batch,
 }
 
@@ -260,7 +276,7 @@ impl<'a> Outgoing<'a> {
         let clock = if clock.is_empty() { format!("{:013}-0000-{}", 0, circle.me) } else { circle.clock(&clock) };
         let latest = feed::latest(conn)?;
         let batch = Batch { through: latest, ..Batch::default() };
-        Ok(Self { conn, circle, project_id: &circle.project_id, clock, latest, batch })
+        Ok(Self { conn, circle, project_id: &circle.project_id, clock, latest, whole: false, batch })
     }
 
     fn known(&self, key: &(String, String)) -> Result<Option<i64>, CoreError> {
@@ -278,6 +294,28 @@ impl<'a> Outgoing<'a> {
         let Some(kind) = kind(&line.entity) else { return Ok(()) };
         let key = row_key(&line.entity, &line.entity_id);
         let known = self.known(&key)?;
+        if line.entity == "comment" {
+            if comments::author(self.conn, &key.1)?.as_deref() != Some(self.circle.person()) {
+                return Ok(());
+            }
+            // Its task was deleted here, not the comment: the others have both, unless they never heard
+            // of the task.
+            if !apply::exists(self.conn, "comment", &key.1)? && !comments::was_deleted(self.conn, &key.1)? {
+                let task = row_key("task", line.new["task_id"].as_str().unwrap_or_default());
+                let may = match known {
+                    Some(known) => seq > known,
+                    None => line.op == "create" && self.known(&task)?.is_some(),
+                };
+                if may
+                    && line.project_id == self.project_id
+                    && let Some(new) = self.allowed(kind, line)?
+                {
+                    self.batch.rows.insert(key, Some(seq));
+                    self.push(line, new);
+                }
+                return Ok(());
+            }
+        }
         if !is_in(self.conn, self.project_id, &line.entity, &line.entity_id)? {
             let Some(known) = known else { return Ok(()) };
             // Edits to a task that was deleted since still count, should someone bring it back.
@@ -508,6 +546,15 @@ impl<'a> Outgoing<'a> {
                 self.copy("link", &link.id)?;
             }
         }
+        for comment in comments::rows(self.conn, Some(id))? {
+            let may = self.whole || comment.member_id == self.circle.person();
+            if may
+                && self.known(&row_key("comment", &comment.id))?.is_none()
+                && is_in(self.conn, self.project_id, "comment", &comment.id)?
+            {
+                self.copy("comment", &comment.id)?;
+            }
+        }
         Ok(())
     }
 
@@ -567,7 +614,7 @@ impl<'a> Outgoing<'a> {
 /// feed, so it's read from the rows themselves.
 pub(super) fn starting_copy(conn: &Connection, circle: &Circle) -> Result<Batch, CoreError> {
     let project_id = circle.project_id.as_str();
-    let mut out = Outgoing::new(conn, circle)?;
+    let mut out = Outgoing { whole: true, ..Outgoing::new(conn, circle)? };
     // Every row again, whatever the others have: whoever gets this may have nothing.
     let known: Vec<(String, String)> = conn
         .prepare("SELECT entity, entity_id FROM share_row WHERE project_id = ?1")?
@@ -689,10 +736,17 @@ pub(super) fn coming_in(
     for value in lines {
         one(conn, circle, &device, from, value, copy, &mut summary)?;
     }
-    // Those of a starting copy are about rows that come with it.
-    for value in take_waiting(conn, circle)? {
-        let from = value["device"].as_str().unwrap_or_default().to_string();
-        one(conn, circle, &device, &from, &value, false, &mut summary)?;
+    // Those of a starting copy are about rows that come with it. An edit of a comment waits for the
+    // comment, which can wait for its task.
+    for _ in 0..3 {
+        let ready = take_waiting(conn, circle)?;
+        if ready.is_empty() {
+            break;
+        }
+        for value in ready {
+            let from = value["device"].as_str().unwrap_or_default().to_string();
+            one(conn, circle, &device, &from, &value, false, &mut summary)?;
+        }
     }
     settle_numbers(conn, circle, &mut summary)?;
     if !share.arrived && db::project_exists(conn, project_id)? {
@@ -711,7 +765,7 @@ fn one(
     summary: &mut Summary,
 ) -> Result<(), CoreError> {
     let project_id = circle.project_id.as_str();
-    let judged = match judge(conn, circle, from, value)? {
+    let judged = match judge(conn, circle, from, value, copy)? {
         Ok(line) if copy => Ok(Line { member: String::new(), ..line }),
         Ok(line) => meet_deletes(conn, circle, line)?,
         Err(turned) => Err(turned),
@@ -775,6 +829,9 @@ fn one(
 /// task, and a deleted lane's tasks are in the backlog.
 fn meet_deletes(conn: &Connection, circle: &Circle, mut line: Line) -> Result<Result<Line, Turned>, CoreError> {
     line.shared = true;
+    if line.entity == "comment" {
+        return Ok(Ok(line));
+    }
     let is_task = ["task", "assignee"].contains(&line.entity.as_str());
     if !apply::exists(conn, &line.entity, &line.entity_id)? && !["create", "delete"].contains(&line.op.as_str()) {
         if is_task {
@@ -838,6 +895,30 @@ fn catch_up(conn: &Connection, circle: &Circle, task: &str, summary: &mut Summar
                 done => done?,
             }
             feed::bump_clock(conn, &line.entity, task, &line.field, &line.clock)?;
+        }
+    }
+    // Its comments went with it here, and nobody else sends them again but their authors.
+    let written = discard::lines(
+        conn,
+        "entity = 'comment' AND op = 'create' AND json_extract(new, '$.task_id') = ?1 ORDER BY clock DESC",
+        params![task],
+    )?;
+    for (_, line) in written {
+        let id = line.entity_id.clone();
+        if line.project_id != circle.project_id
+            || apply::exists(conn, "comment", &id)?
+            || comments::was_deleted(conn, &id)?
+        {
+            continue;
+        }
+        apply::create(conn, &line, summary)?;
+        // As it was: the edits that won, or what the row itself says.
+        let edits = discard::lines(conn, "entity = 'comment' AND entity_id = ?1 AND op = 'set'", params![id])?;
+        for (_, edit) in edits {
+            let won = feed::current_clock(conn, "comment", &id, &edit.field)?;
+            if circle.clock(&edit.clock) == circle.clock(&won) {
+                apply::set(conn, &edit, summary)?;
+            }
         }
     }
     Ok(())
@@ -967,7 +1048,13 @@ fn settle_ties(conn: &Connection, circle: &Circle, line: &Line) -> Result<(), Co
 
 /// Reads a line and holds it to the boundary. What `apply` gets from here can only touch the shared
 /// project; whether it also makes sense there is up to `apply`.
-fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Result<Result<Line, Turned>, CoreError> {
+fn judge(
+    conn: &Connection,
+    circle: &Circle,
+    from: &str,
+    value: &Value,
+    copy: bool,
+) -> Result<Result<Line, Turned>, CoreError> {
     let project_id = circle.project_id.as_str();
     let sender = circle.computers.get(from).map(String::as_str).unwrap_or_default();
     let mut line = match Line::parse(value) {
@@ -1019,6 +1106,11 @@ fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Resul
     {
         return Ok(refused("That isn't a project key."));
     }
+    if line.entity == "comment"
+        && let Some(turned) = judge_comment(conn, circle, &line, sender, copy)?
+    {
+        return Ok(Err(turned));
+    }
     match line.op.as_str() {
         "create" => {
             let Value::Object(row) = &mut line.new else { return Ok(refused("The change has no item.")) };
@@ -1055,6 +1147,13 @@ fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Resul
                     }
                 }
                 "assignee" => return Ok(refused(HOME)),
+                "comment" => {
+                    if row.get("project_id").and_then(Value::as_str) != Some(project_id) {
+                        return Ok(refused(OUTSIDE));
+                    }
+                    let actor = row.get("actor").and_then(Value::as_str).unwrap_or_default();
+                    row.insert("actor".into(), json!(checked_actor(actor)));
+                }
                 _ if row.get("project_id").and_then(Value::as_str) != Some(project_id) => {
                     return Ok(refused(OUTSIDE));
                 }
@@ -1082,8 +1181,52 @@ fn judge(conn: &Connection, circle: &Circle, from: &str, value: &Value) -> Resul
     // Never the sender's word for what was here before, or for who made it.
     line.old = Value::Null;
     line.member = if is_in(conn, project_id, "member", sender)? { sender.into() } else { String::new() };
-    line.actor = line.actor.chars().filter(|c| !c.is_control()).take(MAX_ACTOR).collect();
+    line.actor = checked_actor(&line.actor);
     Ok(Ok(line))
+}
+
+fn checked_actor(actor: &str) -> String {
+    actor.chars().filter(|c| !c.is_control()).take(MAX_ACTOR).collect()
+}
+
+/// A comment is its author's alone. Its task may have been deleted here: then it waits for it.
+fn judge_comment(
+    conn: &Connection,
+    circle: &Circle,
+    line: &Line,
+    sender: &str,
+    copy: bool,
+) -> Result<Option<Turned>, CoreError> {
+    const THEIRS: &str = "Only whoever wrote a comment can change it.";
+    let project_id = circle.project_id.as_str();
+    let author = comments::author(conn, &line.entity_id)?;
+    if !copy && (sender.is_empty() || author.as_deref().is_some_and(|author| author != sender)) {
+        return Ok(Some(Turned::Refused(THEIRS.into())));
+    }
+    if line.op == "create" {
+        let named = |field: &str| line.new.get(field).and_then(Value::as_str).unwrap_or_default();
+        let by = named("member_id");
+        // Someone who joins gets everyone's, also those from before there was a name.
+        if by != sender && !(copy && (by.is_empty() || is_in(conn, project_id, "member", by)?)) {
+            return Ok(Some(Turned::Refused(THEIRS.into())));
+        }
+        let task = named("task_id");
+        if is_in(conn, project_id, "task", task)? {
+            return Ok(None);
+        }
+        let was_here = !apply::exists(conn, "task", task)? && !feed::whole_clock(conn, "task", task)?.is_empty();
+        return Ok(Some(if was_here { Turned::Later } else { Turned::Refused(OUTSIDE.into()) }));
+    }
+    if apply::exists(conn, "comment", &line.entity_id)? {
+        return Ok(None);
+    }
+    Ok(match author {
+        // It waits itself, or comes with a batch that isn't here yet.
+        None => Some(Turned::Later),
+        Some(_) if line.op == "delete" => None,
+        Some(_) if comments::was_deleted(conn, &line.entity_id)? => Some(Turned::Skipped),
+        Some(_) => Some(Turned::Later),
+    })
 }
 
 /// History of the project says what was turned away, once per line.
@@ -1157,8 +1300,8 @@ fn take_waiting(conn: &Connection, circle: &Circle) -> Result<Vec<Value>, CoreEr
     for (id, text) in kept {
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         let from = value["device"].as_str().unwrap_or_default().to_string();
-        match judge(conn, circle, &from, &value)? {
-            Err(Turned::Waiting(_)) => continue,
+        match judge(conn, circle, &from, &value, false)? {
+            Err(Turned::Waiting(_) | Turned::Later) => continue,
             Ok(line) => {
                 if let Err(Turned::Later) = meet_deletes(conn, circle, line)? {
                     continue;

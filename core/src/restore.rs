@@ -9,6 +9,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::apply::{from_value, to_map, with_field};
+use crate::comments::CommentRow;
 use crate::db;
 use crate::error::CoreError;
 use crate::feed::{self, Target};
@@ -193,6 +194,7 @@ fn to_map_of(store: &ProjectStore, entity: &str, id: &str) -> serde_json::Map<St
         "module" => db::module(&connection, id).map(|row| to_map(&row)),
         "task" => db::task(&connection, id).map(|row| to_map(&row)),
         "member" => crate::people::member(&connection, id).map(|row| to_map(&row)),
+        "comment" => crate::comments::row(&connection, id).map(|row| to_map(&row)),
         "link" => db::item_link(&connection, id).map(|row| to_map(&row)),
         "outside" => db::outside_link(&connection, id).map(|row| to_map(&row)),
         _ => db::pins(&connection, None)
@@ -278,6 +280,11 @@ fn recreate(store: &ProjectStore, entity: &str, row: Value) -> Result<(), CoreEr
         "cycle" => db::upsert_cycle(&connection, &from_value::<Cycle>(row, "cycle")?),
         "module" => db::upsert_module(&connection, &from_value::<Module>(row, "module")?),
         "member" => crate::people::upsert_member(&connection, &from_value::<Member>(row, "person")?),
+        "comment" => {
+            let comment: CommentRow = from_value(row, "comment")?;
+            crate::comments::check_mine(&connection, &comment)?;
+            crate::comments::upsert(&connection, &comment)
+        }
         "pin" => {
             let pin: Pin = from_value(row, "pin")?;
             drop(connection);
@@ -332,7 +339,7 @@ fn resend_task(connection: &rusqlite::Connection, task: &TaskItem) -> Result<(),
     feed::record_set(connection, &target, "member_id", &Value::Null, &json!(task.assignee_id))
 }
 
-/// Links of `task_ids` went with them there; they go out after the tasks, so both ends are there.
+/// Links and comments of `task_ids` went with them there; they go out after the tasks, so both ends are there.
 fn resend_links(connection: &rusqlite::Connection, task_ids: &[&str]) -> Result<(), CoreError> {
     let mut sent = std::collections::HashSet::new();
     let links = task_ids.iter().map(|id| db::item_links(connection, Some(id))).collect::<Result<Vec<_>, _>>()?;
@@ -342,6 +349,10 @@ fn resend_links(connection: &rusqlite::Connection, task_ids: &[&str]) -> Result<
         feed::record_row(connection, &target, None, &link, &[])?;
     }
     for id in task_ids {
+        for comment in crate::comments::rows(connection, Some(id))? {
+            let target = Target { entity: "comment", id: &comment.id, project_id: &comment.project_id };
+            feed::record_row(connection, &target, None, &comment, &[])?;
+        }
         for link in db::outside_links(connection, Some(id), None)? {
             let project_id = db::task(connection, id)?.project_id;
             let target = Target { entity: "outside", id: &link.id, project_id: &project_id };

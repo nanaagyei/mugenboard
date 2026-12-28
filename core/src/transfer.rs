@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments;
+use crate::comments::{self, CommentRow};
 use crate::db;
 use crate::error::CoreError;
 use crate::model::{
@@ -21,11 +22,12 @@ const FORMAT: &str = "openboard";
 /// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks,
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
 /// version 13 History outcomes and outside links, version 14 archived modules,
-/// version 15 attachment metadata (files remain in `attachments/`), version 16 people, assignees, and who made a change.
+/// version 15 attachment metadata (files remain in `attachments/`), version 16 people, assignees, and who made a change,
+/// version 17 comments.
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 16;
+const VERSION: u32 = 17;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -96,6 +98,9 @@ struct ExportFile {
     /// Version 16: the projects' people. Which one is the reader is never in it.
     #[serde(default)]
     members: Vec<Member>,
+    /// Version 17: comments on tasks. What the reader has read is never in it.
+    #[serde(default)]
+    comments: Vec<CommentRow>,
 }
 
 pub(crate) fn export(connection: &Connection) -> Result<String, CoreError> {
@@ -150,6 +155,8 @@ fn build_export_file(connection: &Connection, only: Option<&str>) -> Result<Expo
         outside_links,
         attachments,
         members: people::members(connection, only)?,
+        // One from a project its task was in before names someone who isn't in this file.
+        comments: comments::rows(connection, None)?.into_iter().filter(|c| keep(&c.project_id)).collect(),
     })
 }
 
@@ -351,9 +358,12 @@ fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), Cor
         .chain(file.links.iter().map(|item| item.id.as_str()))
         .chain(file.outside_links.iter().map(|item| item.id.as_str()))
         .chain(file.members.iter().map(|item| item.id.as_str()))
+        .chain(file.comments.iter().map(|item| item.id.as_str()))
         .collect();
     let kept_projects: HashSet<&str> = file.projects.iter().map(|project| project.id.as_str()).collect();
-    for entity in ["project", "outside_link", "link", "pin", "task", "label", "cycle", "module", "lane", "member"] {
+    for entity in
+        ["project", "outside_link", "link", "pin", "comment", "task", "label", "cycle", "module", "lane", "member"]
+    {
         let sql = match entity {
             "project" => "SELECT id, id FROM project".to_string(),
             "link" => {
@@ -529,6 +539,11 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
             db::upsert_item_link(&transaction, link)?;
         }
     }
+    for comment in &file.comments {
+        if db::task(&transaction, &comment.task_id).is_ok() {
+            comments::upsert(&transaction, comment)?;
+        }
+    }
     // An outside link goes with its task; one whose task or outside item is taken here is dropped.
     for link in &file.outside_links {
         let Ok(connector) = normalize_agent(&link.connector) else { continue };
@@ -697,6 +712,9 @@ fn validate(file: &ExportFile) -> Result<(), CoreError> {
         if !member_ids.insert(member.id.as_str()) {
             return Err(CoreError::import(format!("Person id {} appears twice.", member.id)));
         }
+    }
+    for comment in &file.comments {
+        comments::checked_text(&comment.text).map_err(as_import_error)?;
     }
     let mut task_ids = HashSet::new();
     for task in &file.tasks {

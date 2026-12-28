@@ -188,6 +188,9 @@ fn board_without(store: &ProjectStore, project_id: &str, deleted: &[String]) -> 
                 "  {} {} | {} | {:?} | {labels:?} | {:?} | {:?}",
                 task.number, task.title, task.notes, task.priority, task.assignee_id, task.module_id
             ));
+            for one in store.comments(task.id.clone()).unwrap() {
+                seen.push(format!("    {}: {} {:?}", one.who, one.text, one.edited_at));
+            }
         }
     }
     let archived = store.archived_tasks(project_id.into()).unwrap();
@@ -275,7 +278,7 @@ fn everyone_ends_the_same(seeds: std::ops::RangeInclusive<u64>) {
             let tasks = store.tasks(project.clone()).unwrap();
             let task = tasks.get(route.roll(tasks.len())).cloned();
             let text = format!("{} {step}", NAMES[at]);
-            match (route.roll(19), task) {
+            match (route.roll(23), task) {
                 (0 | 1, _) => drop(add_task(store, &project, &text)),
                 (2 | 3, Some(task)) => drop(store.update_task(TaskItem { title: text, ..task }).unwrap()),
                 (4, Some(task)) => drop(store.update_task(TaskItem { notes: text, ..task }).unwrap()),
@@ -320,6 +323,15 @@ fn everyone_ends_the_same(seeds: std::ops::RangeInclusive<u64>) {
                 (17, _) if route.roll(2) == 0 => {
                     if let Some(module) = store.modules(project.clone()).unwrap().last() {
                         store.delete_module(module.id.clone()).unwrap();
+                    }
+                }
+                (19 | 20, Some(task)) => drop(store.add_comment(task.id, format!("{text} for @Ben")).unwrap()),
+                (21 | 22, Some(task)) => {
+                    let mine = store.comments(task.id).unwrap().into_iter().rfind(|one| one.is_mine);
+                    match mine {
+                        Some(one) if route.roll(3) == 0 => store.delete_comment(one.id).unwrap(),
+                        Some(one) => drop(store.edit_comment(one.id, text).unwrap()),
+                        None => {}
                     }
                 }
                 (18, _) => {
@@ -663,12 +675,12 @@ fn a_newer_mugen_can_share_with_an_older_one() {
     settle(&folder, &route, &number, 0);
     let [ama, ben, _] = NAMES.map(|name| folder.open(name));
     let first = ama.tasks(project.clone()).unwrap()[0].id.clone();
-    // Ben's Mugen knows comments. Ama's doesn't.
+    // Ben's Mugen knows reactions. Ama's doesn't.
     let line = {
         let conn = ben.connection();
         let me = saved(&conn, &number).unwrap().computer;
         let clock = format!("{:013}-0000-{me}", db::now_millis());
-        json!({"id": clock, "clock": clock, "at": 1, "device": me, "entity": "comment", "entity_id": first,
+        json!({"id": clock, "clock": clock, "at": 1, "device": me, "entity": "reaction", "entity_id": first,
                "project_id": project, "op": "create", "new": {"text": "Hello"}})
     };
     let conn = ama.connection();
@@ -693,4 +705,51 @@ fn one_engine_at_a_time() {
     assert!(engine(&again, &key, &route, &number).round().is_err());
     drop(held);
     engine(&again, &key, &route, &number).round().unwrap();
+}
+
+#[test]
+fn a_comment_is_its_authors_and_comes_back_with_its_task() {
+    let route = Memory::default();
+    let (folder, project, number, first) = pair(&route);
+    let [ama, ben, eve] = NAMES.map(|name| folder.open(name));
+    let hello = ama.add_comment(first.clone(), "Hello @Ben".into()).unwrap();
+    let gone = ben.add_comment(first.clone(), "Never mind".into()).unwrap();
+    settle(&folder, &route, &number, 0);
+    let told = ben.inbox_to_tell().unwrap();
+    assert_eq!((told.len(), told[0].what.as_str(), told[0].text.as_str()), (1, "mentioned you", "Hello @Ben"));
+    assert!(ben.inbox_to_tell().unwrap().is_empty() && eve.inbox_to_tell().unwrap().is_empty());
+    assert!(ben.edit_comment(hello.id.clone(), "Mine now".into()).is_err());
+    assert!(ben.delete_comment(hello.id.clone()).is_err());
+
+    // Ama deletes the task. What is written and changed meanwhile waits for it there.
+    ama.edit_comment(hello.id.clone(), "Hello again".into()).unwrap();
+    ama.delete_task(first.clone()).unwrap();
+    ben.delete_comment(gone.id.clone()).unwrap();
+    let late = eve.add_comment(first.clone(), "Still here?".into()).unwrap();
+    eve.edit_comment(late.id, "Is this still here?".into()).unwrap();
+    settle(&folder, &route, &number, 0);
+    ben.restore_task(first.clone()).unwrap();
+    settle(&folder, &route, &number, 0);
+    for store in [&ama, &ben, &eve] {
+        let texts: Vec<(String, String)> =
+            store.comments(first.clone()).unwrap().into_iter().map(|one| (one.who, one.text)).collect();
+        let expected = [("Ama", "Hello again"), ("Eve", "Is this still here?")];
+        assert_eq!(texts, expected.map(|(who, text)| (who.to_string(), text.to_string())));
+    }
+    // Nobody hears of a comment on a task they never knew.
+    let brief = add_task(&ben, &project, "Never sent");
+    ben.add_comment(brief.id.clone(), "Nor this".into()).unwrap();
+    ben.delete_task(brief.id).unwrap();
+    settle(&folder, &route, &number, 0);
+    // Whoever joins gets them all, and none of it is for them.
+    let zoe = folder.open("Zoe");
+    join(&engine(&ama, &key(), &route, &number), &zoe, &key(), &route);
+    settle(&folder, &route, &number, 0);
+    engine(&zoe, &key(), &route, &number).round().unwrap();
+    assert_eq!(zoe.comments(first).unwrap().len(), 2);
+    assert_eq!(
+        zoe.inbox().unwrap(),
+        crate::comments::Inbox { through: zoe.inbox().unwrap().through, ..Default::default() }
+    );
+    assert_eq!(zoe.tasks(project).unwrap().len(), 1);
 }

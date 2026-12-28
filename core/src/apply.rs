@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::clock::{Clock, is_device_id};
+use crate::comments::{self, CommentRow};
 use crate::db;
 use crate::error::CoreError;
 use crate::feed;
@@ -147,8 +148,8 @@ impl Line {
 }
 
 /// Every kind of item a change can be about.
-pub(crate) const KINDS: [&str; 11] =
-    ["project", "lane", "label", "cycle", "module", "member", "task", "assignee", "pin", "link", "outside"];
+pub(crate) const KINDS: [&str; 12] =
+    ["project", "lane", "label", "cycle", "module", "member", "task", "assignee", "comment", "pin", "link", "outside"];
 
 /// Keeps a line for after an update. Sent again, it's the same line.
 fn keep_waiting(conn: &Connection, id: &str, value: &Value) -> Result<(), CoreError> {
@@ -418,6 +419,7 @@ pub(crate) fn table(entity: &str) -> Result<&'static str, CoreError> {
         "member" => "member",
         // Whether a task has an assignee or not, there is something to set as long as it's here.
         "task" | "assignee" => "task",
+        "comment" => "comment",
         "pin" => "pin",
         "link" => "item_link",
         "outside" => "outside_link",
@@ -484,7 +486,7 @@ fn in_project(conn: &Connection, entity: &str, id: &str, project_id: &str) -> Re
 
 // MARK: Create
 
-fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), CoreError> {
+pub(crate) fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), CoreError> {
     let mut row = match &line.new {
         Value::Object(map) => map.clone(),
         _ => return Err(CoreError::invalid("The change has no item.")),
@@ -528,6 +530,11 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
             require_project(conn, &member.project_id)?;
             people::write_member(conn, &member)?;
             people::recognize_me(conn, &member)?;
+        }
+        "comment" => {
+            let comment: CommentRow = from_value(Value::Object(row), "comment")?;
+            db::task(conn, &comment.task_id)?;
+            comments::write(conn, &checked_comment(comment)?)?;
         }
         "link" => {
             let link: ItemLink = from_value(Value::Object(row), "link")?;
@@ -588,6 +595,10 @@ fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> Result<(), C
 fn checked_member(member: Member) -> Result<Member, CoreError> {
     let (name, icon) = (people::checked_name(&member.name)?, people::checked_icon(&member.icon)?);
     Ok(Member { name, icon, is_me: false, ..member })
+}
+
+fn checked_comment(comment: CommentRow) -> Result<CommentRow, CoreError> {
+    Ok(CommentRow { text: comments::checked_text(&comment.text)?, ..comment })
 }
 
 fn require_project(conn: &Connection, id: &str) -> Result<(), CoreError> {
@@ -706,6 +717,14 @@ pub(crate) fn set(conn: &Connection, line: &Line, summary: &mut Summary) -> Resu
             // Someone removed meanwhile is written all the same, so every device holds the same row;
             // an open task just doesn't show them (`TASK_COLUMNS`).
             people::write_assignee(conn, &task.id, member.as_deref())?;
+        }
+        "comment" => {
+            if !["text", "edited_at"].contains(&line.field.as_str()) {
+                return Err(CoreError::invalid("Of a comment only its text changes."));
+            }
+            let comment: CommentRow =
+                with_field(&comments::row(conn, &line.entity_id)?, &line.field, &line.new, "comment")?;
+            comments::write(conn, &checked_comment(comment)?)?;
         }
         "pin" => return Err(CoreError::invalid("A pin changes only by its order.")),
         "link" => return Err(CoreError::invalid("A link is removed and added, never changed.")),
@@ -1004,6 +1023,7 @@ pub(crate) fn row_map(conn: &Connection, entity: &str, id: &str) -> Result<Map<S
         "module" => to_map(&db::module(conn, id)?),
         "task" => to_map(&db::task(conn, id)?),
         "member" => to_map(&people::member(conn, id)?),
+        "comment" => to_map(&comments::row(conn, id)?),
         "assignee" => {
             let held: Option<String> = conn
                 .query_row("SELECT member_id FROM task_assignee WHERE task_id = ?1", [id], |row| row.get(0))
@@ -1026,6 +1046,10 @@ pub(crate) fn record(
     reason: &str,
 ) -> Result<(), CoreError> {
     if QUIET.with(std::cell::Cell::get) {
+        return Ok(());
+    }
+    // Comments are read where they are; History of the project says only what was turned away.
+    if line.entity == "comment" && outcome != "refused" {
         return Ok(());
     }
     if line.entity == "task" && line.op == "set" && ["status", "completed_at"].contains(&line.field.as_str()) {
