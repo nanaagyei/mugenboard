@@ -76,7 +76,9 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             Ok(Value::Null)
         }
         ["review", id] => {
-            let review = hub.review(newest(store, &hub, id)?.id)?;
+            // An agent that looks hasn't shown it to the person.
+            let run = newest(store, &hub, id)?.id;
+            let review = if require_terminal().is_ok() { hub.review(run)? } else { hub.look(&run)? };
             let mut value = serde_json::to_value(&review).unwrap_or_default();
             value["task"] = json!(id);
             if let Some(fields) = value.as_object_mut() {
@@ -97,7 +99,7 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             require_terminal()?;
             let run = newest(store, &hub, id)?;
             hub.run_checks(run.id.clone(), true)?;
-            Ok(json!(hub.review(run.id)?.checks))
+            Ok(json!(hub.look(&run.id)?.checks))
         }
         ["accept", id] => accept(store, &hub, id, None),
         ["accept", id, "--commit", message] => accept(store, &hub, id, Some(message.into())),
@@ -317,7 +319,7 @@ fn serve(store: &Arc<ProjectStore>, hub: &AgentHub) -> Result<Value, CoreError> 
 fn accept(store: &ProjectStore, hub: &AgentHub, id: &str, message: Option<String>) -> Result<Value, CoreError> {
     require_terminal()?;
     let run = newest(store, hub, id)?;
-    let left = if message.is_none() { hub.review(run.id.clone())?.uncommitted } else { 0 };
+    let left = if message.is_none() { hub.look(&run.id)?.uncommitted } else { 0 };
     let done = hub.accept(run.id, message)?;
     Ok(json!({ "id": id, "status": done.status.as_str(), "uncommitted_files": left }))
 }

@@ -64,7 +64,7 @@ extension SnapshotRunner {
             ], checks: [
                 AgentCheck(command: "npm test", state: .passed, output: "12 tests passed", seconds: 9),
                 AgentCheck(command: "npm run lint", state: .failed, output: "index.html: unused class", seconds: 2),
-            ], changedChecks: ["package.json"], uncommitted: 2, message: "Move the colors"
+            ], changedChecks: ["package.json"], uncommitted: 2, taskChanges: [], message: "Move the colors"
         ), lines: [
             AgentDiffLine(kind: .gap, number: 11, text: ""),
             AgentDiffLine(kind: .same, number: 11, text: "<head>"),
