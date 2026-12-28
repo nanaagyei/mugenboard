@@ -860,6 +860,18 @@ mod tests {
         assert_eq!((mine.len(), mine[0].id.as_str()), (1, other.id.as_str()));
     }
 
+    /// The line that says who is in it can't come before the project: it would be refused.
+    #[test]
+    fn whoever_makes_a_project_is_in_it_on_other_devices_too() {
+        let (a, b) = (store(), store());
+        a.set_profile(named("Ama")).unwrap();
+        let web = a.create_project("Web".into()).unwrap();
+        assert_eq!(sync(&a, &b).refused, 0);
+        assert_eq!(b.members(Some(web.id.clone())).unwrap()[0].name, "Ama");
+        let made = lines(&a).into_iter().find(|line| line["entity"] == "project").unwrap();
+        assert_eq!(made["member"], json!(a.members(Some(web.id)).unwrap()[0].id), "and is known to have made it");
+    }
+
     #[test]
     fn lines_a_device_may_not_send_are_refused() {
         let (a, b) = (store(), store());

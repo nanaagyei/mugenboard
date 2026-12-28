@@ -77,8 +77,10 @@ fn insert(
     new: &Value,
 ) -> Result<(), CoreError> {
     let Some(actor) = actor(conn) else { return Ok(()) };
-    // First, since a person can join the project with this change.
-    let author = people::author(conn, target.project_id, &actor)?;
+    // A person can join the project with this change, which comes first then. A new project is the
+    // exception: elsewhere nobody can be in it before it's there.
+    let is_new_project = target.entity == "project" && op == "create";
+    let author = if is_new_project { None } else { people::author(conn, target.project_id, &actor)? };
     let device = db::device_id(conn)?;
     let clock = db::next_clock(conn)?;
     conn.prepare_cached(
@@ -98,8 +100,10 @@ fn insert(
         old.to_string(),
         new.to_string()
     ])?;
+    let seq = conn.last_insert_rowid();
+    let author = if is_new_project { people::author(conn, target.project_id, &actor)? } else { author };
     if let Some(author) = author {
-        people::sign_last(conn, "feed", &author)?;
+        people::sign(conn, "feed", seq, &author)?;
     }
     bump_clock(conn, target.entity, target.id, &clock_key(op, field), &clock)
 }
@@ -272,14 +276,19 @@ pub(crate) fn record_order(
 }
 
 /// Which task changes `task_changes` reads.
+#[derive(Default)]
 pub(crate) struct TaskChanges<'a> {
     /// Rows after this one, oldest first. Without it, the newest rows.
     pub since: Option<i64>,
+    /// Only rows before this one.
+    pub before: Option<i64>,
     pub limit: u32,
     /// Empty for every project, and every actor.
     pub project_id: &'a str,
     pub actor: &'a str,
     pub not_actor: &'a str,
+    /// Only what this person did. Empty for everyone.
+    pub member_id: &'a str,
 }
 
 /// One change to a task, with raw values.
@@ -295,6 +304,9 @@ pub(crate) struct TaskRow {
     pub new: Value,
     /// The name of the person who made it, empty when that isn't known.
     pub person: String,
+    /// Their member id, empty too.
+    pub member_id: String,
+    pub clock: String,
 }
 
 /// Changes to the task fields people see, oldest first: not their order, nor what follows from
@@ -304,7 +316,10 @@ pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Ve
     let mut statement = conn.prepare_cached(&format!(
         "SELECT seq, at, actor, entity_id, project_id, op, field, old, new,
                 COALESCE((SELECT m.name FROM change_member c JOIN member m ON m.id = c.member_id
-                          WHERE c.kind = 'feed' AND c.seq = change_feed.seq), '')
+                          WHERE c.kind = 'feed' AND c.seq = change_feed.seq), ''),
+                COALESCE((SELECT c.member_id FROM change_member c
+                          WHERE c.kind = 'feed' AND c.seq = change_feed.seq), '') AS member,
+                clock
          FROM change_feed
          WHERE seq > ?1
            AND (entity = 'assignee' OR (entity = 'task'
@@ -313,9 +328,19 @@ pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Ve
            AND (?2 = '' OR project_id = ?2)
            AND (?3 = '' OR lower(actor) = lower(?3))
            AND (?4 = '' OR lower(actor) != lower(?4))
+           AND (?6 = '' OR member = ?6)
+           AND (?7 IS NULL OR seq < ?7)
          ORDER BY seq {order} LIMIT ?5",
     ))?;
-    let values = params![wanted.since.unwrap_or(0), wanted.project_id, wanted.actor, wanted.not_actor, wanted.limit];
+    let values = params![
+        wanted.since.unwrap_or(0),
+        wanted.project_id,
+        wanted.actor,
+        wanted.not_actor,
+        wanted.limit,
+        wanted.member_id,
+        wanted.before
+    ];
     let value = |text: String| serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
     let mut rows = statement
         .query_map(values, |row| {
@@ -330,6 +355,8 @@ pub(crate) fn task_changes(conn: &Connection, wanted: &TaskChanges) -> Result<Ve
                 old: value(row.get(7)?),
                 new: value(row.get(8)?),
                 person: row.get(9)?,
+                member_id: row.get(10)?,
+                clock: row.get(11)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

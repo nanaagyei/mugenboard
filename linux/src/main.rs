@@ -9,6 +9,7 @@ mod dialogs;
 mod due;
 mod icons;
 mod markdown;
+mod news;
 mod pages;
 mod panel;
 mod people;
@@ -32,6 +33,7 @@ use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
+use openboard_core::news::News;
 use openboard_core::share::app::{SharedProject, SharingHub};
 use openboard_core::{
     CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
@@ -57,6 +59,8 @@ pub enum View {
     Items,
     Modules,
     Labels,
+    /// What everyone did, for projects with others in them.
+    Activity,
     Archived,
 }
 
@@ -144,6 +148,11 @@ pub struct State {
     pub shared: Vec<SharedProject>,
     /// Moves when someone asks to join, which the store doesn't know.
     pub asked: u64,
+    /// What others changed in the open project since the person here last looked.
+    pub news: News,
+    /// The Activity page: whose changes, and how many it reads.
+    pub activity_of: Option<String>,
+    pub activity_rows: u32,
     pub selected: Option<String>,
     pub tab: Tab,
     pub sidebar: bool,
@@ -377,7 +386,8 @@ impl App {
         let links = self.store.outside_links(None, Some(CONNECTOR.into())).unwrap_or_default();
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
-        s.pins = self.store.pins(pid).unwrap_or_default();
+        s.pins = self.store.pins(pid.clone()).unwrap_or_default();
+        s.news = if pid.is_empty() { News::default() } else { news::load(self, &pid, s.selected.as_ref()) };
         s.runs = runs::load(self);
         s.asked = self.sharing.generation();
         s.shared = self.sharing.projects().unwrap_or_default();
@@ -485,6 +495,13 @@ impl App {
         self.refresh();
     }
 
+    /// Only a project with others in it has the page.
+    pub fn show_activity(self: &Rc<Self>) {
+        if news::has_activity(&self.st.borrow()) {
+            self.go(View::Activity);
+        }
+    }
+
     pub fn open_project(self: &Rc<Self>, pid: &str) {
         {
             let mut s = self.st.borrow_mut();
@@ -492,8 +509,9 @@ impl App {
                 s.pid = pid.to_string();
                 s.selected = None;
                 s.filter = Filter::default();
+                s.activity_of = None;
             }
-            if matches!(s.view, View::Archived | View::Home | View::Agents) {
+            if matches!(s.view, View::Archived | View::Home | View::Agents | View::Activity) {
                 s.view = View::Items;
             }
         }
@@ -910,6 +928,7 @@ fn build(application: &gtk::Application) {
             ("a", true, true, false) => dialogs::people::assign_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
             ("j", true, true, false) => a.go(View::Agents),
+            ("r", true, true, false) => a.show_activity(),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),

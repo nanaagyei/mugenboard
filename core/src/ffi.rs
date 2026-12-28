@@ -477,6 +477,15 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "set_assignee" => to_json(store.set_assignee(a.get("task_id")?, a.get("member_id")?)),
         "assign_to_me" => to_json(store.assign_to_me(a.get("task_id")?)),
         "my_tasks" => to_json(store.my_tasks()),
+        "news" => to_json(store.news(a.get("project_id")?)),
+        "see_news" => store.see_news(a.get("project_id")?, a.get("through")?).map(|_| json!(true)),
+        "see_task" => store.see_task(a.get("task_id")?).map(|_| json!(true)),
+        "activity" => to_json(store.activity(
+            a.get("project_id")?,
+            a.optional("member_id")?,
+            a.optional("before")?,
+            a.get("limit")?,
+        )),
 
         "lanes" => to_json(store.lanes(a.get("project_id")?)),
         "create_lane" => {
@@ -1331,6 +1340,13 @@ mod tests {
         assert_eq!(ok(call(&store, "remove_member", &json!({ "id": ben["id"] })))["state"], "removed");
         ok(call(&store, "return_member", &json!({ "id": ben["id"] })));
         ok(call(&store, "set_me", &json!({ "member_id": ben["id"] })));
+        let of = json!({ "project_id": project["id"], "limit": 50 });
+        let news = ok(call(&store, "news", &of));
+        assert_eq!((&news["summary"], &news["entries"]), (&json!(""), &json!([])));
+        ok(call(&store, "see_news", &json!({ "project_id": project["id"], "through": news["through"] })));
+        ok(call(&store, "see_task", &json!({ "task_id": task["id"] })));
+        let activity = ok(call(&store, "activity", &of));
+        assert_eq!((&activity["entries"][0]["who"], &activity["before"]), (&json!("Ama"), &Value::Null));
         let nobody = json!({ "task_id": task["id"], "member_id": null });
         assert!(ok(call(&store, "set_assignee", &nobody)).get("assignee_id").is_none());
     }

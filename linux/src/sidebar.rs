@@ -72,16 +72,21 @@ pub fn build(app: &A) {
         (View::Items, "layers", "Work items"),
         (View::Modules, "cube", "Modules"),
         (View::Labels, "tag", "Labels"),
+        (View::Activity, "clock", "Activity"),
     ];
     // A module or label row below is the selected one when the filter is just that row.
     let shortcut = s.modules.iter().any(|m| s.filter == Filter::module(&m.id))
         || s.labels.iter().any(|l| s.filter == Filter::label(&l.id));
     for (view, icon, title) in tabs {
         let is_global = matches!(view, View::Home | View::Agents);
-        if !is_global && s.pid.is_empty() {
+        if !is_global && s.pid.is_empty() || view == View::Activity && !crate::news::has_activity(&s) {
             continue;
         }
-        let waiting = s.runs.iter().filter(|run| view == View::Agents && run.needs_you).count();
+        let waiting = match view {
+            View::Agents => s.runs.iter().filter(|run| run.needs_you).count(),
+            View::Activity => s.news.entries.len(),
+            _ => 0,
+        };
         let waiting = if waiting > 0 { waiting.to_string() } else { String::new() };
         let a = app.clone();
         let tab = row(&ui::icon(icon), title, &waiting, s.view == view && !shortcut, move || a.go(view));

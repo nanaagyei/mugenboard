@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (151 feature rows; a cell's first
+Counts generated mechanically from the tables below (153 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 127 | 11 | 13 | 151 |
-| Windows | 118 | 25 | 8 | 151 |
-| Linux | 64 | 55 | 32 | 151 |
+| macOS | 127 | 11 | 15 | 153 |
+| Windows | 118 | 25 | 10 | 153 |
+| Linux | 66 | 55 | 32 | 153 |
 
 Headline gaps:
 
@@ -148,6 +148,8 @@ Headline gaps:
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
 | Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ✅ same as macOS | ✅ same as macOS |
 | My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ✅ a My tasks block | ✅ a My tasks block |
+| What others changed since you last looked: a summary above the page, a dot on changed items | ❌ CLI (`mugen news`) | ❌ CLI (`mugen news`) | ✅ on cards and rows; opening an item or marking all as read clears it |
+| Activity of a shared project by day, with a filter by person | ❌ | ❌ | ✅ Activity in the sidebar, Ctrl+Shift+R |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |
