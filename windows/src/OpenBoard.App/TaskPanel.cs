@@ -45,7 +45,7 @@ public sealed class TaskPanel
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
     private readonly ComboBox remind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly TimePicker remindAt = new() { MinWidth = 0 };
+    private readonly TimePicker remindAt = new TimePicker().Narrow();
     private readonly FrameworkElement remindRow;
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };

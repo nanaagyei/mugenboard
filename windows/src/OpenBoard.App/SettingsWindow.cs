@@ -469,8 +469,7 @@ public sealed class SettingsWindow : Window
     private FrameworkElement MorningReminder()
     {
         var saved = Model.ReminderSettings;
-        // Narrower than it comes, so the words beside it keep their room.
-        var time = new TimePicker { Time = TimeSpan.FromMinutes(saved.Minute), IsEnabled = saved.IsOn, MinWidth = 0, Width = 180 }.Id("setting-reminder-time", "Time of the reminder");
+        var time = new TimePicker { Time = TimeSpan.FromMinutes(saved.Minute), IsEnabled = saved.IsOn, Width = 180 }.Narrow().Id("setting-reminder-time", "Time of the reminder");
         var on = new ToggleSwitch { IsOn = saved.IsOn, OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-morning-reminder");
         void Save()
         {
