@@ -113,6 +113,15 @@ pub(crate) fn rows(conn: &Connection, task_id: Option<&str>) -> Result<Vec<Comme
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The time of a comment written now. Later than every comment that is there, so an answer stands below
+/// what it answers on every computer: within the same millisecond, or when the other clock is ahead.
+fn after_the_last(conn: &Connection, task_id: &str) -> Result<i64, CoreError> {
+    let last: Option<i64> = conn
+        .prepare_cached("SELECT MAX(created_at) FROM comment WHERE task_id = ?1")?
+        .query_row([task_id], |row| row.get(0))?;
+    Ok(db::now_millis().max(last.map_or(0, |last| last + 1)))
+}
+
 pub(crate) fn write(conn: &Connection, row: &CommentRow) -> Result<(), CoreError> {
     conn.prepare_cached(
         "INSERT INTO comment (id, project_id, task_id, member_id, actor, text, created_at, edited_at)
@@ -679,7 +688,7 @@ impl ProjectStore {
         let new = CommentRow {
             id: db::new_id(),
             text: to_stored(&checked_text(&text)?, &members, "")?,
-            created_at: db::now_millis(),
+            created_at: after_the_last(&transaction, &task_id)?,
             edited_at: None,
             project_id: task.project_id,
             task_id,
