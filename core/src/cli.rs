@@ -28,6 +28,9 @@ pub fn run(mut args: Vec<String>) -> i32 {
         Command::Refused(message) => return fail(&message),
         _ => {}
     }
+    if let Some(file) = started_by_app(&command, std::env::var_os("OPENBOARD_CONNECTOR").is_some()) {
+        return crate::agents::command::open(file).map_or_else(|error| fail(&error.to_string()), |()| 0);
+    }
     // The app creates the store; an agent pointed at a missing file is most likely a typo.
     if !std::path::Path::new(&store_path).exists() {
         return fail(&format!("No Mugen data at {store_path}. Open the app once, or pass --store <path>."));
@@ -158,6 +161,18 @@ fn running_connector(store_path: &str) -> Result<Option<crate::connector::Manife
         crate::CoreError::InvalidInput { message: format!("OPENBOARD_CONNECTOR names '{id}', which isn't installed.") }
     })?;
     Ok(Some(installed.manifest))
+}
+
+/// The file of `agents open FILE`, which a terminal runs for the app. The file says which store it's
+/// for, and the usual one may not be there. A connector's call goes on to its checks.
+fn started_by_app(command: &Command, by_connector: bool) -> Option<&str> {
+    match command {
+        Command::Agents(words) if !by_connector => match &words[..] {
+            [open, file] if open == "open" => Some(file),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn check_command(manifest: &crate::connector::Manifest, command: &Command) -> Result<(), crate::CoreError> {
@@ -316,6 +331,20 @@ fn fail(message: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_started_agent_opens_without_the_usual_store() {
+        let command = |words: &[&str]| {
+            agent::parse_command(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>()).unwrap()
+        };
+        let open = command(&["agents", "open", "/tmp/start.json"]);
+        assert_eq!(started_by_app(&open, false), Some("/tmp/start.json"));
+        assert_eq!(started_by_app(&open, true), None);
+        assert_eq!(started_by_app(&command(&["agents", "runs"]), false), None);
+        assert_eq!(started_by_app(&command(&["agents", "stop", "WEB-1"]), false), None);
+    }
+
     #[test]
     fn the_default_store_is_in_the_platform_data_folder() {
         let path = super::default_store_path();
