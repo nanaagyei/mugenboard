@@ -14,6 +14,19 @@ namespace OpenBoard.App;
 public static class Ui
 {
     public static bool IsDark { get; set; }
+
+    /// <summary>Lets a time picker be as narrow as its place. The button inside has a smallest width of its
+    /// own (242), so a narrower picker cuts AM and PM off. The button is there once the picker has a size.</summary>
+    public static TimePicker Narrow(this TimePicker picker)
+    {
+        picker.MinWidth = 0;
+        picker.SizeChanged += (_, _) =>
+        {
+            if (Presenter.FindNamedDescendant(picker, "FlyoutButton") is { } button) button.MinWidth = 0;
+        };
+        return picker;
+    }
+
     private static readonly Windows.UI.ViewManagement.AccessibilitySettings Accessibility = new();
     public static string? OverlayTint { get; set; }
     public static bool UsesTintedOverlays => OverlayTint is not null && !Accessibility.HighContrast;
