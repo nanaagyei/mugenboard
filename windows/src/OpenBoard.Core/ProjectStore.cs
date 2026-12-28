@@ -36,6 +36,20 @@ public sealed class ProjectStore : IDisposable
     /// A quick call on the agent hub; the ones that start programs or ask Git go through `RunAsync`.
     public T Agents<T>(string operation, object? args = null) => Call<T>("agent_" + operation, args);
 
+    /// A quick call on the sharing hub; the ones that run Git go through `RunAsync`.
+    public T Sharing<T>(string operation, object? args = null) => Call<T>("share_" + operation, args);
+
+    public Profile Profile() => Call<Profile>("profile", null);
+    public Profile SetProfile(Profile profile) => Call<Profile>("set_profile", new { profile });
+    public List<Member> Members(string? projectId) => Call<List<Member>>("members", new { project_id = projectId });
+    public Member AddMember(string projectId, string name) => Call<Member>("add_member", new { project_id = projectId, name });
+    public Member UpdateMember(Member member) => Call<Member>("update_member", new { member });
+    public Member RemoveMember(string id) => Call<Member>("remove_member", new { id });
+    public Member ReturnMember(string id) => Call<Member>("return_member", new { id });
+    public Member SetMe(string memberId) => Call<Member>("set_me", new { member_id = memberId });
+    public TaskItem SetAssignee(string taskId, string? memberId) => Call<TaskItem>("set_assignee", new { task_id = taskId, member_id = memberId });
+    public TaskItem AssignToMe(string taskId) => Call<TaskItem>("assign_to_me", new { task_id = taskId });
+
     private sealed record JobState
     {
         public bool Done { get; init; }

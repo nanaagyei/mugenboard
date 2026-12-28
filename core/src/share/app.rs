@@ -1,4 +1,4 @@
-//! Sharing as an app shows it: one object for the Mac and Linux screens, and the words they share.
+//! Sharing as an app shows it: one object for the screens of the three apps, and the words they share.
 //! Calls that reach the network take their time and open a store of their own; an app makes them off
 //! its main thread.
 
@@ -15,7 +15,8 @@ use crate::store::ProjectStore;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum SharingState {
     UpToDate,
     /// Changes wait to be sent, or it wasn't checked yet.
@@ -28,7 +29,7 @@ pub enum SharingState {
 }
 
 /// A project that is shared from this computer, or that it asked to join.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharedProject {
     pub number: String,
     /// Nothing until it has arrived.
@@ -53,7 +54,7 @@ pub struct SharedProject {
     pub asking: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingPerson {
     /// Their member id in the project.
     pub id: String,
@@ -62,7 +63,7 @@ pub struct SharingPerson {
     pub computers: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingInvitation {
     pub id: String,
     /// Whose computer it is for, by member id; nothing for someone new.
@@ -71,14 +72,14 @@ pub struct SharingInvitation {
     pub ends: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingPeople {
     pub people: Vec<SharingPerson>,
     pub invitations: Vec<SharingInvitation>,
 }
 
 /// Someone who asks to join.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingRequest {
     /// Can be empty when this computer can't read it.
     pub name: String,
@@ -92,7 +93,7 @@ pub struct SharingRequest {
 }
 
 /// What an invitation says it is, before anything is asked.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingLink {
     /// Both can be empty.
     pub project: String,
@@ -102,7 +103,7 @@ pub struct SharingLink {
 }
 
 /// Something two people changed at the same time.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SharingClash {
     /// As in History.
     pub field: String,
@@ -140,6 +141,13 @@ pub struct SharingHub {
 impl SharingHub {
     fn with(hub: ShareHub, store: Arc<ProjectStore>, path: String) -> Arc<Self> {
         Arc::new(Self { hub, store, path, requests: Arc::default(), watcher: Mutex::default() })
+    }
+
+    /// Keeps everything in this folder, keys included, and asks nothing of GitHub.
+    #[cfg(test)]
+    pub(crate) fn in_folder(folder: &std::path::Path, store: Arc<ProjectStore>, path: String) -> Arc<Self> {
+        let http = crate::github::http::Http::new("http://127.0.0.1:9", "http://127.0.0.1:9", false);
+        Self::with(ShareHub::at(folder, http), store, path)
     }
 
     fn own_store(&self) -> Result<Arc<ProjectStore>, CoreError> {

@@ -6,7 +6,8 @@ namespace OpenBoard.App;
 
 public static class IconPicker
 {
-    public static FrameworkElement Build(MainWindow shell, Project project, Action<string> pick, bool compact = false)
+    public static FrameworkElement Build(MainWindow shell, Project project, Action<string> pick, bool compact = false,
+        bool onlyEmoji = false)
     {
         var current = project.Icon;
         var iconTiles = new Dictionary<string, FrameworkElement>(StringComparer.OrdinalIgnoreCase);
@@ -113,7 +114,8 @@ public static class IconPicker
             symbols.Visibility = showsEmoji ? Visibility.Collapsed : Visibility.Visible;
         }
         tabs.SelectionChanged += (_, _) => ShowTab();
-        tabs.SelectedItem = ProjectIcons.IsEmoji(current) ? emojiTab : iconTab;
+        tabs.SelectedItem = onlyEmoji || ProjectIcons.IsEmoji(current) ? emojiTab : iconTab;
+        if (onlyEmoji) tabs.Items.Remove(iconTab);
         ShowTab();
         Select();
 

@@ -1,12 +1,16 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using OpenBoard.Core;
 
 namespace OpenBoard.App;
 
-public static class Program
+public static partial class Program
 {
     public static Launch Launch { get; private set; } = null!;
+
+    /// The `mugen://` link this was started with, when no window could take it.
+    public static string? Link { get; private set; }
 
     [STAThread]
     public static int Main(string[] args)
@@ -14,6 +18,13 @@ public static class Program
         Launch = Launch.FromEnvironment();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log($"fatal: {e.ExceptionObject}");
         Log("starting");
+        if (args.FirstOrDefault(LinkDoor.IsLink) is { } link)
+        {
+            // Whoever clicked the link let this program come to the front; the open window needs that.
+            AllowSetForegroundWindow(-1);
+            if (Task.Run(() => LinkDoor.Send(Launch.StorePath, link)).GetAwaiter().GetResult()) return 0;
+            Link = link;
+        }
         try
         {
             WinRT.ComWrappersSupport.InitializeComWrappers();
@@ -30,6 +41,16 @@ public static class Program
         }
         return 0;
     }
+
+    public static void BringToFront(Window window) => SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(int process);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint window);
 
     public static void Log(string line)
     {

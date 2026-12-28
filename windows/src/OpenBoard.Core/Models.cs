@@ -166,6 +166,8 @@ public sealed record TaskItem
     public string? CycleId { get; set; }
     public string? ModuleId { get; set; }
     public long? ArchivedAt { get; set; }
+    /// The member of its project it's assigned to. Only `SetAssignee` and `AssignToMe` change it.
+    public string? AssigneeId { get; set; }
     /// The agent that holds the work item or held it last, like "claude". Only the claim and
     /// release calls change it and `AgentSession`; saving a task leaves them alone.
     public string Agent { get; set; } = "";
@@ -191,6 +193,8 @@ public sealed record TaskChange
     public string OldValue { get; set; } = "";
     public string NewValue { get; set; } = "";
     public string Actor { get; set; } = "";
+    /// Who made it, for people: "Ama", "Claude for Ama", or the actor when no person is known.
+    public string Who { get; set; } = "";
     /// What became of a change from another device: "applied", or "older" and "refused", which weren't written. Empty for one made here.
     public string Outcome { get; set; } = "";
 

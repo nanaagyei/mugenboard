@@ -68,6 +68,7 @@ public enum Presentation
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
     StartAgent, AgentReview, StopAgent,
+    AskName, Sharing,
 }
 
 public interface IPager
@@ -129,6 +130,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         Connectors = new ConnectorsModel(store, message => ErrorMessage = message);
         GitHub = new GitHubModel(store);
         Agents = new AgentsModel(store);
+        Sharing = new SharingModel(store);
         Projects = Attempt(() => store.Projects(false)) ?? new List<Project>();
         IndexProjects();
         var last = settings.String(SettingKey.LastProjectId);
@@ -498,6 +500,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
 
     public void ReloadTasks()
     {
+        ReloadPeople();
         cachedLabelsByProject.Clear();
         cachedModulesByProject.Clear();
         if (destination.ProjectId is { } id)
@@ -533,6 +536,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
         ReloadGitHub();
         Agents.ReloadRuns();
+        Sharing.Reload();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
         Changed(nameof(ShowsInspector));
@@ -575,13 +579,14 @@ public sealed partial class AppModel : INotifyPropertyChanged
         Changed("Filters");
     }
 
-    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || ModuleFilter is not null;
+    public bool HasActiveFilters => PriorityFilter.Count > 0 || LabelFilter.Count > 0 || KindFilter.Count > 0 || PersonFilter.Count > 0 || ModuleFilter is not null;
 
     public void ClearFilters()
     {
         priorityFilter = new();
         labelFilter = new();
         kindFilter = new();
+        personFilter = new();
         moduleFilter = null;
         FiltersChanged();
     }
@@ -591,6 +596,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (PriorityFilter.Count > 0 && !PriorityFilter.Contains(task.Priority)) return false;
         if (LabelFilter.Count > 0 && !task.LabelIds.Any(LabelFilter.Contains)) return false;
         if (KindFilter.Count > 0 && !KindFilter.Contains(task.Kind)) return false;
+        if (PersonFilter.Count > 0 && !PersonFilter.Contains(task.AssigneeId ?? "")) return false;
         if (ModuleFilter is { } module && task.ModuleId != module) return false;
         return true;
     }
@@ -860,6 +866,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : TaskStartingAgent is not null ? Presentation.StartAgent
         : RunBeingReviewed is not null ? Presentation.AgentReview
         : RunBeingStopped is not null ? Presentation.StopAgent
+        : TaskWaitingForName is not null ? Presentation.AskName
+        : SharingSheet is not null ? Presentation.Sharing
         : null;
 
     private bool isClosingPresentations;
@@ -894,6 +902,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.StartAgent) TaskStartingAgent = null;
             if (kept != Presentation.AgentReview) RunBeingReviewed = null;
             if (kept != Presentation.StopAgent) RunBeingStopped = null;
+            if (kept != Presentation.AskName) TaskWaitingForName = null;
+            if (kept != Presentation.Sharing) SharingSheet = null;
         }
         finally
         {
@@ -928,6 +938,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
         TaskStartingAgent = null;
         RunBeingReviewed = null;
         RunBeingStopped = null;
+        TaskWaitingForName = null;
+        SharingSheet = null;
         Changed(nameof(OpenPresentation));
     }
 

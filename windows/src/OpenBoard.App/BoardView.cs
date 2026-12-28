@@ -425,7 +425,7 @@ public sealed class BoardView
             .Append('|').Append(density).Append('|').Append(Settings.Choice(SettingKey.CardStyle, CardStyle.Glass))
             .Append('|').Append(Settings.Bool(SettingKey.ShowTaskId)).Append(Settings.Bool(SettingKey.ShowPriority))
             .Append(Settings.Bool(SettingKey.ShowDueDate)).Append(Settings.Bool(SettingKey.ShowLabels))
-            .Append(Settings.Bool(SettingKey.ShowModule)).Append(Ui.IsDark).Append('|').Append(Ui.AccentColor)
+            .Append(Settings.Bool(SettingKey.ShowModule)).Append(Settings.Bool(SettingKey.ShowAssignee)).Append(Ui.IsDark).Append('|').Append(Ui.AccentColor)
             .Append('|').Append(adding).Append('|').Append(onTop).Append('|').Append(hidden)
             .Append('|').Append(Model.HasActiveFilters).Append('|').Append(Model.RenamingTaskId)
             .Append('|').Append(Model.SelectedTaskId).Append('|').Append(tasks.Count).Append(':');
@@ -435,6 +435,7 @@ public sealed class BoardView
                 .Append(task.Priority).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
                 .Append(Model.GitHubOf(task)?.Chip).Append(Model.GitHubOf(task)?.Pull?.Title).Append(':')
                 .Append(Model.Agents.Current(task)?.Chip(DateTimeOffset.Now)).Append(Model.Agents.Current(task)?.Gist).Append(':')
+                .Append(Model.AssigneeOf(task)).Append(':')
                 .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':');
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
@@ -1160,12 +1161,14 @@ public sealed class BoardView
 
         var column = new StackPanel { Spacing = density.Spacing() };
         var showsId = Settings.Bool(SettingKey.ShowTaskId);
-        if (showsId || showsPriority)
+        var assignee = Settings.Bool(SettingKey.ShowAssignee) ? Model.AssigneeOf(task) : null;
+        if (showsId || showsPriority || assignee is not null)
         {
             var left = showsId
                 ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary))
                 : new Grid();
-            var right = showsPriority ? Parts.PriorityIcon(task.Priority, 12, isDone) : null;
+            var right = Ui.Row(6, showsPriority ? Parts.PriorityIcon(task.Priority, 12, isDone) : null,
+                assignee is null ? null : PersonParts.Assignee(assignee, 18));
             column.Children.Add(Ui.Columns("*,auto", left, right));
         }
         if (!isGhost && !preview && Model.RenamingTaskId == task.Id)

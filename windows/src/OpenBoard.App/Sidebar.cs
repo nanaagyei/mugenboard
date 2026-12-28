@@ -187,6 +187,7 @@ public sealed class SidebarView
             .Append('|').Append(Model.RenamingProjectId)
             .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
+            .Append('|').Append(SharingSignature())
             .Append('|').Append(Model.ModuleFilter).Append('|');
         foreach (var lf in Model.LabelFilter.OrderBy(id => id, StringComparer.Ordinal)) parts.Append(lf).Append(',');
         parts.Append('|');
@@ -209,12 +210,23 @@ public sealed class SidebarView
         return parts.ToString();
     }
 
+    /// What the People row and the marks of shared projects show.
+    private string SharingSignature() => string.Join(';', Model.Sharing.Projects.Select(one =>
+        $"{one.ProjectId}:{one.Number}:{one.Line}:{one.Words}:{one.State}:{one.DisplayName}:"
+        + string.Concat(Model.People.Where(member => one.People.Contains(member.Id)).Select(member => $"{member.Name}{member.Color}{member.Icon}{member.IsMe}"))));
+
     private int AgentsWaiting => Model.Agents.Runs.Count(run => run.NeedsYou);
 
     private void RenderHome()
     {
         homeArea.Children.Clear();
         homeArea.Children.Add(NavItem("", "Home", Model.Destination.IsHome, () => Model.Destination = Destination.Home, "sidebar-home"));
+        // Asked for, and not here yet.
+        foreach (var asked in Model.Sharing.Joining)
+        {
+            homeArea.Children.Add(NavItem(PersonParts.Glyph, $"Joining {asked.DisplayName}", false,
+                () => Model.SharingSheet = new SharingSheet.Joining(asked.Number), "sidebar-joining").Tip(asked.Line));
+        }
         // A list of agents is of use once one was started, or while its page is open.
         if (Model.Agents.Runs.Count == 0 && !Model.Destination.IsAgents) return;
         var waiting = AgentsWaiting;
@@ -287,6 +299,11 @@ public sealed class SidebarView
                 Model.Destination = Destination.Project(project.Id);
                 Model.ProjectTab = tab;
             }, $"sidebar-tab-{AppSettings.RawValue(tab)}"));
+        }
+        if (Model.Sharing.Of(project.Id) is { } shared)
+        {
+            column.Children.Add(NavItem(PersonParts.Glyph, "People", false, () => Model.SharingSheet = new SharingSheet.People(project), "sidebar-people",
+                Ui.Row(6, shared.State == SharingState.Attention ? SharingParts.Icon(shared, 13) : null, PersonParts.Faces(Model, shared, 18, secondaryInk))).Tip(shared.Line));
         }
         var pinned = Model.PinnedItems(project.Id);
         if (pinned.Count > 0)
@@ -559,9 +576,18 @@ public sealed class SidebarView
                 Fill = tertiaryInk,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            var content = isCurrent
+            var shared = Model.Sharing.Of(project.Id);
+            // A small mark on the ones that are shared.
+            FrameworkElement Marked(FrameworkElement graphic)
+            {
+                if (shared is null) return graphic;
+                var mark = Ui.Dot(shared.State == SharingState.Attention ? Ui.Token("orange") : Ui.AccentColor, 6)
+                    .Align(HorizontalAlignment.Right, VerticalAlignment.Bottom);
+                return new Grid { Width = 20, Height = 20, Children = { graphic.Center(), mark } };
+            }
+            var content = Marked(isCurrent
                 ? Parts.ProjectIcon(targetProject, 15, dotWhenEmpty: true, foreground: primaryInk)
-                : DotGraphic();
+                : DotGraphic());
             var button = new Button
             {
                 Content = content,
@@ -571,13 +597,13 @@ public sealed class SidebarView
                 Background = isCurrent ? subtleFill : Ui.Transparent,
                 BorderBrush = Ui.Transparent,
                 CornerRadius = new CornerRadius(16),
-            }.Tip(project.Name).Id($"spacebar-project-{project.Key}", project.Name);
+            }.Tip(shared is null ? project.Name : $"{project.Name}. Shared. {shared.Line}").Id($"spacebar-project-{project.Key}", project.Name);
             if (!isCurrent)
             {
                 button.PointerEntered += (_, _) =>
-                    button.Content = Parts.ProjectIcon(targetProject, 15, dotWhenEmpty: true, foreground: secondaryInk);
+                    button.Content = Marked(Parts.ProjectIcon(targetProject, 15, dotWhenEmpty: true, foreground: secondaryInk));
                 button.PointerExited += (_, _) =>
-                    button.Content = DotGraphic();
+                    button.Content = Marked(DotGraphic());
             }
             var id = project.Id;
             EnableProjectDrag(dots, button, id);

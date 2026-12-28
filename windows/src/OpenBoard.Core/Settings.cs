@@ -16,6 +16,9 @@ public static class SettingKey
     public const string ShowDueDate = "showDueDate";
     public const string ShowLabels = "showLabels";
     public const string ShowModule = "showModule";
+    public const string ShowAssignee = "showAssignee";
+    /// Whether Mugen opens `mugen://` links.
+    public const string OpensLinks = "opensLinks";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
@@ -92,6 +95,7 @@ public static class BoardSettings
         SettingKey.ShowDueDate,
         SettingKey.ShowLabels,
         SettingKey.ShowModule,
+        SettingKey.ShowAssignee,
         SettingKey.ShowBacklogColumn,
         SettingKey.DoneDisplay,
         SettingKey.WorkLayout,
@@ -118,6 +122,8 @@ public sealed class AppSettings
         [SettingKey.ShowDueDate] = true,
         [SettingKey.ShowLabels] = true,
         [SettingKey.ShowModule] = true,
+        [SettingKey.ShowAssignee] = true,
+        [SettingKey.OpensLinks] = true,
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",

@@ -364,6 +364,7 @@ public sealed class ProjectView
 
         var actions = Ui.Row(compact ? 6 : 8);
         actions.VerticalAlignment = VerticalAlignment.Center;
+        if (SharingParts.Header(Model, project, compact) is { } people) actions.Children.Add(people);
         switch (tab)
         {
             case ProjectTab.Overview:
@@ -452,6 +453,13 @@ public sealed class ProjectView
             () => Model.LabelFilter, next => Model.LabelFilter = next, enabled: Model.Labels.Count > 0, itemGroup: "label"));
         bar.Children.Add(FilterDivider());
         bar.Children.Add(ModuleFilterButton());
+        if (Model.SelectedProject is { } project && Model.ShowsPeople(project.Id))
+        {
+            bar.Children.Add(FilterDivider());
+            bar.Children.Add(MultiFilter("Assignee", "\uE77B", "assignee",
+                Model.PeopleIn(project.Id).Select(member => (member.IsMe ? $"{member.Name} (you)" : member.Name, member.Id)).Append(("No one", "")),
+                () => Model.PersonFilter, next => Model.PersonFilter = next, enabled: true));
+        }
 
         return new Border
         {
@@ -751,6 +759,7 @@ public sealed class ProjectView
         (SettingKey.ShowDueDate, "Due date"),
         (SettingKey.ShowLabels, "Labels"),
         (SettingKey.ShowModule, "Module"),
+        (SettingKey.ShowAssignee, "Assignee"),
     };
 
 
@@ -990,6 +999,7 @@ public sealed class ProjectView
         if (GitHubParts.Chip(Model.GitHubOf(task)) is { } gitHub) chips.Children.Add(gitHub);
         if (AgentParts.Chip(Model.Agents.Current(task)) is { } agentRun) chips.Children.Add(agentRun);
         else if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
+        if (Model.AssigneeOf(task) is { } assignee) chips.Children.Add(PersonParts.Assignee(assignee, 20).Id($"assignee-{Model.Identifier(task)}"));
         var layout = Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban);
         FrameworkElement title;
         if (interactive && ListRenameSession.CanStart(Model.ProjectTab, layout) && Model.RenamingTaskId == task.Id) title = TitleField(task);

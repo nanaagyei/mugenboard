@@ -92,7 +92,7 @@ public static class Dialogs
         return style;
     }
 
-    private static void ConfirmInline(Button anchor, string title, string message, string confirm, Action action)
+    internal static void ConfirmInline(Button anchor, string title, string message, string confirm, Action action)
     {
         var flyout = new Flyout();
         var button = new Button { Content = confirm, Style = DangerButtonStyle(), HorizontalAlignment = HorizontalAlignment.Right }.Id("inline-confirm");

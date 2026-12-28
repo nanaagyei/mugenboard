@@ -125,6 +125,7 @@ public sealed class MainWindow : Window
     private bool shownInspector;
     private SettingsWindow? settingsWindow;
     private AgentsView? agentsView;
+    private readonly LinkDoor links;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
     private Windows.Foundation.TypedEventHandler<object, WindowEventArgs>? hiddenSecondaryClosedHandler;
@@ -180,6 +181,8 @@ public sealed class MainWindow : Window
             model.PollOutsideChanges();
             model.Connectors.Poll();
             model.Agents.Watch();
+            model.Sharing.Poll();
+            model.OfferLink();
             // In Settings the question is on the connector's row already.
             if (settingsWindow is null) model.OfferConnectorQuestion();
         };
@@ -191,6 +194,11 @@ public sealed class MainWindow : Window
         if (!launch.IsTest) RunBackup();
         model.Connectors.Changed += Sidebar.ConnectorsChanged;
         model.Connectors.Start();
+        // Until something is shared this reaches nothing.
+        model.Sharing.Changed += Invalidate;
+        try { model.Sharing.Start(); }
+        catch (CoreException error) { Program.Log(error.Message); }
+        links = new LinkDoor(model.StorePath, link => DispatcherQueue.TryEnqueue(() => OpenLink(link)));
         var agentsShown = model.Agents.Revision;
         model.Agents.Changed += () =>
         {
@@ -209,6 +217,7 @@ public sealed class MainWindow : Window
             sidebarMotion.Stop();
             inspectorMotion.Stop();
             settingsWindow?.Close();
+            links.Dispose();
             // Last, after what was still being typed in Settings is saved.
             try { model.Connectors.Stop(); }
             catch (CoreException error) { Program.Log(error.Message); }
@@ -977,6 +986,20 @@ public sealed class MainWindow : Window
         private Action? callback = onDispose;
         public void Dispose() => Interlocked.Exchange(ref callback, null)?.Invoke();
     }
+
+    /// Shows what a `mugen://` link is for, in front of whatever it was clicked in.
+    internal void OpenLink(string link)
+    {
+        if (!Model.OpenLink(link)) return;
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } minimized) minimized.Restore();
+        Activate();
+        Program.BringToFront(this);
+    }
+
+    /// Who the selected item goes to, as a menu beside the page.
+    internal void ShowAssign(TaskItem task) =>
+        Ui.Menu(PersonParts.AssignItems(Model, task).ToArray()).ShowAt(taskPanel?.Element is { Visibility: Visibility.Visible } panel ? panel : pageCard,
+            new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top });
 
     public void OpenSettings()
     {

@@ -169,6 +169,8 @@ public static class Parts
             Ui.Item("Edit Theme…", () => model.EditTheme(project), "", "project-menu-theme"),
             Ui.Item("Project Settings…", () => model.ProjectBeingEdited = project, "", "project-menu-settings"),
             Ui.Item("Git Repository…", () => _ = GitDialogs.Repository(shell, project), "", "project-menu-repository"),
+            Ui.Item("People…", () => model.SharingSheet = new SharingSheet.People(project), PersonParts.Glyph, "project-menu-people"),
+            model.IsShared(project) ? null : Ui.Item("Share Project…", () => model.ShowSharing(project), "\uE72D", "project-menu-share"),
             Ui.Item("GitHub…", () => model.ShowGitHub(project), GitHubParts.Glyph, "project-menu-github"),
             Ui.Separator(),
             Ui.Item("New Module…", () => model.NewModule(project), "", "project-menu-module"),
@@ -178,7 +180,7 @@ public static class Parts
             Ui.Item("Manage Projects…", () => model.IsManagingProjects = true, "", "project-menu-manage"),
             Ui.Separator(),
             Ui.Item("Archive", () => model.ArchiveProject(project), "", "project-menu-archive"),
-            Ui.Item("Delete…", () => model.ProjectPendingDeletion = project, "", "project-menu-delete"));
+            Ui.Item("Delete…", () => model.RequestDelete(project), "", "project-menu-delete"));
     }
 
     public static MenuFlyout TaskMenu(MainWindow shell, TaskItem task) =>
@@ -214,6 +216,7 @@ public static class Parts
             }, "", "task-menu-copy-id"),
             Ui.Separator(),
             status, priority, kind, labelMenu,
+            Ui.Submenu("Assign To", PersonParts.Glyph, PersonParts.AssignItems(model, task).ToArray()),
             Ui.Separator(),
             Ui.Item(pinned ? "Unpin from Sidebar" : "Pin to Sidebar", () =>
             {

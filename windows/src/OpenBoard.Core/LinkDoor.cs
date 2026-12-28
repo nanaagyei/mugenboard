@@ -1,0 +1,94 @@
+using System.IO.Pipes;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace OpenBoard.Core;
+
+/// Where the open window takes `mugen://` links from a Mugen that was started with one, so an
+/// invitation opens in the window that is there. Only this person's programs can reach it, and a link
+/// is only ever shown.
+public sealed class LinkDoor : IDisposable
+{
+    /// An invitation is far shorter.
+    private const int Longest = 8 * 1024;
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
+
+    private readonly CancellationTokenSource stop = new();
+
+    /// `opened` is called on another thread.
+    public LinkDoor(string storePath, Action<string> opened) => _ = Listen(Name(storePath), opened);
+
+    public static bool IsLink(string text) => text.StartsWith("mugen:", StringComparison.OrdinalIgnoreCase);
+
+    /// One for each store: a test run and the real board don't hear each other.
+    private static string Name(string storePath)
+    {
+        var path = Path.GetFullPath(storePath);
+        if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
+        return "mugen-links-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..24];
+    }
+
+    private async Task Listen(string name, Action<string> opened)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(stop.Token);
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                patience.CancelAfter(Patience);
+                if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) continue;
+                opened(link);
+                await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Someone who said nothing in time, or the window is closing.
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Another window of the same board listens, or whoever called has gone.
+                try { await Task.Delay(TimeSpan.FromSeconds(1), stop.Token); }
+                catch (OperationCanceledException) { }
+            }
+        }
+    }
+
+    private static async Task<string?> ReadLine(Stream pipe, CancellationToken cancel)
+    {
+        var line = new MemoryStream();
+        var part = new byte[1024];
+        while (line.Length <= Longest)
+        {
+            var count = await pipe.ReadAsync(part, cancel);
+            if (count == 0) return null;
+            var end = Array.IndexOf(part, (byte)'\n', 0, count);
+            line.Write(part, 0, end < 0 ? count : end);
+            if (end >= 0) return Encoding.UTF8.GetString(line.ToArray());
+        }
+        return null;
+    }
+
+    /// Hands a link to the window that has this board open. False when there is none.
+    public static async Task<bool> Send(string storePath, string link)
+    {
+        if (link.Contains('\n') || Encoding.UTF8.GetByteCount(link) > Longest) return false;
+        try
+        {
+            using var patience = new CancellationTokenSource(Patience);
+            await using var pipe = new NamedPipeClientStream(".", Name(storePath), PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(300, patience.Token);
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(link + "\n"), patience.Token);
+            return await pipe.ReadAsync(new byte[1], patience.Token) == 1;
+        }
+        catch (Exception error) when (error is TimeoutException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    public void Dispose() => stop.Cancel();
+}

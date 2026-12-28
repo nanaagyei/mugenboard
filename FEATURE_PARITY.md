@@ -28,7 +28,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 127 | 11 | 13 | 151 |
-| Windows | 110 | 24 | 17 | 151 |
+| Windows | 116 | 26 | 9 | 151 |
 | Linux | 64 | 55 | 32 | 151 |
 
 Headline gaps:
@@ -37,9 +37,8 @@ Headline gaps:
   notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
-- **Windows** matches macOS on everyday features, connectors, GitHub, and agents. People and shared
-  projects are only in the command: `core/src/ffi.rs` doesn't have those hubs yet. Its notes don't
-  draw diagrams and tables yet.
+- **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
+  projects. Its notes don't draw diagrams and tables yet, and Home has no My tasks.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -147,7 +146,7 @@ Headline gaps:
 | Home blocks: overdue, due this week, in progress, projects grid | ✅ four styles (Day, Week, Focus, and the blocks as Cards), chosen on the page, in Settings, or ⌃⌘1–4; a bar to show one project, filter, and add; Day grouped by time or project, with quick add; items open beside the page; finish with undo, and drag to another day in Week; in Cards, rows and tiles have no context menus | ✅ rows and tiles have context menus | ◐ blocks exist; rows/tiles have no context menus |
 | Overview page | ✅ four styles, chosen on the page, in Settings, or ⌥⌘1–4: Tiles (a tile for every item, with pictures or shapes and colors to choose), Map (modules by status, with drag), Story (a timeline), and Cards: stat tiles (incl. Overdue), progress, due-soon and completed cards, clickable label/module cards, Edit Project… | ◐ open, in-progress, overdue and done tiles; labels card has no per-label progress | ◐ display-only: progress + lane counts, nothing clickable |
 | Filters Type/Priority/Labels/Module | ✅ | ✅ | ✅ |
-| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ❌ CLI (`mugen tasks --assignee`) | ✅ same as macOS |
+| Filter by assignee (or unassigned); a new item goes to the one person shown | ✅ once a project has more than one person or something assigned | ◐ same filter; a new item stays nobody’s | ✅ same as macOS |
 | My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ❌ CLI (`mugen tasks --assignee me`) | ✅ a My tasks block |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
@@ -193,9 +192,9 @@ Headline gaps:
 | Restore a single history change in GUI | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ❌ CLI (`restore-change`) |
 | Archive/restore task + archived-items view | ✅ sheet per project | ✅ dialog per project | ✅ page per project (rows cannot be opened) |
 | Delete archived task for good | ✅ always confirms (ignores the delete setting) | ✅ inline confirm | ✅ confirms |
-| Your name, emoji picture, and color | ✅ Settings › General | ❌ CLI (`mugen me`) | ✅ Settings › You |
-| People of a project: add, rename, This Is Me, remove, bring back | ✅ Project Settings | ❌ CLI (`mugen people`, `person-add`, `person-edit`, `person-remove`) | ✅ Project settings › Manage…, Ctrl+K |
-| Assign a work item to a person, shown on its card | ✅ task panel, sheet, context and Task menus, ⇧⌘M for yourself, ⌘K | ❌ CLI (`--assignee`) | ✅ task panel, form, card menu, Ctrl+Shift+A, Ctrl+Shift+M for yourself |
+| Your name, emoji picture, and color | ✅ Settings › General | ✅ Settings › General | ✅ Settings › You |
+| People of a project: add, rename, This Is Me, remove, bring back | ✅ Project Settings | ✅ People… in the project menu and Project Settings, Ctrl+Shift+H, Ctrl+K | ✅ Project settings › Manage…, Ctrl+K |
+| Assign a work item to a person, shown on its card | ✅ task panel, sheet, context and Task menus, ⇧⌘M for yourself, ⌘K | ◐ task panel, context and Task menus, Ctrl+Shift+U, Ctrl+Shift+M for yourself, Ctrl+K; not in the work item sheet | ✅ task panel, form, card menu, Ctrl+Shift+A, Ctrl+Shift+M for yourself |
 | See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
 | Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project settings |
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ✅ Ctrl+Shift+B, the task panel, card menu, Ctrl+K; Windows Terminal or a console window; optional offer on a move to In Progress; your own lines per project | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
@@ -204,10 +203,10 @@ Headline gaps:
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
-| Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ❌ CLI (`mugen share start`, `invite`, `join`, `let-in`, `remove`, `leave`, `sync`) | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
-| Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ❌ CLI (`mugen share join`) | ✅ Ctrl+K |
-| Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ❌ CLI (`mugen share status`) | ✅ header, sidebar, People; syncs by itself, or Sync Now |
-| Both versions when two people changed one field of a work item | ✅ task panel › View Both, ⌥⌘V | ❌ no CLI either; both are in History | ✅ task panel › View Both |
+| Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ✅ Share Project Ctrl+Shift+S, Ctrl+K; invite, let in, remove, owners, and leave in People | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
+| Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ✅ Ctrl+Alt+J, Ctrl+K; Windows opens the links with Mugen, which Settings › General turns off | ✅ Ctrl+K |
+| Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ✅ header, sidebar, People; syncs by itself, or Ctrl+Alt+S | ✅ header, sidebar, People; syncs by itself, or Sync Now |
+| Both versions when two people changed one field of a work item | ✅ task panel › View Both, ⌥⌘V | ✅ task panel › View Both, Ctrl+Alt+V | ✅ task panel › View Both |
 
 ## 9. Settings, appearance, themes & app icon
 
@@ -295,9 +294,8 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   - Linux: connector state, cycles,
     `create_project`, `update_task_from`, `restore_change`,
     `save_project_settings`, `suggest_project_key`, `rename_project`, repository and commit.
-- **FFI gaps:** the dispatch lacks `resolve_commit` (`set_task_commit` resolves on save), and the
-  sharing hub (`share/app.rs`) is UniFFI-only; `hub_*` is the connector hub, `github_*` the GitHub
-  one, `agent_*` the agent one, and `job_*` runs any call that takes a while.
+- **FFI gaps:** the dispatch lacks `resolve_commit` (`set_task_commit` resolves on save).
+  `hub_*` is the connector hub, `github_*` the GitHub one, `agent_*` the agent one, `share_*` the sharing one, and `job_*` runs any call that takes a while.
 
 ## Appendix B — Windows implementation and checks
 
