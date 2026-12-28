@@ -495,6 +495,12 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "save_view" => to_json(store.save_view(a.get("view")?)),
         "delete_view" => store.delete_view(a.get("id")?).map(|_| json!(true)),
         "move_view" => store.move_view(a.get("id")?, a.get("index")?).map(|_| json!(true)),
+        "update_state" => to_json(store.update_state()),
+        "allow_update_checks" => store.allow_update_checks(a.get("allowed")?).map(|_| json!(true)),
+        "update_check_is_due" => to_json(store.update_check_is_due()),
+        // It waits for the network: through `job_start`.
+        "check_for_update" => to_json(store.check_for_update()),
+        "hide_update" => store.hide_update(a.get("version")?).map(|_| json!(true)),
         "reminder_settings" => to_json(store.reminder_settings()),
         "set_reminder_settings" => store.set_reminder_settings(a.get("settings")?).map(|_| json!(true)),
         "task_reminder" => to_json(store.task_reminder(a.get("task_id")?)),
@@ -1384,6 +1390,10 @@ mod tests {
         let bugs = json!({ "project_id": null, "filter": { "kinds": ["bug"] } });
         assert_eq!(ok(call(&store, "filter_tasks", &bugs)), json!([]));
         ok(call(&store, "delete_view", &json!({ "id": view["id"] })));
+        ok(call(&store, "allow_update_checks", &json!({ "allowed": false })));
+        assert_eq!(ok(call(&store, "update_state", &Value::Null))["permission"], "no");
+        assert_eq!(ok(call(&store, "update_check_is_due", &Value::Null)), false);
+        ok(call(&store, "hide_update", &json!({ "version": "9.0.0" })));
         let settings = json!({ "is_on": true, "minute": 480 });
         ok(call(&store, "set_reminder_settings", &json!({ "settings": settings })));
         assert_eq!(ok(call(&store, "reminder_settings", &Value::Null)), settings);

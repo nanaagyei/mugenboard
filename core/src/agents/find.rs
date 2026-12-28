@@ -14,7 +14,7 @@ use super::{AgentProfile, AgentTool, AgentToolState, is_built_in};
 /// Around the shell's PATH, since a shell may greet before it answers.
 const MARK: &str = "__MUGEN_PATH__";
 
-pub(super) struct Finder {
+pub(crate) struct Finder {
     /// This process's PATH.
     pub path: OsString,
     pub usual: Vec<PathBuf>,

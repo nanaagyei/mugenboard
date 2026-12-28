@@ -21,6 +21,7 @@ use crate::people::{Member, MemberState, Profile};
 use crate::reminders::{ReminderSettings, TaskReminder, parse_time, time_text};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
+use crate::updates::UpdatePermission;
 use crate::views::{DueWindow, SavedView, TaskFilter};
 use crate::worktree;
 
@@ -589,6 +590,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "list_inbox" => list_inbox(store, &args),
         // When to be reminded is personal too.
         "reminders" => morning_reminder(store, &args),
+        "updates" => updates(store, &args),
         // Views are personal as well. Agents read them by name in `list_tasks`.
         "list_views" => list_views(store, &args),
         "create_view" => create_view(store, &args),
@@ -1558,6 +1560,19 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(answer)
 }
 
+/// Whether a newer Mugen is out. It asks GitHub only with `check`.
+fn updates(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    if args.flag("on") || args.flag("off") {
+        store.allow_update_checks(args.flag("on"))?;
+    }
+    let state = if args.flag("check") { store.check_for_update()? } else { store.update_state()? };
+    Ok(json!({
+        "version": state.current,
+        "daily_check": state.permission == UpdatePermission::Yes,
+        "new_version": state.new_version.map(|new| json!({ "version": new.version, "page": new.page, "notes": new.notes })),
+    }))
+}
+
 /// The notification each morning with what is due. A time turns it on.
 fn morning_reminder(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let mut settings = store.reminder_settings()?;
@@ -2415,6 +2430,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
+                "on" | "off" | "check" if command == "updates" => {
+                    options.insert(key, json!(true));
+                }
                 "off" if command == "reminders" || command == "remind" => {
                     options.insert(key, json!(true));
                 }
@@ -2659,6 +2677,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "inbox" => {
             exactly(0, "inbox [--all] [--seen]")?;
             "list_inbox"
+        }
+        "updates" => {
+            exactly(0, "updates [--on | --off | --check]")?;
+            "updates"
         }
         "reminders" => {
             exactly(0, "reminders [--at <HH:MM> | --off]")?;
@@ -3925,6 +3947,19 @@ mod tests {
         on("view-remove|--all|bugs").unwrap();
         on("view-remove|WEB|Slow bugs").unwrap();
         assert_eq!(on("views").unwrap(), json!([]));
+    }
+
+    #[test]
+    fn updates_from_the_command() {
+        let store = store();
+        let on = |line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(&store, tool, args)
+        };
+        assert_eq!(on("updates").unwrap()["daily_check"], false);
+        assert_eq!(on("updates|--on").unwrap()["daily_check"], true);
+        assert_eq!(on("updates|--off").unwrap()["daily_check"], false);
+        assert!(parse_command(&argv("updates|now")).is_err());
     }
 
     #[test]

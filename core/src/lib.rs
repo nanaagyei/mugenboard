@@ -6,6 +6,7 @@ mod apply;
 mod attachments;
 pub mod cli;
 mod clock;
+pub mod command_setup;
 pub mod comments;
 pub mod connector;
 mod db;
@@ -27,6 +28,7 @@ mod search;
 pub mod share;
 mod store;
 mod transfer;
+pub mod updates;
 pub mod views;
 pub mod worktree;
 
