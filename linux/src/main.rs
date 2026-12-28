@@ -397,7 +397,11 @@ impl App {
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid.clone()).unwrap_or_default();
-        s.news = if pid.is_empty() { News::default() } else { news::load(self, &pid, s.selected.as_ref().filter(|_| self.win.is_active())) };
+        s.news = if pid.is_empty() {
+            News::default()
+        } else {
+            news::load(self, &pid, s.selected.as_ref().filter(|_| self.win.is_active()))
+        };
         s.inbox = inbox::load(self, &s);
         s.runs = runs::load(self);
         s.asked = self.sharing.generation();
