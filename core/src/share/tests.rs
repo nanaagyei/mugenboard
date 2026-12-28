@@ -823,8 +823,9 @@ fn a_comment_is_changed_only_by_whoever_wrote_it() {
     // A delete of one that isn't here yet waits, so nobody can keep a comment from arriving.
     let summary = receive(&ama, &project.id, &from, &[forged(11, "later", "delete", "", Value::Null)]).unwrap();
     assert_eq!((summary.refused, summary.applied, summary.skipped), (0, 0, 1));
-    let texts: Vec<String> = ama.comments(first).unwrap().into_iter().map(|one| one.text).collect();
-    assert_eq!(texts, ["Hers", "His"]);
+    // In any order: two written in the same millisecond go by their ids, which are random.
+    let texts: BTreeSet<String> = ama.comments(first).unwrap().into_iter().map(|one| one.text).collect();
+    assert_eq!(texts, ["Hers", "His"].map(String::from).into());
     // An agent's name is one short line.
     let odd = forged(12, "new", "create", "", with("actor", &format!("a\n{}", "b".repeat(500))));
     assert_eq!(receive(&ama, &project.id, &from, &[odd]).unwrap().applied, 1);
