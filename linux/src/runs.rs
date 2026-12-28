@@ -319,6 +319,7 @@ pub fn page(app: &A, s: &State) -> gtk::Widget {
     title.append(&ui::lbl("Agents", "h1"));
     title.append(&ui::lbl("Agents you started on this computer. Nobody else sees this list.", "dim"));
     body.append(&title);
+    body.append(&crate::queue::block(app, s));
     let (waiting, working, earlier) =
         (pages::block("alert", "Waiting for you"), pages::block("spark", "At work"), pages::block("clock", "Earlier"));
     let mut counts = [0; 3];

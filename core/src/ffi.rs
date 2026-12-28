@@ -395,6 +395,7 @@ fn agent_call(h: &AgentHub, op: &str, args: &Value) -> Result<Result<Value, Core
         "queue_notice" => Ok(json!(agent_queue_notice())),
         "queue_serve" => to_json(h.serve_queue()),
         "queue_add" => h.queue_add(a.get("task_ids")?, a.optional("agent")?).map(|_| json!(true)),
+        "queue_candidates" => to_json(h.queue_candidates(a.get("module_id")?)),
         "queue_remove" => h.queue_remove(a.get("task_id")?).map(|_| json!(true)),
         "queue_move" => h.queue_move(a.get("task_id")?, a.get("index")?).map(|_| json!(true)),
         "queue_go" => h.queue_go().map(|_| json!(true)),

@@ -10,7 +10,6 @@ use super::launch::require_terminal;
 use super::{AgentHub, AgentProfile, AgentRun, AgentStart};
 use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
-use crate::model::TaskStatus;
 use crate::store::ProjectStore;
 use crate::worktree;
 
@@ -242,7 +241,7 @@ fn change_queue(store: &Arc<ProjectStore>, hub: &AgentHub, words: &[&str]) -> Re
                 }
             }
             let tasks = match (module, &names[..]) {
-                (Some(module), [key]) => tasks_of(store, key, &module)?,
+                (Some(module), [key]) => tasks_of(store, hub, key, &module)?,
                 (Some(_), _) => return Err(CoreError::invalid("Give one project with --module.")),
                 (None, names) => names.iter().map(|key| id(key)).collect::<Result<_, _>>()?,
             };
@@ -276,18 +275,12 @@ fn change_queue(store: &Arc<ProjectStore>, hub: &AgentHub, words: &[&str]) -> Re
     }
 }
 
-/// The open tasks of a module, in the order of its board: To Do, then the backlog.
-fn tasks_of(store: &ProjectStore, key: &str, module: &str) -> Result<Vec<String>, CoreError> {
-    let project = project_by_key(store, key)?;
-    let modules = store.modules(project.id.clone())?;
+/// The open tasks of a module.
+fn tasks_of(store: &ProjectStore, hub: &AgentHub, key: &str, module: &str) -> Result<Vec<String>, CoreError> {
+    let modules = store.modules(project_by_key(store, key)?.id)?;
     let module = modules.into_iter().find(|one| one.name.to_lowercase() == module.to_lowercase());
     let module = module.ok_or_else(|| CoreError::invalid(format!("{key} has no module of that name.")))?;
-    let tasks = store.tasks(project.id)?;
-    let of = |status| {
-        let here = tasks.iter().filter(move |task| task.status == status);
-        here.filter(|task| task.module_id.as_deref() == Some(&module.id)).map(|task| task.id.clone())
-    };
-    let found: Vec<_> = of(TaskStatus::Todo).chain(of(TaskStatus::Backlog)).collect();
+    let found = hub.queue_candidates(module.id)?;
     if found.is_empty() {
         return Err(CoreError::invalid(format!("{} has no items to start.", module.name)));
     }

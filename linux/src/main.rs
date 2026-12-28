@@ -16,6 +16,7 @@ mod pages;
 mod panel;
 mod people;
 mod pickers;
+mod queue;
 mod reminders;
 mod runs;
 mod sharing;
@@ -33,7 +34,7 @@ use std::sync::Arc;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
-use openboard_core::agents::AgentRun;
+use openboard_core::agents::{AgentHub, AgentQueue, AgentRun};
 use openboard_core::comments::Inbox;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
@@ -151,6 +152,8 @@ pub struct State {
     pub pulls: HashMap<String, PullRequest>,
     /// Of every project, as last looked at.
     pub runs: Vec<AgentRun>,
+    /// Tasks lined up for agents.
+    pub queue: Option<AgentQueue>,
     pub pins: Vec<Pin>,
     /// Every shared project, and those this computer asked to join.
     pub shared: Vec<SharedProject>,
@@ -232,6 +235,8 @@ pub struct App {
     pub creating: RefCell<HashSet<String>>,
     /// Finished runs whose checks were started from this window.
     pub checking: RefCell<HashSet<(String, Option<i64>, String)>>,
+    /// Works on the queue as long as the window is open, unless another Mugen does.
+    pub agents: Arc<AgentHub>,
     /// Comments that aren't sent yet, by work item, so they are still there after looking elsewhere.
     pub drafts: RefCell<HashMap<String, comments::Draft>>,
     css: gtk::CssProvider,
@@ -239,6 +244,8 @@ pub struct App {
     pending: Cell<bool>,
     /// The line at the bottom of the window, and how many it has shown.
     notice: gtk::Box,
+    /// Stop All for the queue, while the sidebar that has it is hidden.
+    stop: gtk::Box,
     notices: Cell<u32>,
     system: Option<gio::Settings>,
 }
@@ -412,6 +419,7 @@ impl App {
         };
         s.inbox = inbox::load(self, &s);
         s.runs = runs::load(self);
+        s.queue = queue::load(self);
         s.asked = self.sharing.generation();
         s.shared = self.sharing.projects().unwrap_or_default();
         s.version = self.store.data_version().unwrap_or(0);
@@ -430,6 +438,15 @@ impl App {
         self.say_ready();
         self.restyle();
         self.sidebar.set_visible(self.st.borrow().sidebar_shown());
+        ui::clear(&self.stop);
+        if !self.st.borrow().sidebar_shown()
+            && let Some(line) = queue::line(self, &self.st.borrow())
+        {
+            line.remove_css_class("ob-update");
+            line.add_css_class("ob-notice");
+            self.stop.append(&line);
+        }
+        self.stop.set_visible(self.stop.first_child().is_some());
         if self.st.borrow().solid {
             self.page.remove_css_class("ob-glass");
         } else {
@@ -856,6 +873,12 @@ fn build(application: &gtk::Application) {
     let over = gtk::Overlay::new();
     over.set_child(Some(&root));
     over.add_overlay(&notice);
+    let stop = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    stop.set_halign(gtk::Align::Start);
+    stop.set_valign(gtk::Align::End);
+    stop.set_margin_start(16);
+    stop.set_margin_bottom(16);
+    over.add_overlay(&stop);
     win.set_child(Some(&over));
 
     let css = gtk::CssProvider::new();
@@ -876,6 +899,7 @@ fn build(application: &gtk::Application) {
     let sharing = SharingHub::new(store.clone(), store_path.clone());
     sharing.start_syncing();
     let app = Rc::new(App {
+        agents: AgentHub::new(store.clone()),
         sharing,
         github: Arc::new(GitHub::for_store(&store_path)),
         watcher,
@@ -897,6 +921,7 @@ fn build(application: &gtk::Application) {
         last_css: RefCell::default(),
         pending: Cell::new(false),
         notice,
+        stop,
         notices: Cell::new(0),
         system,
     });
@@ -977,6 +1002,7 @@ fn build(application: &gtk::Application) {
             ("r", true, true, false) => a.show_activity(),
             ("v", true, true, false) => views::save(&a),
             ("b", true, true, false) => a.show_inbox(),
+            ("q", true, true, false) => queue::add_selected(&a),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
@@ -1015,6 +1041,10 @@ fn build(application: &gtk::Application) {
         };
         if has_news {
             a.refresh();
+        }
+        if ticks.get().is_multiple_of(queue::ASK_AGAIN) {
+            // One that can't now, in a store that is busy say, asks again.
+            let _ = a.agents.serve_queue();
         }
         // Soon after the start, and within a minute of waking up.
         if ticks.get() % 60 == 2 {

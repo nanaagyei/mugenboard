@@ -236,7 +236,7 @@ fn lines_window(
     window.present();
 }
 
-pub(super) fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
+pub(crate) fn text_box(height: i32) -> (gtk::TextView, gtk::ScrolledWindow) {
     let view = gtk::TextView::new();
     view.set_accepts_tab(false);
     view.set_wrap_mode(gtk::WrapMode::WordChar);

@@ -476,6 +476,26 @@ mod tests {
     }
 
     #[test]
+    fn a_module_gives_its_open_items_to_do_first() {
+        let site = Site::new();
+        let hub = AgentHub::new(site.store.clone());
+        let [later, now, held, other] = ["Later", "Now", "Held", "Other"].map(|title| site.task(title));
+        let project = now.project_id.clone();
+        let module = site.store.create_module(project.clone(), "Launch".into(), String::new()).unwrap().id;
+        for task in [&later, &now, &held] {
+            site.store.update_task(TaskItem { module_id: Some(module.clone()), ..task.clone() }).unwrap();
+        }
+        let backlog = site.store.lanes(project).unwrap()[0].id.clone();
+        site.store.move_task(later.id.clone(), backlog, 0).unwrap();
+        site.store.claim_task(held.id, "codex".into(), None, false).unwrap();
+        assert_eq!(hub.queue_candidates(module.clone()).unwrap(), [now.id.clone(), later.id.clone()]);
+        // One that is lined up already doesn't come twice, or keep the others out.
+        queue::add(&site.store, &[(now.id, "claude".into())]).unwrap();
+        assert_eq!(hub.queue_candidates(module).unwrap(), [later.id]);
+        assert!(hub.queue_candidates(other.id).is_err());
+    }
+
+    #[test]
     fn adding_says_what_is_missing_before_anything_starts() {
         let site = Site::new();
         let hub = AgentHub::new(site.store.clone());

@@ -17,7 +17,7 @@ pub(crate) mod runs;
 mod windows;
 mod worker;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -851,6 +851,37 @@ impl AgentHub {
             tasks.push((id, agent));
         }
         queue::add(&self.store, &tasks)
+    }
+
+    /// What Add to Queue takes of a module: its open tasks nobody works on, in the order of the board,
+    /// To Do before the backlog. Those in the queue already, or waiting for a review, are left out.
+    pub fn queue_candidates(&self, module_id: String) -> Result<Vec<String>, CoreError> {
+        let project_id: Option<String> = self
+            .store
+            .connection()
+            .query_row("SELECT project_id FROM module WHERE id = ?1", [&module_id], |row| row.get(0))
+            .optional()?;
+        let tasks = self.store.tasks(project_id.ok_or(CoreError::NotFound { id: module_id.clone() })?)?;
+        let items = queue::items(&self.store)?.into_iter();
+        let (again, there): (Vec<_>, Vec<_>) = items.partition(|item| item.state == AgentQueueState::NeedsYou);
+        let mut taken: HashSet<String> = there.into_iter().map(|item| item.task_id).collect();
+        // Newest first, so the first of a task is the one that counts.
+        let mut seen = HashSet::new();
+        let mut runs = self.runs(None)?;
+        runs.sort_by_key(|run| std::cmp::Reverse(run.started_at));
+        for run in runs {
+            let is_newest = seen.insert(run.task_id.clone());
+            if is_newest && run.state == AgentRunState::Review && !again.iter().any(|item| item.task_id == run.task_id)
+            {
+                taken.insert(run.task_id);
+            }
+        }
+        let of = |status| {
+            let here = tasks.iter().filter(move |task| task.status == status && !task.agent_session.holds());
+            here.filter(|task| task.module_id.as_deref() == Some(&module_id) && !taken.contains(&task.id))
+                .map(|task| task.id.clone())
+        };
+        Ok(of(TaskStatus::Todo).chain(of(TaskStatus::Backlog)).collect())
     }
 
     pub fn queue_remove(&self, task_id: String) -> Result<(), CoreError> {

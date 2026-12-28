@@ -29,14 +29,15 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 |---|---|---|---|---|
 | macOS | 139 | 11 | 13 | 163 |
 | Windows | 130 | 25 | 8 | 163 |
-| Linux | 76 | 55 | 32 | 163 |
+| Linux | 77 | 55 | 31 | 163 |
 
 Headline gaps:
 
 - **macOS** is the most complete GUI (connectors, GitHub, agents, and sharing all have screens;
   notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
-  are still one global setting; Windows keeps them per project.
+  are still one global setting; Windows keeps them per project. The agents' queue has no screen
+  yet, there or on Windows.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
   projects. Its notes don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
@@ -209,7 +210,7 @@ Headline gaps:
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ✅ Ctrl+Shift+B, the task panel, card menu, Ctrl+K; Windows Terminal or a console window; optional offer on a move to In Progress; your own lines per project | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
 | Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ✅ Ctrl+Shift+J | ✅ Ctrl+Shift+J |
 | Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
-| A queue that works through tasks with agents (order, limits, pause, Stop All) | ❌ GUI · ✅ CLI `agents queue`, `agents serve` | ❌ GUI · ✅ CLI | ❌ GUI · ✅ CLI |
+| A queue that works through tasks with agents (order, limits, pause, Stop All) | ❌ GUI · ✅ CLI `agents queue`, `agents serve` | ❌ GUI · ✅ CLI | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Stop All in the sidebar |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
