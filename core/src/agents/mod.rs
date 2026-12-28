@@ -7,6 +7,7 @@ mod checks;
 pub mod command;
 pub(crate) mod find;
 mod launch;
+mod queue;
 mod review;
 pub(crate) mod runs;
 #[cfg(windows)]
@@ -28,6 +29,8 @@ use brief::Place;
 pub use checks::{AgentCheck, AgentCheckState, AgentCheckSummary};
 use find::Finder;
 use launch::{BriefFile, Launch, Terminal};
+pub(crate) use queue::create_tables as create_queue_table;
+pub use queue::{AgentQueueItem, AgentQueueLimits, AgentQueueState};
 pub use review::{AgentDiffKind, AgentDiffLine, AgentReview, AgentReviewFile};
 use runs::Kept;
 pub use runs::{AgentFileChange, AgentRun, AgentRunFile, AgentRunState};
