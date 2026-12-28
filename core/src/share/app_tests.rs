@@ -376,3 +376,22 @@ fn what_is_shared_is_said_with_the_number_of_tasks() {
     ama.store.create_task(lane, "Two".into(), false).unwrap();
     assert!(said().contains("2 tasks, their notes") && said().contains("none of your other projects"));
 }
+
+/// Joining brings the whole board, which isn't news. What happens after that is, for both.
+#[test]
+fn after_joining_only_what_the_others_do_is_news() {
+    let world = World::new();
+    let (ama, ben, project, task) = world.two();
+    let sum = |person: &Person| person.store.news(project.clone()).unwrap().summary;
+    assert_eq!((sum(&ama), sum(&ben)), (String::new(), String::new()));
+    let lanes = ben.store.lanes(project.clone()).unwrap();
+    let done = lanes.into_iter().find(|lane| lane.status == TaskStatus::Done).unwrap();
+    ben.store.move_task(task.id.clone(), done.id, 0).unwrap();
+    ben.sync();
+    ama.sync();
+    assert_eq!((sum(&ama), sum(&ben)), ("Ben finished 1 task.".into(), String::new()));
+    ama.store.see_task(task.id.clone()).unwrap();
+    ama.sync();
+    ben.sync();
+    assert_eq!((sum(&ama), sum(&ben)), (String::new(), String::new()), "nobody hears who read what");
+}

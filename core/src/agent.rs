@@ -519,6 +519,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
             let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
             Ok(json!(context.members.iter().map(person_json).collect::<Vec<_>>()))
         }
+        "list_news" => list_news(store, &args),
         "create_person" => {
             let project = project_by_key(store, &args.required("project")?)?;
             let added = store.add_member(project.id, args.required("name")?)?;
@@ -1250,6 +1251,7 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             project_id: project.as_ref().map_or("", |project| &project.id),
             actor: actor.trim(),
             not_actor: not_actor.trim(),
+            ..Default::default()
         };
         (crate::feed::task_changes(&connection, &wanted)?, newest)
     };
@@ -1312,6 +1314,27 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         answer["more"] = json!(true);
     }
     Ok(answer)
+}
+
+/// What others changed since the person here last looked, in one project or in every one that has any.
+fn list_news(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let wanted = args.text("project").filter(|key| !key.is_empty());
+    let projects = match &wanted {
+        Some(key) => vec![project_by_key(store, key)?],
+        None => store.projects(false)?,
+    };
+    let mut all = Vec::new();
+    for project in projects {
+        let news = store.news(project.id.clone())?;
+        if args.flag("seen") {
+            store.see_news(project.id, news.through)?;
+        }
+        if wanted.is_some() || !news.entries.is_empty() {
+            let changes: Vec<Value> = news.entries.iter().map(crate::news::as_json).collect();
+            all.push(json!({ "project": project.key, "summary": news.summary, "changes": changes }));
+        }
+    }
+    Ok(json!(all))
 }
 
 fn search_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -2077,6 +2100,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
+                "seen" if command == "news" => {
+                    options.insert(key, json!(true));
+                }
                 "brief" if command == "show" || command == "changes" => {
                     options.insert(key, json!(true));
                 }
@@ -2269,6 +2295,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(1, "people <PROJECT>")?;
             options.insert("project".into(), json!(positional[0]));
             "list_people"
+        }
+        "news" => {
+            if positional.len() > 1 {
+                return Err(CoreError::invalid("Usage: mugen news [PROJECT] [--seen]"));
+            }
+            if let Some(project) = positional.first() {
+                options.insert("project".into(), json!(project));
+            }
+            "list_news"
         }
         "person-add" => {
             need(2, "person-add <PROJECT> <NAME> [--color …] [--icon …]")?;
@@ -3432,6 +3467,32 @@ mod tests {
         assert_eq!(shown["history"][0]["actor"], "codex");
         assert_eq!(shown["history"][1]["actor"], "claude-code");
         assert_eq!(shown["history"][2]["actor"], "");
+    }
+
+    #[test]
+    fn news_from_the_command_is_by_project_and_can_be_marked_as_seen() {
+        let (store, other) = (store(), store());
+        let named = |name: &str| crate::people::Profile { name: name.into(), ..Default::default() };
+        store.set_profile(named("Ama")).unwrap();
+        other.set_profile(named("Ben")).unwrap();
+        let command = |line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(&store, tool, args)
+        };
+        run(&store, "create_project", json!({ "name": "News", "key": "NEW" })).unwrap();
+        assert_eq!(command("news|NEW").unwrap()[0]["changes"], json!([]));
+        other.apply_changes(&store.changes_for(0, 1000, "", "").unwrap()).unwrap();
+        run(&other, "create_task", json!({ "project": "NEW", "title": "Hello" })).unwrap();
+        store.apply_changes(&other.changes_for(0, 1000, &store.device().unwrap(), "").unwrap()).unwrap();
+        let news = command("news").unwrap();
+        assert_eq!((&news[0]["project"], &news[0]["summary"]), (&json!("NEW"), &json!("Ben added 1 task.")));
+        assert_eq!(
+            (&news[0]["changes"][0]["id"], &news[0]["changes"][0]["what"]),
+            (&json!("NEW-1"), &json!("added it"))
+        );
+        command("news|new|--seen").unwrap();
+        assert_eq!(command("news").unwrap(), json!([]));
+        assert!(parse_command(&argv("news|NEW|APP")).is_err());
     }
 
     #[test]
