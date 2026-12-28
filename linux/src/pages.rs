@@ -9,10 +9,11 @@ use gtk::{gdk, glib};
 use gtk4 as gtk;
 use openboard_core::agents::AgentRunState;
 use openboard_core::github::pulls::PullRequest;
+use openboard_core::views::DueWindow;
 use openboard_core::{AgentSession, Lane, OutsideLink, PinKind, Priority, Project, SwimlaneMove, TaskItem, TaskStatus};
 
 use crate::ui::{self, Glyph, Item, Rgb};
-use crate::{A, Filter, State, View, dialogs};
+use crate::{A, Filter, FilterUse, State, View, dialogs};
 
 pub fn build(app: &A) {
     ui::clear(&app.page);
@@ -28,6 +29,7 @@ pub fn build(app: &A) {
         (View::Home, _) => page.append(&home(app, &s)),
         (View::Agents, _) => page.append(&crate::runs::page(app, &s)),
         (View::Inbox, _) => page.append(&crate::inbox::page(app, &s)),
+        (View::Saved, _) => page.append(&crate::views::page(app, &s)),
         (_, None) => page.append(&welcome(app)),
         (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(&s)),
         (View::Items, Some(p)) => {
@@ -154,7 +156,7 @@ fn shown<'a>(s: &'a State, lane: &Lane) -> Vec<&'a TaskItem> {
         .then(|| glib::real_time() / 1000 - s.done_days * 24 * 60 * 60 * 1000);
     s.tasks
         .iter()
-        .filter(|t| t.lane_id == lane.id && s.filter.matches(t, &s.blocked))
+        .filter(|t| t.lane_id == lane.id && s.passing.as_ref().is_none_or(|ids| ids.contains(&t.id)))
         .filter(|t| cutoff.is_none_or(|cutoff| t.completed_at.is_none_or(|at| at >= cutoff)))
         .collect()
 }
@@ -563,10 +565,30 @@ fn menu_of(icon: &'static str, tip: &str, on: bool, list: &gtk::Box, apply: impl
     button
 }
 
-/// Filters: blocked, assignee, type, priority, labels, module.
+const STATES: [(TaskStatus, &str); 4] = [
+    (TaskStatus::Backlog, "Backlog"),
+    (TaskStatus::Todo, "To Do"),
+    (TaskStatus::Doing, "In Progress"),
+    (TaskStatus::Done, "Done"),
+];
+const DUE: [(DueWindow, &str); 4] = [
+    (DueWindow::Late, "Late"),
+    (DueWindow::Today, "Today"),
+    (DueWindow::Week, "In the next 7 days"),
+    (DueWindow::NoDate, "No due date"),
+];
+
+/// Filters: words, blocked, due date, assignee, type, priority, state, labels, module; and Save View.
 fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     let list = ui::vbox(2);
+    let words = gtk::Entry::new();
+    words.set_placeholder_text(Some("Words in the title or notes"));
+    words.set_text(&s.filter.words);
+    words.set_margin_bottom(6);
+    list.append(&words);
     let blocked = check(&list, "Blocked only", s.filter.blocked);
+    list.append(&ui::lbl("Due", "section"));
+    let due: Vec<_> = DUE.iter().map(|(d, name)| (*d, check(&list, name, s.filter.due.contains(d)))).collect();
     let mut people = Vec::new();
     if crate::people::in_use(s) {
         list.append(&ui::lbl("Assignee", "section"));
@@ -582,17 +604,19 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     list.append(&ui::lbl("Priority", "section"));
     let priorities: Vec<_> =
         ui::PRIOS.iter().map(|p| (*p, check(&list, ui::prio_title(*p), s.filter.priorities.contains(p)))).collect();
+    list.append(&ui::lbl("State", "section"));
+    let states: Vec<_> =
+        STATES.iter().map(|(one, name)| (*one, check(&list, name, s.filter.statuses.contains(one)))).collect();
     if !s.labels.is_empty() {
         list.append(&ui::lbl("Labels", "section"));
     }
     let labels: Vec<_> =
-        s.labels.iter().map(|l| (l.id.clone(), check(&list, &l.name, s.filter.labels.contains(&l.id)))).collect();
-    list.append(&ui::lbl("Module", "section"));
-    let mut names = vec!["Any"];
-    names.extend(s.modules.iter().map(|m| m.name.as_str()));
-    let at = s.modules.iter().position(|m| Some(&m.id) == s.filter.module.as_ref()).map(|i| i + 1).unwrap_or(0);
-    let module = picker(&list, &names, at);
-    let ids: Vec<String> = s.modules.iter().map(|m| m.id.clone()).collect();
+        s.labels.iter().map(|l| (l.id.clone(), check(&list, &l.name, s.filter.label_ids.contains(&l.id)))).collect();
+    if !s.modules.is_empty() {
+        list.append(&ui::lbl("Module", "section"));
+    }
+    let modules: Vec<_> =
+        s.modules.iter().map(|m| (m.id.clone(), check(&list, &m.name, s.filter.module_ids.contains(&m.id)))).collect();
 
     // Clear unticks everything; closing the menu then applies an empty filter like any other.
     let boxes: Vec<gtk::CheckButton> = kinds
@@ -601,23 +625,30 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
         .chain(priorities.iter().map(|(_, c)| c.clone()))
         .chain(labels.iter().map(|(_, c)| c.clone()))
         .chain(people.iter().map(|(_, c)| c.clone()))
+        .chain(due.iter().map(|(_, c)| c.clone()))
+        .chain(states.iter().map(|(_, c)| c.clone()))
+        .chain(modules.iter().map(|(_, c)| c.clone()))
         .chain([blocked.clone()])
         .collect();
-    let any = module.clone();
+    let field = words.clone();
     let clear = ui::text_button("Clear filters", "pill", move || {
         boxes.iter().for_each(|c| c.set_active(false));
-        any.set_selected(0);
+        field.set_text("");
     });
-    clear.set_margin_top(8);
-    list.append(&clear);
+    let bottom = ui::hbox(8);
+    bottom.set_margin_top(8);
+    bottom.append(&clear);
 
     let a = app.clone();
-    menu_of("filter", "Filters", s.filter.active(), &list, move || {
+    let apply = Rc::new(move || {
         let filter = Filter {
             kinds: kinds.iter().filter(|(_, c)| c.is_active()).map(|(k, _)| *k).collect(),
             priorities: priorities.iter().filter(|(_, c)| c.is_active()).map(|(p, _)| *p).collect(),
-            labels: labels.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
-            module: (module.selected() as usize).checked_sub(1).and_then(|i| ids.get(i)).cloned(),
+            label_ids: labels.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
+            module_ids: modules.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
+            statuses: states.iter().filter(|(_, c)| c.is_active()).map(|(one, _)| *one).collect(),
+            due: due.iter().filter(|(_, c)| c.is_active()).map(|(one, _)| *one).collect(),
+            words: words.text().trim().to_string(),
             people: people.iter().filter(|(_, c)| c.is_active()).map(|(id, _)| id.clone()).collect(),
             blocked: blocked.is_active(),
         };
@@ -625,7 +656,27 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
             a.st.borrow_mut().filter = filter;
             a.refresh();
         }
-    })
+    });
+    // Long with every label and module in it: the ticks scroll, and what to do with them stays put.
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(460)
+        .child(&list)
+        .build();
+    let whole = ui::vbox(0);
+    whole.append(&scroller);
+    whole.append(&bottom);
+    let (a, now, inside) = (app.clone(), apply.clone(), whole.downgrade());
+    bottom.append(&ui::text_button("Save view…", "pill", move || {
+        now();
+        let menu = inside.upgrade().and_then(|inside| inside.ancestor(gtk::Popover::static_type()));
+        if let Some(menu) = menu.and_downcast::<gtk::Popover>() {
+            menu.popdown();
+        }
+        crate::views::save(&a);
+    }));
+    menu_of("filter", "Filters", s.filter.is_active(), &whole, move || apply())
 }
 
 /// Display: what cards show, the backlog column, density, and how far back Done lanes go.
@@ -682,8 +733,19 @@ fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
 
 fn items_bar(app: &A, s: &State) -> gtk::Box {
     let mut trailing: Vec<gtk::Widget> = Vec::new();
-    // One module's items, opened from the sidebar or the Modules page: its name, and a way back.
-    if let Some(module) = s.modules.iter().find(|m| Some(&m.id) == s.filter.module.as_ref()) {
+    // One module's items, opened from the sidebar or the Modules page, or a saved view: its name, and a
+    // way back.
+    if let Some(view) = crate::views::open(s) {
+        let a = app.clone();
+        let row = ui::hbox(6);
+        if view.is_partial {
+            row.append(&ui::tinted("alert", "warn", 16));
+        }
+        row.append(&ui::lbl(&view.name, ""));
+        row.append(&ui::glyph(Glyph::Icon("close"), 12));
+        let tip = if view.is_partial { crate::views::PARTIAL } else { "Show every work item" };
+        trailing.push(ui::button(&row, "pill on", tip, move || a.go(View::Items)).upcast());
+    } else if let Some(module) = s.modules.iter().find(|m| s.filter.module_ids.as_slice() == [m.id.clone()]) {
         let a = app.clone();
         let row = ui::hbox(6);
         row.append(&ui::lbl(&module.name, ""));
@@ -868,7 +930,7 @@ fn board(app: &A, s: &State, project: &Project) -> gtk::Widget {
 }
 
 /// One work item as a line: type, id, title, then its chips.
-fn line(app: &A, s: &State, key: &str, task: &TaskItem, extra: Option<&gtk::Widget>) -> gtk::Box {
+pub(crate) fn line(app: &A, s: &State, key: &str, task: &TaskItem, extra: Option<&gtk::Widget>) -> gtk::Box {
     let row = ui::tab_stop(gtk::Orientation::Horizontal, 10);
     row.add_css_class("ob-lrow");
     if s.selected.as_ref() == Some(&task.id) {

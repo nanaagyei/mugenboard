@@ -53,6 +53,12 @@ pub enum DueWindow {
     NoDate,
 }
 
+/// Whether two filters let the same through: which view a board shows now.
+#[uniffi::export]
+pub fn is_same_filter(one: &TaskFilter, other: &TaskFilter) -> bool {
+    one.is_same(other)
+}
+
 impl DueWindow {
     pub(crate) fn parse(text: &str) -> Option<Self> {
         match text.trim().to_lowercase().as_str() {
@@ -130,8 +136,25 @@ fn any<T>(wanted: &[T], matches: impl Fn(&T) -> bool) -> bool {
 }
 
 impl TaskFilter {
-    fn is_empty(&self) -> bool {
-        Self { words: self.words.trim().to_string(), ..self.clone() } == Self::default()
+    /// Whether it holds anything back.
+    pub fn is_active(&self) -> bool {
+        Self { words: self.words.trim().to_string(), ..self.clone() } != Self::default()
+    }
+
+    /// Whether both let the same through, whatever order things were picked in.
+    pub fn is_same(&self, other: &Self) -> bool {
+        fn same<T: PartialEq>(one: &[T], other: &[T]) -> bool {
+            one.len() == other.len() && one.iter().all(|value| other.contains(value))
+        }
+        same(&self.label_ids, &other.label_ids)
+            && same(&self.module_ids, &other.module_ids)
+            && same(&self.priorities, &other.priorities)
+            && same(&self.kinds, &other.kinds)
+            && same(&self.statuses, &other.statuses)
+            && same(&self.due, &other.due)
+            && same(&self.people, &other.people)
+            && self.blocked == other.blocked
+            && self.words.trim() == other.words.trim()
     }
 
     fn matches(&self, task: &TaskItem, key: &str, around: &Around) -> bool {
@@ -263,7 +286,7 @@ fn check(conn: &Connection, view: &SavedView) -> Result<String, CoreError> {
     if name.chars().count() > LONGEST_NAME {
         return Err(CoreError::invalid(format!("A view's name has at most {LONGEST_NAME} characters.")));
     }
-    if view.filter.is_empty() {
+    if !view.filter.is_active() {
         return Err(CoreError::invalid("Set a filter first: a view without one shows everything."));
     }
     match &view.project_id {

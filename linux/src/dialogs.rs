@@ -19,7 +19,7 @@ use openboard_core::{ImportMode, NewProject, Project, TaskItem, TaskStatus, Them
 
 use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Item, Rgb};
-use crate::{A, View, pickers};
+use crate::{A, FilterUse, View, pickers};
 
 /// The accent colors of Settings, as in the Mac app.
 const ACCENTS: [&str; 10] =
@@ -142,6 +142,43 @@ fn prompt_over(
     let on_enter = submit.clone();
     entry.connect_activate(move |_| on_enter());
     body.append(&buttons(&window, "OK", move || submit()));
+    window.present();
+}
+
+/// Asks for a view's name and which projects it is for. `save` gets both, and its answer shows in the
+/// window, which stays open when a name is refused.
+pub fn name_view(app: &A, projects: &[&str], save: impl Fn(String, u32) -> Result<(), String> + 'static) {
+    let (window, body) = modal(app, "Save view", 380);
+    body.append(&ui::wrapped("Keeps the filter that is on, under Views in the sidebar.", "dim", 46));
+    let name = gtk::Entry::new();
+    name.set_placeholder_text(Some("My bugs"));
+    body.append(&name);
+    let choice = gtk::DropDown::from_strings(projects);
+    choice.set_tooltip_text(Some("Which projects the view shows"));
+    if projects.len() > 1 {
+        body.append(&choice);
+    } else {
+        let why = "For this project: its labels, modules, and people aren’t in the others.";
+        body.append(&ui::wrapped(why, "dim small", 46));
+    }
+    let problem = ui::wrapped("", "warn", 46);
+    problem.set_visible(false);
+    body.append(&problem);
+    let (weak, field) = (window.downgrade(), name.clone());
+    let submit = Rc::new(move || match save(field.text().trim().to_string(), choice.selected()) {
+        Ok(()) => {
+            if let Some(window) = weak.upgrade() {
+                window.close();
+            }
+        }
+        Err(why) => {
+            problem.set_text(&why);
+            problem.set_visible(true);
+        }
+    });
+    let on_enter = submit.clone();
+    name.connect_activate(move |_| on_enter());
+    body.append(&buttons(&window, "Save", move || submit()));
     window.present();
 }
 
@@ -330,7 +367,10 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
         }
         let keep_filter = {
             let s = a.st.borrow();
-            s.filter.matches(&task, &s.blocked)
+            !s.filter.is_active()
+                || a.store
+                    .filter_tasks(Some(task.project_id.clone()), s.filter.clone())
+                    .is_ok_and(|ids| ids.contains(&task.id))
         };
         if keep_filter {
             a.select(Some(task.id));
@@ -1050,7 +1090,14 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 22] = [
+            for view in a.store.views(None).unwrap_or_default() {
+                if !query.is_empty() && view.name.to_lowercase().contains(&query.to_lowercase()) {
+                    let (b, name) = (a.clone(), view.name.clone());
+                    let open: Run = Rc::new(move || crate::views::show(&b, &view));
+                    rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
+                }
+            }
+            let commands: [Command; 23] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
@@ -1068,6 +1115,7 @@ pub fn palette(app: &A) {
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
                 ("Show inbox", "Ctrl Shift B", |a| a.show_inbox()),
                 ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
+                ("Save view…", "Ctrl Shift V", crate::views::save),
                 ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
