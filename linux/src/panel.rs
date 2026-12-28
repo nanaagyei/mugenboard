@@ -5,15 +5,19 @@ pub(crate) mod github;
 mod related;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio};
 use gtk4 as gtk;
 use openboard_core::agents::AgentRun;
+use openboard_core::comments::Comment;
 use openboard_core::github::import::CONNECTOR;
+use openboard_core::reminders::TaskReminder;
 use openboard_core::share::app::SharingClash;
-use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel};
+use openboard_core::{AgentSession, Attachment, Lane, Member, Module, OutsideLink, TaskItem, TaskLabel, TaskStatus};
 
+use crate::comments::{self, Composer};
 use crate::due::{DueField, Leaving};
 use crate::ui::{self, Glyph, Rgb};
 use crate::{A, Tab, dialogs};
@@ -32,6 +36,7 @@ struct What {
     tab: Tab,
     /// There is a Runs tab.
     has_runs: bool,
+    reminder: Option<TaskReminder>,
     /// Only while that tab shows.
     runs: Vec<AgentRun>,
 }
@@ -63,6 +68,9 @@ pub struct Key {
     /// What someone else changed at the same time.
     changed: Vec<SharingClash>,
     changed_slot: gtk::Box,
+    comments: Vec<Comment>,
+    comments_slot: gtk::Box,
+    pub composer: Rc<Composer>,
 }
 
 /// The Agent row, or nothing when no agent ever held the item.
@@ -495,13 +503,22 @@ fn fill_links(slot: &gtk::Box, links: &[OutsideLink]) {
     }
 }
 
+/// Takes the focus out of the panel before its fields go, which saves what was typed: a field that is
+/// removed with the focus in it saves only when something else is clicked. Saving reads the state, so
+/// nothing may be borrowed here.
+fn leave_fields(app: &A) {
+    if gtk::prelude::GtkWindowExt::focus(&app.win).is_some_and(|focus| focus.is_ancestor(&app.panel)) {
+        gtk::prelude::GtkWindowExt::set_focus(&app.win, gtk::Widget::NONE);
+    }
+}
+
 pub fn build(app: &A) {
     let (what, title, notes, agent) = {
         let s = app.st.borrow();
         let task = s.selected.as_ref().and_then(|id| s.tasks.iter().find(|t| &t.id == id));
         let Some(task) = task else {
             drop(s);
-            // Removing a field that has focus saves it, which reads the state: nothing borrowed here.
+            leave_fields(app);
             app.panel_key.replace(None);
             ui::clear(&app.panel);
             app.panel.set_visible(false);
@@ -531,6 +548,7 @@ pub fn build(app: &A) {
             key: s.projects.iter().find(|p| p.id == s.pid).map(|p| p.key.clone()).unwrap_or_default(),
             tab,
             has_runs,
+            reminder: app.store.task_reminder(task.id.clone()).unwrap_or_default(),
             runs,
         };
         (what, title, notes, agent)
@@ -542,6 +560,7 @@ pub fn build(app: &A) {
     links.retain(|link| link.connector != CONNECTOR);
     let related = if what.tab == Tab::Details { related::read(&app.store, &what.task.id) } else { Vec::new() };
     let changed = changed::read(app, &what.task.id);
+    let comments = if what.tab == Tab::Details { comments::read(app, &what.task.id) } else { Vec::new() };
     // The same item with nothing else changed: keep the widgets, so typing and focus survive, and
     // only take in a title or notes that changed elsewhere (an agent) while the field is idle.
     let same = match app.panel_key.borrow().as_ref() {
@@ -585,6 +604,12 @@ pub fn build(app: &A) {
             changed::fill(app, &shown.changed_slot, &what.task.id, &changed);
             shown.changed = changed;
         }
+        if let Some(shown) = app.panel_key.borrow_mut().as_mut()
+            && shown.comments != comments
+        {
+            comments::fill(app, &shown.comments_slot, &what.people, &comments, &shown.composer);
+            shown.comments = comments;
+        }
         if let Some(slot) = agent_changed {
             if let Some(shown) = app.panel_key.borrow_mut().as_mut() {
                 shown.agent = agent.clone();
@@ -600,6 +625,7 @@ pub fn build(app: &A) {
         }
         return;
     }
+    leave_fields(app);
     app.panel_key.replace(None);
     ui::clear(&app.panel);
     app.panel.set_visible(true);
@@ -621,6 +647,8 @@ pub fn build(app: &A) {
     let related_slot = ui::vbox(4);
     related_slot.set_margin_top(6);
     let github_slot = ui::vbox(0);
+    let comments_slot = ui::vbox(8);
+    let composer = Composer::new(app, &task);
     body.set_size_request(360, -1);
     body.set_margin_top(12);
     body.set_margin_bottom(12);
@@ -807,6 +835,9 @@ pub fn build(app: &A) {
             a.edit_task(&tid, |t| t.due_date = date);
         });
         body.append(&prop("calendar", "Due date", &due.row));
+        if task.due_date.is_some() && task.status != TaskStatus::Done {
+            body.append(&prop("clock", "Remind me", &crate::reminders::choice(app, &id, what.reminder.as_ref())));
+        }
 
         let mut module_names = vec!["None"];
         module_names.extend(what.modules.iter().map(|m| m.name.as_str()));
@@ -858,6 +889,9 @@ pub fn build(app: &A) {
             .child(&notes_view)
             .build();
         body.append(&scroller);
+        comments::fill(app, &comments_slot, &what.people, &comments, &composer);
+        body.append(&comments_slot);
+        body.append(&composer.root);
         body.append(&ui::lbl(&format!("Created  {}", ui::stamp(task.created_at)), "dim small"));
     }
 
@@ -881,6 +915,9 @@ pub fn build(app: &A) {
         related_slot,
         changed,
         changed_slot,
+        comments,
+        comments_slot,
+        composer,
     }));
 }
 

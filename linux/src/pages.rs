@@ -27,6 +27,7 @@ pub fn build(app: &A) {
     match (s.view, project) {
         (View::Home, _) => page.append(&home(app, &s)),
         (View::Agents, _) => page.append(&crate::runs::page(app, &s)),
+        (View::Inbox, _) => page.append(&crate::inbox::page(app, &s)),
         (_, None) => page.append(&welcome(app)),
         (View::Overview, Some(p)) => shell(&page, app, p, "grid", "Overview", None, overview(&s)),
         (View::Items, Some(p)) => {

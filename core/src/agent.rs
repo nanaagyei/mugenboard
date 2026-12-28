@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use crate::comments::Comment;
 use crate::error::CoreError;
 use crate::github::pulls::pull_requests;
 use crate::model::{
@@ -17,6 +18,7 @@ use crate::model::{
     TaskLabel, TaskStatus, normalize_agent,
 };
 use crate::people::{Member, MemberState, Profile};
+use crate::reminders::{ReminderSettings, TaskReminder, parse_time, time_text};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 use crate::worktree;
@@ -304,6 +306,51 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "list_comments",
+        description: "What people and agents wrote below a work item, oldest first. get_task has them too.",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "add_comment",
+        description: "Write a comment below a work item, in Markdown, shown as from you for the user. @Name mentions someone in the project, who is notified. Use it for questions and answers to people; keep what you did in the notes.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "Task id, like WEB-12" }, "text": { "type": "string" } },
+                "required": ["id", "text"]
+            })
+        },
+    },
+    Tool {
+        name: "edit_comment",
+        description: "Change a comment that was written by you or the user. Other people's can't be changed.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "comment_id": { "type": "string", "description": "Comment id from list_comments" },
+                    "text": { "type": "string" }
+                },
+                "required": ["id", "comment_id", "text"]
+            })
+        },
+    },
+    Tool {
+        name: "remove_comment",
+        description: "Delete a comment that was written by you or the user, for everyone.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "comment_id": { "type": "string", "description": "Comment id from list_comments" }
+                },
+                "required": ["id", "comment_id"]
+            })
+        },
+    },
+    Tool {
         name: "list_attachments",
         description: "List a work item's local file attachments, including each file's resolved path and whether it exists on disk.",
         schema: || {
@@ -484,6 +531,23 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "restore_task" => restore_task(store, &args),
         "link_task" => link_task(store, &args),
         "unlink_task" => unlink_task(store, &args),
+        "list_comments" => {
+            let (_, task) = find_task(store, &args.required("id")?)?;
+            Ok(json!(store.comments(task.id)?.iter().map(comment_json).collect::<Vec<_>>()))
+        }
+        "add_comment" => {
+            let (_, task) = find_task(store, &args.required("id")?)?;
+            Ok(comment_json(&store.add_comment(task.id, args.required("text")?)?))
+        }
+        "edit_comment" => {
+            let comment = find_comment(store, &args)?;
+            Ok(comment_json(&store.edit_comment(comment, args.required("text")?)?))
+        }
+        "remove_comment" => {
+            let comment = find_comment(store, &args)?;
+            store.delete_comment(comment.clone())?;
+            Ok(json!({ "removed": comment }))
+        }
         "list_attachments" => list_attachments(store, &args),
         "add_attachment" => add_attachment(store, &args),
         "remove_attachment" => remove_attachment(store, &args),
@@ -520,6 +584,11 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
             Ok(json!(context.members.iter().map(person_json).collect::<Vec<_>>()))
         }
         "list_news" => list_news(store, &args),
+        // What was read is the user's to say, so the Inbox is theirs too.
+        "list_inbox" => list_inbox(store, &args),
+        // When to be reminded is personal too.
+        "reminders" => morning_reminder(store, &args),
+        "remind" => remind(store, &args),
         "create_person" => {
             let project = project_by_key(store, &args.required("project")?)?;
             let added = store.add_member(project.id, args.required("name")?)?;
@@ -1124,6 +1193,9 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(json!(listed))
 }
 
+/// How many of the newest comments a handoff has.
+const BRIEF_COMMENTS: usize = 5;
+
 fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
     let brief = args.flag("brief");
@@ -1152,6 +1224,12 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(pull) = pull_requests(store, &context.project.id)?.remove(&task.id) {
         value["pull_request"] = json!(pull);
+    }
+    let comments = store.comments(task.id.clone())?;
+    let skipped = if brief { comments.len().saturating_sub(BRIEF_COMMENTS) } else { 0 };
+    value["comments"] = json!(comments[skipped..].iter().map(comment_json).collect::<Vec<_>>());
+    if skipped > 0 {
+        value["comments_truncated"] = json!(true);
     }
     let attachments = store.attachments(task.id.clone())?;
     value["attachments"] =
@@ -1295,7 +1373,10 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
                 field => field,
             });
             // Notes can be long, and `get_task` has them.
-            if row.field != "notes" {
+            if row.field == "comment" {
+                change["to"] =
+                    json!(crate::comments::shown_text(&store.connection(), row.new.as_str().unwrap_or_default())?);
+            } else if row.field != "notes" {
                 change["from"] = shown(&row.old);
                 change["to"] = shown(&row.new);
             }
@@ -1314,6 +1395,79 @@ fn list_changes(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         answer["more"] = json!(true);
     }
     Ok(answer)
+}
+
+/// The notification each morning with what is due. A time turns it on.
+fn morning_reminder(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let mut settings = store.reminder_settings()?;
+    if let Some(at) = args.text("at") {
+        settings = ReminderSettings { is_on: true, minute: parse_time(&at)? };
+    }
+    if args.flag("off") {
+        settings.is_on = false;
+    }
+    store.set_reminder_settings(settings.clone())?;
+    Ok(json!({ "on": settings.is_on, "at": time_text(settings.minute) }))
+}
+
+/// The user's reminder of one item: shows it, sets it with a time, or takes it away.
+fn remind(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    if args.flag("off") {
+        store.remove_task_reminder(task.id.clone())?;
+    } else if let Some(at) = args.text("at") {
+        let days_before = u32::from(args.flag("day_before"));
+        store.set_task_reminder(TaskReminder { task_id: task.id.clone(), days_before, minute: parse_time(&at)? })?;
+    } else if args.flag("day_before") {
+        return Err(CoreError::invalid("--day-before needs a time too: --at 18:00."));
+    }
+    Ok(match store.task_reminder(task.id)? {
+        Some(set) => json!({ "at": time_text(set.minute), "day_before": set.days_before == 1, "due": task.due_date }),
+        None => Value::Null,
+    })
+}
+
+/// What is unread in the user's Inbox, or with `all` also what was read in the last month.
+fn list_inbox(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let inbox = store.inbox()?;
+    if args.flag("seen") {
+        store.see_inbox(inbox.through)?;
+    }
+    let entries = inbox.entries.iter().filter(|entry| entry.unread || args.flag("all"));
+    Ok(json!(
+        entries
+            .map(|entry| {
+                let mut value = json!({
+                    "id": entry.name, "title": entry.title, "who": entry.who, "what": entry.what, "at": entry.at,
+                });
+                if !entry.text.is_empty() {
+                    value["text"] = json!(entry.text);
+                }
+                if args.flag("all") {
+                    value["unread"] = json!(entry.unread);
+                }
+                value
+            })
+            .collect::<Vec<_>>()
+    ))
+}
+
+fn comment_json(comment: &Comment) -> Value {
+    let mut value = json!({ "id": comment.id, "who": comment.who, "at": comment.created_at, "text": comment.text });
+    if let Some(at) = comment.edited_at {
+        value["edited_at"] = json!(at);
+    }
+    value
+}
+
+/// The id of a comment that is on the task, like links and attachments.
+fn find_comment(store: &ProjectStore, args: &Args) -> Result<String, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    let id = args.required("comment_id")?;
+    match store.comments(task.id)?.iter().any(|comment| comment.id == id) {
+        true => Ok(id),
+        false => Err(CoreError::not_found(&id)),
+    }
 }
 
 /// What others changed since the person here last looked, in one project or in every one that has any.
@@ -2100,7 +2254,13 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         if let Some(name) = arg.strip_prefix("--") {
             let key = name.replace('-', "_");
             match key.as_str() {
-                "seen" if command == "news" => {
+                "off" if command == "reminders" || command == "remind" => {
+                    options.insert(key, json!(true));
+                }
+                "day_before" if command == "remind" => {
+                    options.insert(key, json!(true));
+                }
+                "seen" if command == "news" || command == "inbox" => {
                     options.insert(key, json!(true));
                 }
                 "brief" if command == "show" || command == "changes" => {
@@ -2304,6 +2464,43 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 options.insert("project".into(), json!(project));
             }
             "list_news"
+        }
+        "comment" => {
+            need(2, "comment <ID> <TEXT>")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("text".into(), json!(positional[1..].join(" ")));
+            "add_comment"
+        }
+        "comments" => {
+            exactly(1, "comments <ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            "list_comments"
+        }
+        "comment-edit" => {
+            need(3, "comment-edit <ID> <COMMENT_ID> <TEXT>")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("comment_id".into(), json!(positional[1]));
+            options.insert("text".into(), json!(positional[2..].join(" ")));
+            "edit_comment"
+        }
+        "comment-remove" => {
+            exactly(2, "comment-remove <ID> <COMMENT_ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("comment_id".into(), json!(positional[1]));
+            "remove_comment"
+        }
+        "inbox" => {
+            exactly(0, "inbox [--all] [--seen]")?;
+            "list_inbox"
+        }
+        "reminders" => {
+            exactly(0, "reminders [--at <HH:MM> | --off]")?;
+            "reminders"
+        }
+        "remind" => {
+            exactly(1, "remind <ID> [--at <HH:MM> [--day-before] | --off]")?;
+            options.insert("id".into(), json!(positional[0]));
+            "remind"
         }
         "person-add" => {
             need(2, "person-add <PROJECT> <NAME> [--color …] [--icon …]")?;
@@ -3389,6 +3586,10 @@ mod tests {
                 "restore_task",
                 "link_task",
                 "unlink_task",
+                "list_comments",
+                "add_comment",
+                "edit_comment",
+                "remove_comment",
                 "list_attachments",
                 "add_attachment",
                 "remove_attachment",
@@ -3493,6 +3694,77 @@ mod tests {
         command("news|new|--seen").unwrap();
         assert_eq!(command("news").unwrap(), json!([]));
         assert!(parse_command(&argv("news|NEW|APP")).is_err());
+    }
+
+    #[test]
+    fn reminders_from_the_command() {
+        let store = store();
+        let on = |line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(&store, tool, args)
+        };
+        run(&store, "create_project", json!({ "name": "Talk", "key": "TLK" })).unwrap();
+        run(&store, "create_task", json!({ "project": "TLK", "title": "One" })).unwrap();
+        assert_eq!(on("reminders").unwrap(), json!({ "on": false, "at": "09:00" }));
+        assert_eq!(on("reminders|--at|8:05").unwrap(), json!({ "on": true, "at": "08:05" }));
+        assert_eq!(on("reminders|--off").unwrap(), json!({ "on": false, "at": "08:05" }));
+        for wrong in ["24:00", "9", "9:60", "+9:00", "009:00"] {
+            assert!(on(&format!("reminders|--at|{wrong}")).is_err(), "{wrong}");
+        }
+        assert!(on("remind|TLK-1|--at|18:00").is_err(), "it has no due date");
+        on("edit|TLK-1|--due|2027-01-04").unwrap();
+        assert!(on("remind|TLK-1|--day-before").is_err());
+        let set = json!({ "at": "18:00", "day_before": true, "due": "2027-01-04" });
+        assert_eq!(on("remind|TLK-1|--at|18:00|--day-before").unwrap(), set);
+        assert_eq!(on("remind|TLK-1").unwrap(), set);
+        assert_eq!(on("remind|TLK-1|--off").unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn comments_and_the_inbox_from_the_command() {
+        let (store, other) = (store(), store());
+        let named = |name: &str| crate::people::Profile { name: name.into(), ..Default::default() };
+        store.set_profile(named("Ama")).unwrap();
+        other.set_profile(named("Ben")).unwrap();
+        store.set_actor("claude");
+        let on = |store: &Arc<ProjectStore>, line: &str| {
+            let Command::Tool(tool, args) = parse_command(&argv(line)).unwrap() else { panic!() };
+            run(store, tool, args)
+        };
+        run(&store, "create_project", json!({ "name": "Talk", "key": "TLK" })).unwrap();
+        run(&store, "create_task", json!({ "project": "TLK", "title": "One" })).unwrap();
+        let said = on(&store, "comment|TLK-1|Which|color?").unwrap();
+        assert_eq!((&said["who"], &said["text"]), (&json!("Claude for Ama"), &json!("Which color?")));
+        let id = said["id"].as_str().unwrap();
+        assert!(on(&store, &format!("comment-edit|TLK-1|{id}|Which|one?")).unwrap()["edited_at"].is_i64());
+        other.apply_changes(&store.changes_for(0, 1000, "", "").unwrap()).unwrap();
+        assert!(on(&other, &format!("comment-remove|TLK-1|{id}")).is_err());
+        assert!(on(&other, "comment-remove|TLK-1|nothing").is_err());
+        let after = store.changes_for(0, 1000, "", "").unwrap().last().unwrap()["seq"].as_i64().unwrap();
+        on(&other, "comment|TLK-1|Blue,|@ama").unwrap();
+        store.apply_changes(&other.changes_for(0, 1000, &store.device().unwrap(), "").unwrap()).unwrap();
+
+        let inbox = on(&store, "inbox").unwrap();
+        assert_eq!((&inbox[0]["id"], &inbox[0]["what"]), (&json!("TLK-1"), &json!("mentioned you")));
+        assert_eq!(inbox[0]["text"], "Blue, @Ama");
+        on(&store, "inbox|--seen").unwrap();
+        assert_eq!(on(&store, "inbox").unwrap(), json!([]));
+        assert_eq!(on(&store, "inbox|--all").unwrap()[0]["unread"], false);
+        let changes = run(&store, "list_changes", json!({ "since": after, "project": "TLK" })).unwrap();
+        let last = changes["changes"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(
+            (&last["field"], &last["to"], &last["id"]),
+            (&json!("comment"), &json!("Blue, @Ama"), &json!("TLK-1"))
+        );
+
+        for n in 0..5 {
+            on(&store, &format!("comment|TLK-1|{n}")).unwrap();
+        }
+        assert_eq!(on(&store, "show|TLK-1").unwrap()["comments"].as_array().unwrap().len(), 7);
+        let brief = on(&store, "show|TLK-1|--brief").unwrap();
+        assert_eq!((brief["comments"].as_array().unwrap().len(), &brief["comments_truncated"]), (5, &json!(true)));
+        on(&store, &format!("comment-remove|TLK-1|{id}")).unwrap();
+        assert_eq!(on(&store, "comments|TLK-1").unwrap().as_array().unwrap().len(), 6);
     }
 
     #[test]

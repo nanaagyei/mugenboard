@@ -60,7 +60,7 @@ pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreEr
                 "project" => {
                     projects.insert(line.entity_id.clone());
                 }
-                "task" | "pin" | "link" | "outside" => {
+                "task" | "pin" | "link" | "outside" | "comment" => {
                     items.insert((line.entity.clone(), line.entity_id.clone()));
                 }
                 _ => {
@@ -73,7 +73,7 @@ pub(crate) fn discard(conn: &Connection, after: i64) -> Result<Discarded, CoreEr
         for task in &tasks {
             let mut statement = conn.prepare(
                 "SELECT DISTINCT entity, entity_id FROM change_feed
-                 WHERE entity IN ('pin', 'link', 'outside') AND op = 'create' AND instr(new, ?1) > 0",
+                 WHERE entity IN ('pin', 'link', 'outside', 'comment') AND op = 'create' AND instr(new, ?1) > 0",
             )?;
             for row in statement.query_map([task], |row| Ok((row.get(0)?, row.get(1)?)))? {
                 items.insert(row?);

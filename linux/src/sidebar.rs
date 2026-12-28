@@ -67,6 +67,7 @@ pub fn build(app: &A) {
     list.set_margin_top(10);
     let tabs = [
         (View::Home, "home", "Home"),
+        (View::Inbox, "inbox", "Inbox"),
         (View::Agents, "spark", "Agents"),
         (View::Overview, "grid", "Overview"),
         (View::Items, "layers", "Work items"),
@@ -78,11 +79,15 @@ pub fn build(app: &A) {
     let shortcut = s.modules.iter().any(|m| s.filter == Filter::module(&m.id))
         || s.labels.iter().any(|l| s.filter == Filter::label(&l.id));
     for (view, icon, title) in tabs {
-        let is_global = matches!(view, View::Home | View::Agents);
+        let is_global = matches!(view, View::Home | View::Agents | View::Inbox);
         if !is_global && s.pid.is_empty() || view == View::Activity && !crate::news::has_activity(&s) {
             continue;
         }
+        if view == View::Inbox && !crate::inbox::is_used(&s) {
+            continue;
+        }
         let waiting = match view {
+            View::Inbox => s.inbox.unread as usize,
             View::Agents => s.runs.iter().filter(|run| run.needs_you).count(),
             View::Activity => s.news.entries.len(),
             _ => 0,

@@ -6,6 +6,8 @@ enum Destination: Hashable {
     case home
     /// Every agent started on this Mac, whatever the project.
     case agents
+    /// What others did that is for the person here, in every project.
+    case inbox
     case project(String)
 }
 
@@ -93,6 +95,9 @@ final class AppModel {
     /// Shared projects, and those this Mac asked to join (`AppModel+Sharing.swift`).
     let sharing: SharingModel
     let news = NewsModel()
+    let inbox = InboxModel()
+    /// Shows system notifications. Tests and pictures have none.
+    @ObservationIgnored var notices: Notices?
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -250,6 +255,9 @@ final class AppModel {
     var lanePendingDeletion: Lane? {
         didSet { if lanePendingDeletion != nil { opened(.laneDeletion) } }
     }
+    var commentPendingDeletion: Comment? {
+        didSet { if commentPendingDeletion != nil { opened(.commentDeletion) } }
+    }
     var taskPendingDeletion: TaskItem? {
         didSet { if taskPendingDeletion != nil { opened(.taskDeletion) } }
     }
@@ -322,6 +330,11 @@ final class AppModel {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { _ in hub.stop() }
+        for (name, isInFront) in [(NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isInFrontChanged(isInFront) }
+            }
+        }
         // `kill`, logout, or Ctrl-C end the app without that notice: stop them on those signals too.
         for number in [SIGTERM, SIGINT, SIGHUP] {
             signal(number, SIG_IGN)
@@ -359,9 +372,13 @@ final class AppModel {
     private func watchOutsideChanges() {
         seenDataVersion = (try? store.dataVersion()) ?? 0
         Task { [weak self] in
+            var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
+                // Soon after the start, and within a minute of waking up.
+                ticks += 1
+                if ticks % 60 == 2 { self.tellReminders() }
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
@@ -529,7 +546,7 @@ final class AppModel {
             modules = attempt { try store.modules(projectId: id) } ?? []
             tasks = attempt { try store.tasks(projectId: id) } ?? []
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: id) } ?? [])
-        case .home, .agents, nil:
+        case .home, .agents, .inbox, nil:
             lanes = []
             labels = []
             modules = []
@@ -546,6 +563,7 @@ final class AppModel {
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
         }
+        reloadInbox()
         reloadNews()
     }
 
@@ -681,7 +699,7 @@ final class AppModel {
 
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
-        case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
+        case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, commentDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
         case name, sharing
     }
@@ -708,6 +726,7 @@ final class AppModel {
         if kept != .laneRename { laneBeingRenamed = nil }
         if kept != .laneDeletion { lanePendingDeletion = nil }
         if kept != .taskDeletion { taskPendingDeletion = nil }
+        if kept != .commentDeletion { commentPendingDeletion = nil }
         if kept != .moduleEditor { moduleBeingEdited = nil }
         if kept != .newModule { isCreatingModule = false }
         if kept != .projectList { isShowingProjectList = false }
@@ -729,7 +748,7 @@ final class AppModel {
         commitBeingViewed != nil || isSearching || taskDraft != nil || themeEditorProjectID != nil
             || iconEditorProjectID != nil || isManagingProjects || archiveProjectID != nil || projectBeingEdited != nil
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
-            || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
+            || taskPendingDeletion != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
             || sharingSheet != nil || errorMessage != nil

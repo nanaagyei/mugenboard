@@ -125,6 +125,8 @@ public sealed class MainWindow : Window
     private bool shownInspector;
     private SettingsWindow? settingsWindow;
     private AgentsView? agentsView;
+    private InboxView? inboxView;
+    private readonly Notices? notices;
     private readonly LinkDoor links;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
@@ -176,8 +178,11 @@ public sealed class MainWindow : Window
             UpdateChromeTheme();
             RenderNow();
         };
+        var ticks = 0;
         poll.Tick += (_, _) =>
         {
+            // Soon after the start, and within a minute of waking up.
+            if (ticks++ % 60 == 2) model.TellReminders();
             model.PollOutsideChanges();
             model.Connectors.Poll();
             model.Agents.Watch();
@@ -198,6 +203,8 @@ public sealed class MainWindow : Window
         model.Sharing.Changed += Invalidate;
         try { model.Sharing.Start(); }
         catch (CoreException error) { Program.Log(error.Message); }
+        // A test run shows nobody's desktop anything.
+        if (!launch.IsTest) notices = new Notices(this);
         links = new LinkDoor(model.StorePath, link => DispatcherQueue.TryEnqueue(() => OpenLink(link)));
         var agentsShown = model.Agents.Revision;
         model.Agents.Changed += () =>
@@ -218,6 +225,7 @@ public sealed class MainWindow : Window
             inspectorMotion.Stop();
             settingsWindow?.Close();
             links.Dispose();
+            notices?.Dispose();
             // Last, after what was still being typed in Settings is saved.
             try { model.Connectors.Stop(); }
             catch (CoreException error) { Program.Log(error.Message); }
@@ -225,6 +233,7 @@ public sealed class MainWindow : Window
         Activated += (_, e) =>
         {
             UpdateProjectScrollSurface(e.WindowActivationState != WindowActivationState.Deactivated && ShiftIsDown());
+            model.IsInFront = e.WindowActivationState != WindowActivationState.Deactivated;
         };
         AppWindow.Changed += (_, e) =>
         {
@@ -641,6 +650,12 @@ public sealed class MainWindow : Window
             if (!ReferenceEquals(pageHost.Content, agentsView.Element)) pageHost.Content = agentsView.Element;
             agentsView.Render();
         }
+        else if (Model.Destination.IsInbox)
+        {
+            inboxView ??= new InboxView(this);
+            if (!ReferenceEquals(pageHost.Content, inboxView.Element)) pageHost.Content = inboxView.Element;
+            inboxView.Render();
+        }
         else if (Model.Destination.IsHome || Model.SelectedProject is null)
         {
             var homeView = EnsureHome();
@@ -990,7 +1005,11 @@ public sealed class MainWindow : Window
     /// Shows what a `mugen://` link is for, in front of whatever it was clicked in.
     internal void OpenLink(string link)
     {
-        if (!Model.OpenLink(link)) return;
+        if (Model.OpenLink(link)) ComeForward();
+    }
+
+    internal void ComeForward()
+    {
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } minimized) minimized.Restore();
         Activate();
         Program.BringToFront(this);

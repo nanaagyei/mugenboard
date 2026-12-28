@@ -61,6 +61,8 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::share::create_route_table,
     crate::share::create_clash_tables,
     crate::news::create_tables,
+    crate::comments::create_tables,
+    crate::reminders::create_tables,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -2031,7 +2033,7 @@ pub(crate) fn set_pin_order(conn: &Connection, ordered_ids: &[String]) -> Result
 pub(crate) fn delete_row(conn: &Connection, entity: &str, id: &str) -> Result<usize, CoreError> {
     let (table, sql) = match entity {
         "project" => ("project", "SELECT id FROM project WHERE id = ?1".to_string()),
-        "lane" | "label" | "cycle" | "module" | "task" | "pin" | "member" => {
+        "lane" | "label" | "cycle" | "module" | "task" | "pin" | "member" | "comment" => {
             (entity, format!("SELECT project_id FROM {entity} WHERE id = ?1"))
         }
         "outside" => (
@@ -2071,6 +2073,8 @@ fn keep_deleted(conn: &Connection, entity: &str, id: &str, project_id: &str) -> 
         "module" => module(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
         "task" => task(conn, id).map(|row| (row.title.clone(), json(serde_json::to_value(row))))?,
         "member" => people::member(conn, id).map(|row| (row.name.clone(), json(serde_json::to_value(row))))?,
+        "comment" => crate::comments::row(conn, id)
+            .and_then(|row| Ok((crate::comments::shown_text(conn, &row.text)?, json(serde_json::to_value(row)))))?,
         "link" => item_link(conn, id).map(|row| (row.kind.as_str().to_string(), json(serde_json::to_value(row))))?,
         "outside" => outside_link(conn, id)
             .map(|row| (format!("{} {}", row.connector, row.outside_id), json(serde_json::to_value(row))))?,

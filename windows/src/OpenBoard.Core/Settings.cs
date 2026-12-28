@@ -19,6 +19,7 @@ public static class SettingKey
     public const string ShowAssignee = "showAssignee";
     /// Whether Mugen opens `mugen://` links.
     public const string OpensLinks = "opensLinks";
+    public const string NotifiesInbox = "notifiesInbox";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
@@ -124,6 +125,7 @@ public sealed class AppSettings
         [SettingKey.ShowModule] = true,
         [SettingKey.ShowAssignee] = true,
         [SettingKey.OpensLinks] = true,
+        [SettingKey.NotifiesInbox] = true,
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",

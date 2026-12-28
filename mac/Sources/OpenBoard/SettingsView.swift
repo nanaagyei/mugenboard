@@ -155,6 +155,7 @@ private struct GeneralSettings: View {
     @AppStorage(SettingKey.launchPage) private var launchPage: LaunchPage = .lastProject
     @AppStorage(SettingKey.newTaskPosition) private var newTaskPosition: NewTaskPosition = .bottom
     @AppStorage(SettingKey.confirmDeletes) private var confirmDeletes = true
+    @AppStorage(SettingKey.notifiesInbox) private var notifiesInbox = true
 
     var body: some View {
         Form {
@@ -173,6 +174,12 @@ private struct GeneralSettings: View {
             .settingAnchor(.commitDestination)
             Toggle(SettingEntry.confirmDeletes.title, isOn: $confirmDeletes)
                 .settingAnchor(.confirmDeletes)
+            Toggle(isOn: $notifiesInbox) {
+                Text(SettingEntry.notifiesInbox.title)
+                Text("In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you.")
+            }
+            .settingAnchor(.notifiesInbox)
+            if let model { MorningReminderSettings(model: model) }
         }
         .formStyle(.grouped)
     }

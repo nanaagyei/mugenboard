@@ -272,6 +272,8 @@ private struct PageCard: View {
             }
         case .agents:
             AgentsPage(model: model)
+        case .inbox:
+            InboxPage(model: model)
         case .home, nil:
             HomeView(model: model)
         }
@@ -439,6 +441,15 @@ private struct ProjectPrompts: ViewModifier {
                 Button("Delete Project", role: .destructive) { model.deleteProject(project) }
             } message: { _ in
                 Text("Its lanes, labels, modules, and tasks are deleted too. You can’t undo this.")
+            }
+            .confirmationDialog(
+                "Delete this comment?",
+                isPresented: isPresent(model, \.commentPendingDeletion),
+                presenting: model.commentPendingDeletion
+            ) { comment in
+                Button("Delete Comment", role: .destructive) { model.deleteComment(comment) }
+            } message: { _ in
+                Text("It goes for everyone in the project.")
             }
             .confirmationDialog(
                 "Delete the “\(model.labelPendingDeletion?.name ?? "")” label?",

@@ -873,6 +873,18 @@ pub fn settings(app: &A) {
             });
         }));
     }
+    let tell = gtk::CheckButton::with_label("Notify me about my Inbox");
+    tell.set_active(app.st.borrow().notify);
+    tell.set_tooltip_text(Some(
+        "In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you",
+    ));
+    let a = app.clone();
+    tell.connect_toggled(move |tell| {
+        a.st.borrow_mut().notify = tell.is_active();
+        a.save_settings();
+    });
+    body.append(&tell);
+    body.append(&crate::reminders::morning(app));
     body.append(&field("Open", &folders));
     let path = ui::wrapped(&app.store_path, "dim small", 48);
     path.set_selectable(true);
@@ -1038,7 +1050,7 @@ pub fn palette(app: &A) {
                     ));
                 }
             }
-            let commands: [Command; 21] = [
+            let commands: [Command; 22] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
@@ -1054,6 +1066,7 @@ pub fn palette(app: &A) {
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
+                ("Show inbox", "Ctrl Shift B", |a| a.show_inbox()),
                 ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
                 ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Show as Kanban", "", |a| a.set_list(false)),

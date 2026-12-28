@@ -44,6 +44,9 @@ public sealed class TaskPanel
     private readonly ComboBox module = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
+    private readonly ComboBox remind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TimePicker remindAt = new() { MinWidth = 0 };
+    private readonly FrameworkElement remindRow;
     private readonly FlowPanel labels = new() { Spacing = 4 };
     private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private FrameworkElement? agentRow;
@@ -66,6 +69,8 @@ public sealed class TaskPanel
     private string? lastAttachmentsKey;
     private int attachmentsGeneration;
     private readonly MarkdownEditor notes;
+    private readonly CommentsView comments;
+    private readonly Border commentsCard;
     private readonly StackPanel links = new() { Spacing = 6 };
     private readonly StackPanel dates = new() { Spacing = 4 };
     private readonly DispatcherTimer pause = new() { Interval = TypingPause };
@@ -91,6 +96,8 @@ public sealed class TaskPanel
         this.shell = shell;
         Model.Reloaded += () => dataRevision++;
         runs = new TaskRunsView(shell);
+        comments = new CommentsView(shell);
+        commentsCard = Group(comments.Element);
         notes = new MarkdownEditor(shell) { Placeholder = "Add notes…" };
         root.Id("task-panel", "Work item panel");
         root.KeyDown += (_, e) =>
@@ -204,6 +211,18 @@ public sealed class TaskPanel
             var day = due.Date is { } date ? Day.String(date.DateTime) : null;
             if (day != task.DueDate) Model.Save(task with { DueDate = day }, task);
         };
+        remind.Id("panel-remind", "Remind me");
+        remindAt.Id("panel-remind-at", "Time of the reminder");
+        foreach (var choice in new[] { "Off", "On the day", "The day before" }) remind.Items.Add(new ComboBoxItem { Content = Ui.Text(choice) });
+        void SaveReminder()
+        {
+            if (syncing || Model.SelectedTask is not { } task) return;
+            var chosen = remind.SelectedIndex;
+            Model.SetReminder(task.Id, chosen <= 0 ? null : new() { DaysBefore = chosen - 1, Minute = (int)remindAt.Time.TotalMinutes });
+        }
+        remind.SelectionChanged += (_, _) => SaveReminder();
+        remindAt.TimeChanged += (_, _) => SaveReminder();
+        remindRow = Property("Remind me", "\uE823", Ui.Column(6, remind, remindAt));
         // An icon, like the clear button beside it: the date keeps its room in a narrow panel.
         var today = Ui.IconButton("\uE8D1", "Due today", () => due.Date = Day.TodayOffset(), 14)
             .Id("panel-today", "Set due date to today");
@@ -225,6 +244,7 @@ public sealed class TaskPanel
             Property("Priority", "", priority),
             Property("Labels", "", labels),
             Property("Due date", "", Ui.Columns("*,auto,auto", due, today, clearDue)),
+            remindRow,
             Property("Module", "", module),
             assigneeRow = Property("Assignee", "\uE77B", assignee),
             agentRow = Property("Agent", "\uE945", agent));
@@ -256,7 +276,7 @@ public sealed class TaskPanel
             if (taskId is not null && Model.SelectedTask is { } task && task.Id == taskId) TaskGitHub.Render(shell, gitHubCard, gitHub, task);
         };
         clashesCard = Group(clashes).Id("panel-clashes", "Changed by two people");
-        var details = Ui.Column(10, clashesCard, Group(head), Group(properties), gitHubCard, Group(notesGroup), attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
+        var details = Ui.Column(10, clashesCard, Group(head), Group(properties), gitHubCard, Group(notesGroup), commentsCard, attachmentsCard, outsideLinksCard, Group(linksGroup), Group(commit), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         details.VerticalAlignment = VerticalAlignment.Top;
         detailsScroll.Content = details;
@@ -343,6 +363,17 @@ public sealed class TaskPanel
         if (showsHistory && Model.SelectedTask is { } task) RenderHistory(HistoryFor(task));
     }
 
+    /// Someone came from the Inbox to read a comment.
+    private void ShowComments()
+    {
+        if (!Model.IsAskedForComments) return;
+        Model.IsAskedForComments = false;
+        tabs.SelectedItem = detailsTab;
+        // Once everything above it has its height.
+        shell.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+            () => commentsCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false }));
+    }
+
     /// The Runs tab is there once an agent was started on the item.
     private void RenderRuns(TaskItem task)
     {
@@ -399,7 +430,11 @@ public sealed class TaskPanel
         RenderRuns(task);
         var isNew = task.Id != taskId;
         var renderKey = $"{task.Id}|{dataRevision}|{Ui.IsDark}|{showsHistory}";
-        if (!isNew && renderKey == lastRenderKey) return;
+        if (!isNew && renderKey == lastRenderKey)
+        {
+            ShowComments();
+            return;
+        }
         lastRenderKey = renderKey;
         if (isNew && taskId is not null)
         {
@@ -463,11 +498,17 @@ public sealed class TaskPanel
             ToolTipService.SetToolTip(module, selectedModuleName ?? "No module");
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
+            remindRow.Visibility = task.DueDate is null || task.Status == TaskStatus.Done ? Visibility.Collapsed : Visibility.Visible;
+            var reminder = Model.ReminderOf(task.Id);
+            remind.SelectedIndex = reminder is null ? 0 : reminder.DaysBefore + 1;
+            remindAt.Time = TimeSpan.FromMinutes(reminder?.Minute ?? Reminder.Nine);
+            remindAt.Visibility = reminder is null ? Visibility.Collapsed : Visibility.Visible;
             GitDialogs.RenderCommit(shell, commit, task);
             RenderLabels(task);
             RenderAssignee(task);
             RenderClashes(task);
             RenderAgent(task);
+            comments.Render(task);
             RenderAttachments(task);
             RenderOutsideLinks(task);
             TaskGitHub.Render(shell, gitHubCard, gitHub, task);
@@ -481,6 +522,7 @@ public sealed class TaskPanel
         {
             syncing = false;
         }
+        ShowComments();
     }
 
     /// A project with one person shows nothing about people until something is assigned.

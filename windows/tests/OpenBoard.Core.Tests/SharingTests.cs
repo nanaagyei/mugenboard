@@ -234,6 +234,76 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task AMentionReachesTheInboxAndIsToldOnce()
+    {
+        using TempStore here = new(), there = new();
+        AppModel ama = Person(here, "Ama"), ben = Person(there, "Ben");
+        var project = here.Store.CreateProject("Launch");
+        ama.Destination = Destination.Project(project.Id);
+        var first = here.Store.CreateTask(ama.Lanes[1].Id, "First", false);
+        ama.Reload();
+        Assert.False(ama.HasInbox);
+        ama.ShowInbox();
+        Assert.False(ama.Destination.IsInbox);
+        await ama.Sharing.Share(project.Id, Repository(here));
+        var code = await ben.Sharing.Join(await ama.Sharing.Invite(project.Id, forMe: false));
+        ben.Reload();
+        await ama.Sharing.Look(project.Id);
+        await ama.Sharing.LetIn(project.Id, code, null);
+        await ben.Sharing.Sync(ben.Sharing.Joining.Single().Number);
+        ben.Reload();
+        await ama.SyncShared(project);
+
+        var typing = ama.MentionChoices(project.Id, "Look at **this**, @b");
+        Assert.Equal(("@b", "Ben"), (typing.Typed, Assert.Single(typing.People).Name));
+        Assert.True(ama.SendComment(first.Id, null, "Look at **this**, @Ben"));
+        var comment = Assert.Single(ama.Comments(first.Id));
+        Assert.Equal(("Ama", "Look at **this**, @Ben", "@Ben", true), (comment.Who, comment.Text, Assert.Single(comment.Mentions), comment.IsMine));
+        Assert.Empty(ama.Inbox.Entries);
+
+        // Ben is elsewhere, with the item open.
+        var told = new List<InboxNotice>();
+        ben.Told += told.Add;
+        ben.Destination = Destination.Project(project.Id);
+        ben.SelectedTaskId = first.Id;
+        ben.IsInFront = false;
+        await ama.SyncShared(project);
+        await ben.SyncShared(project);
+        ben.Reload();
+        var entry = Assert.Single(ben.Inbox.Entries);
+        Assert.Equal((InboxReason.Mention, "Ama mentioned you", "Look at this, @Ben", true), (entry.Reason, entry.Line, entry.Short, entry.Unread));
+        Assert.Equal(new InboxNotice("Ama mentioned you", $"{entry.About}\nLook at this, @Ben", first.Id), Assert.Single(told));
+        Assert.Equal(1, ben.Inbox.Unread);
+        ben.IsInFront = true;
+        Assert.Equal(0, ben.Inbox.Unread);
+
+        ben.Destination = Destination.Home;
+        ben.ShowInbox();
+        Assert.True(ben.Destination.IsInbox);
+        Assert.False(ben.Destination.IsHome);
+        ben.OpenNotice(first.Id);
+        Assert.Equal((project.Id, first.Id, true), (ben.Destination.ProjectId, ben.SelectedTaskId, ben.IsAskedForComments));
+        ben.OpenNotice("");
+        Assert.True(ben.Destination.IsInbox);
+
+        // Only its author changes a comment.
+        Assert.False(ben.SendComment(first.Id, comment.Id, "Mine"));
+        ben.ErrorMessage = null;
+        Assert.True(ama.SendComment(first.Id, comment.Id, "Never mind"));
+        Assert.NotNull(ama.Comments(first.Id).Single().EditedAt);
+        ama.DeleteComment(comment);
+        Assert.Empty(ama.Comments(first.Id));
+    }
+
+    [Fact]
+    public void ManyAtOnceAreToldAsANumber()
+    {
+        var entries = Enumerable.Range(0, 4).Select(index => new InboxEntry { Who = index % 2 == 0 ? "Kofi" : "Ben", What = "answered" }).ToList();
+        Assert.Equal(new InboxNotice("4 new in your Inbox", "From Ben, Kofi", ""), Assert.Single(InboxNotice.For(entries)));
+        Assert.Equal(3, InboxNotice.For(entries.Take(3).ToList()).Count);
+    }
+
+    [Fact]
     public async Task WhatOthersChangedIsNewsUntilItIsLookedAt()
     {
         using TempStore here = new(), there = new();

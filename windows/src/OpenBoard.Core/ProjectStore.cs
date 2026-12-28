@@ -57,6 +57,25 @@ public sealed class ProjectStore : IDisposable
     public Activity Activity(string projectId, string? memberId, int limit) =>
         Call<Activity>("activity", new { project_id = projectId, member_id = memberId, limit });
 
+    public List<Comment> Comments(string taskId) => Call<List<Comment>>("comments", new { task_id = taskId });
+    public Comment AddComment(string taskId, string text) => Call<Comment>("add_comment", new { task_id = taskId, text });
+    public Comment EditComment(string id, string text) => Call<Comment>("edit_comment", new { id, text });
+    public bool DeleteComment(string id) => Call<bool>("delete_comment", new { id });
+    public MentionChoices MentionChoices(string projectId, string before) =>
+        Call<MentionChoices>("mention_choices", new { project_id = projectId, before });
+    public Inbox Inbox() => Call<Inbox>("inbox", null);
+    public List<InboxEntry> InboxToTell() => Call<List<InboxEntry>>("inbox_to_tell", null);
+    public bool SeeInbox(long through) => Call<bool>("see_inbox", new { through });
+    public bool SeeInboxEntry(long id) => Call<bool>("see_inbox_entry", new { id });
+
+    public ReminderSettings ReminderSettings() => Call<ReminderSettings>("reminder_settings", null);
+    public bool SetReminderSettings(ReminderSettings settings) => Call<bool>("set_reminder_settings", new { settings });
+    public TaskReminder? TaskReminder(string taskId) => CallOptional<TaskReminder>("task_reminder", new { task_id = taskId });
+    public bool SetTaskReminder(TaskReminder reminder) => Call<bool>("set_task_reminder", new { reminder });
+    public bool RemoveTaskReminder(string taskId) => Call<bool>("remove_task_reminder", new { task_id = taskId });
+    public List<Reminder> RemindersToTell() => Call<List<Reminder>>("reminders_to_tell", null);
+    public TaskItem PostponeTask(string id) => Call<TaskItem>("postpone_task", new { id });
+
     private sealed record JobState
     {
         public bool Done { get; init; }
@@ -209,7 +228,11 @@ public sealed class ProjectStore : IDisposable
         return Native.Call(handle, method, json, utf8 => ParseAnswer<T>(method, utf8, expectValue: true))!;
     }
 
-    private static T? ParseAnswer<T>(string method, ReadOnlySpan<byte> utf8, bool expectValue)
+    /// For a call that can answer with nothing.
+    private T? CallOptional<T>(string method, object arguments) where T : class =>
+        Native.Call(handle, method, JsonSerializer.Serialize(arguments, Json.Options), utf8 => ParseAnswer<T>(method, utf8, expectValue: true, allowNull: true));
+
+    private static T? ParseAnswer<T>(string method, ReadOnlySpan<byte> utf8, bool expectValue, bool allowNull = false)
     {
         var reader = new Utf8JsonReader(utf8);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -276,7 +299,7 @@ public sealed class ProjectStore : IDisposable
                 reader.Skip();
             }
         }
-        if (expectValue && (!hasOk || value is null))
+        if (expectValue && (!hasOk || value is null && !allowNull))
         {
             throw new CoreException(CoreErrorKind.Storage, $"The store answered {method} with nothing.");
         }

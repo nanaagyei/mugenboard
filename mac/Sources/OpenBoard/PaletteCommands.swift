@@ -45,6 +45,14 @@ struct PaletteCommand: Identifiable {
             PaletteCommand(id: "connectors", title: "Show Connectors", symbol: "puzzlepiece.extension", shortcut: "⇧⌘K",
                            keywords: "sync integration settings") { $0.showConnectors() },
         ]
+        if model.hasInbox {
+            commands.append(PaletteCommand(id: "inbox", title: "Go to Inbox", symbol: "tray", shortcut: "⌥⌘N",
+                                           keywords: "mentions comments answers assigned notifications") { $0.showInbox() })
+        }
+        if model.inbox.inbox.unread > 0 {
+            commands.append(PaletteCommand(id: "inbox-read", title: "Mark Inbox as Read", symbol: "checkmark.circle",
+                                           shortcut: nil, keywords: "seen mentions comments") { $0.markInboxRead() })
+        }
         if model.runsConnectors, !model.connectors.isEmpty {
             commands.append(PaletteCommand(id: "run-connectors", title: "Run All Connectors", symbol: "arrow.triangle.2.circlepath",
                                            shortcut: "⌥⌘R", keywords: "sync now") { $0.runAllConnectors() })

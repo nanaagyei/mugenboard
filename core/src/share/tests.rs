@@ -752,9 +752,9 @@ fn lines_from_a_newer_version_wait_behind_the_boundary() {
                "project_id": project_id, "op": "set", "field": field, "new": "x"})
     };
     let lines = [
-        line("comment", "text", &project.id, "a"),
+        line("reaction", "text", &project.id, "a"),
         line("task", "mood", &project.id, "b"),
-        line("comment", "text", "elsewhere", "c"),
+        line("reaction", "text", "elsewhere", "c"),
     ];
     assert_eq!(receive(&ama, &project.id, &device, &lines).unwrap().refused, 3);
     let count = |table: &str| -> i64 {
@@ -779,6 +779,80 @@ fn lines_from_a_newer_version_wait_behind_the_boundary() {
     // The connector's way in doesn't look at them.
     ama.apply_changes(&[]).unwrap();
     assert_eq!(count("share_waiting"), 2);
+}
+
+#[test]
+fn a_comment_is_changed_only_by_whoever_wrote_it() {
+    let (ama, ben, project) = pair();
+    let first = ama.tasks(project.id.clone()).unwrap()[0].id.clone();
+    let hers = ama.add_comment(first.clone(), "Hers".into()).unwrap();
+    let his = ben.add_comment(first.clone(), "His".into()).unwrap();
+    send(&ama, &ben, &project.id, 1000);
+    let (written, _) = send(&ben, &ama, &project.id, 1000);
+    let from = computer(&ben, &project.id);
+    // Each as Ben's computer would send it, had someone changed his Mugen.
+    let forged = |n: u32, id: &str, op: &str, field: &str, new: Value| {
+        let clock = format!("{:013}-{n:04}-{from}", db::now_millis() + 1000);
+        json!({"id": clock, "clock": clock, "at": 1, "device": from, "entity": "comment", "entity_id": id,
+               "project_id": project.id, "op": op, "field": field, "new": new})
+    };
+    let mut row = written.iter().find(|line| line["entity"] == "comment").unwrap()["new"].clone();
+    row["id"] = json!("new");
+    let with = |field: &str, value: &str| {
+        let mut row = row.clone();
+        row[field] = json!(value);
+        row
+    };
+    let other = ama.create_project("Private".into()).unwrap();
+    let private = task(&ama, &other.id, CANARY).id;
+    let refused = [
+        forged(1, &hers.id, "set", "text", json!("Changed")),
+        forged(2, &hers.id, "delete", "", Value::Null),
+        forged(3, "new", "create", "", with("member_id", &hers.member_id)),
+        forged(4, "new", "create", "", with("member_id", "")),
+        forged(5, "new", "create", "", with("task_id", &private)),
+        forged(6, "new", "create", "", with("task_id", "nothing")),
+        forged(7, "new", "create", "", with("project_id", &other.id)),
+        forged(8, "new", "create", "", with("text", " ")),
+        forged(9, &his.id, "set", "member_id", json!(hers.member_id)),
+        forged(10, &his.id, "set", "created_at", json!(1)),
+    ];
+    let count = refused.len() as u32;
+    let summary = receive(&ama, &project.id, &from, &refused).unwrap();
+    assert_eq!((summary.refused, summary.applied), (count, 0), "{summary:?}");
+    // A delete of one that isn't here yet waits, so nobody can keep a comment from arriving.
+    let summary = receive(&ama, &project.id, &from, &[forged(11, "later", "delete", "", Value::Null)]).unwrap();
+    assert_eq!((summary.refused, summary.applied, summary.skipped), (0, 0, 1));
+    let texts: Vec<String> = ama.comments(first).unwrap().into_iter().map(|one| one.text).collect();
+    assert_eq!(texts, ["Hers", "His"]);
+    // An agent's name is one short line.
+    let odd = forged(12, "new", "create", "", with("actor", &format!("a\n{}", "b".repeat(500))));
+    assert_eq!(receive(&ama, &project.id, &from, &[odd]).unwrap().applied, 1);
+    let actor = crate::comments::row(&ama.connection(), "new").unwrap().actor;
+    assert_eq!((actor.len(), actor.contains('\n')), (MAX_ACTOR, false));
+}
+
+#[test]
+fn comments_from_before_a_task_moved_in_stay_home() {
+    let (ama, ben, project) = pair();
+    let other = ama.create_project("Private".into()).unwrap();
+    let moving = task(&ama, &other.id, "Moving");
+    ama.add_comment(moving.id.clone(), CANARY.into()).unwrap();
+    move_task(&ama, &moving.id, &project.id);
+    let said = ama.add_comment(moving.id.clone(), "Here now".into()).unwrap();
+    let (lines, summary) = send(&ama, &ben, &project.id, 1000);
+    assert_eq!(summary.refusals, []);
+    assert!(!json!(lines).to_string().contains(CANARY));
+    assert!(!json!(copy_of(&ama, &project.id)).to_string().contains(CANARY));
+    assert_eq!(ama.comments(moving.id.clone()).unwrap().len(), 2);
+    let here = ben.comments(moving.id.clone()).unwrap();
+    assert_eq!((here.len(), here[0].text.as_str()), (1, "Here now"));
+    // It leaves again: what is said there isn't for Ben, and he loses nothing that was said here.
+    move_task(&ama, &moving.id, &other.id);
+    ama.add_comment(moving.id.clone(), CANARY.into()).unwrap();
+    ama.edit_comment(said.id, format!("{CANARY} too")).unwrap();
+    let (lines, _) = send(&ama, &ben, &project.id, 1000);
+    assert!(!json!(lines).to_string().contains(CANARY));
 }
 
 /// Fails when a kind or a field is added without deciding whether others may see it.
@@ -824,6 +898,19 @@ fn every_kind_and_field_is_decided_on() {
         ("member", apply::to_map::<Member>(&store.members(None).unwrap()[0])),
         ("task", apply::to_map::<TaskItem>(&item)),
         ("assignee", apply::row_map(&store.connection(), "assignee", &item.id).unwrap()),
+        (
+            "comment",
+            apply::to_map(&crate::comments::CommentRow {
+                id: id(),
+                project_id: id(),
+                task_id: id(),
+                member_id: id(),
+                actor: id(),
+                text: id(),
+                created_at: 0,
+                edited_at: None,
+            }),
+        ),
         (
             "link",
             apply::to_map(&ItemLink {

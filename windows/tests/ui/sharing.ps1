@@ -220,6 +220,36 @@ foreach ($theme in 'light', 'dark') {
             Gone 'news-summary'
         }
 
+        Step 'a comment that mentions Ben' {
+            As $ama
+            Agent comment $item 'Can you **read** this, @Ben?' | Out-Null
+            Keys 'ctrl+alt+s'
+            Start-Sleep -Seconds 3
+            As $script:ben
+            Until 'the comment to arrive' {
+                Keys 'ctrl+alt+s'
+                Start-Sleep -Seconds 2
+                Ui wait-for 'sidebar-inbox-unread' --timeout 1000
+            } 60 | Out-Null
+            Keys 'ctrl+alt+n'
+            Wait 'inbox-title'
+            Shot 'inbox'
+            Invoke-Ui "inbox-$item"
+            Wait 'comment-who'
+            Gone 'sidebar-inbox-unread'
+            Shot 'comments'
+            Ui set-value 'comment-text' 'Tomorrow morning' | Out-Null
+            Until 'the comment to be sent' { Invoke-Ui 'comment-send'; $true } | Out-Null
+            Until 'the answer in the board' { @((Agent comments $item)).Count -eq 2 } | Out-Null
+            Wait 'comment-more'
+            Shot 'comments-answered'
+            Keys 'ctrl+alt+n'
+            Wait 'inbox-title'
+            Shot 'inbox-read'
+            Invoke-Ui "inbox-$item"
+            Wait 'comment-who'
+        }
+
         Step 'both changed the title' {
             As $script:ben
             Agent edit $item --title 'Launch the page on Monday' | Out-Null

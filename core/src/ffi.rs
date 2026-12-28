@@ -480,6 +480,22 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "news" => to_json(store.news(a.get("project_id")?)),
         "see_news" => store.see_news(a.get("project_id")?, a.get("through")?).map(|_| json!(true)),
         "see_task" => store.see_task(a.get("task_id")?).map(|_| json!(true)),
+        "comments" => to_json(store.comments(a.get("task_id")?)),
+        "add_comment" => to_json(store.add_comment(a.get("task_id")?, a.get("text")?)),
+        "mention_choices" => to_json(store.mention_choices(a.get("project_id")?, a.get("before")?)),
+        "edit_comment" => to_json(store.edit_comment(a.get("id")?, a.get("text")?)),
+        "delete_comment" => store.delete_comment(a.get("id")?).map(|_| json!(true)),
+        "inbox" => to_json(store.inbox()),
+        "see_inbox" => store.see_inbox(a.get("through")?).map(|_| json!(true)),
+        "see_inbox_entry" => store.see_inbox_entry(a.get("id")?).map(|_| json!(true)),
+        "inbox_to_tell" => to_json(store.inbox_to_tell()),
+        "reminder_settings" => to_json(store.reminder_settings()),
+        "set_reminder_settings" => store.set_reminder_settings(a.get("settings")?).map(|_| json!(true)),
+        "task_reminder" => to_json(store.task_reminder(a.get("task_id")?)),
+        "set_task_reminder" => store.set_task_reminder(a.get("reminder")?).map(|_| json!(true)),
+        "remove_task_reminder" => store.remove_task_reminder(a.get("task_id")?).map(|_| json!(true)),
+        "reminders_to_tell" => to_json(store.reminders_to_tell()),
+        "postpone_task" => to_json(store.postpone_task(a.get("id")?)),
         "activity" => to_json(store.activity(
             a.get("project_id")?,
             a.optional("member_id")?,
@@ -1339,6 +1355,29 @@ mod tests {
         assert_eq!(ok(call(&store, "task_history", &json!({ "task_id": task["id"] })))[0]["who"], "Ama");
         assert_eq!(ok(call(&store, "remove_member", &json!({ "id": ben["id"] })))["state"], "removed");
         ok(call(&store, "return_member", &json!({ "id": ben["id"] })));
+        let of_task = json!({ "task_id": task["id"], "text": "Ask @ben" });
+        let comment = ok(call(&store, "add_comment", &of_task));
+        assert_eq!((&comment["text"], &comment["mentions"]), (&json!("Ask @Ben"), &json!(["@Ben"])));
+        let typing = json!({ "project_id": project["id"], "before": "Ask @b" });
+        assert_eq!(ok(call(&store, "mention_choices", &typing))["people"][0]["name"], "Ben");
+        let edited = ok(call(&store, "edit_comment", &json!({ "id": comment["id"], "text": "Done" })));
+        assert_eq!(ok(call(&store, "comments", &of_task)), json!([edited]));
+        ok(call(&store, "delete_comment", &json!({ "id": comment["id"] })));
+        let inbox = ok(call(&store, "inbox", &Value::Null));
+        assert_eq!((&inbox["entries"], &inbox["unread"]), (&json!([]), &json!(0)));
+        ok(call(&store, "see_inbox", &json!({ "through": inbox["through"] })));
+        ok(call(&store, "see_inbox_entry", &json!({ "id": 1 })));
+        assert_eq!(ok(call(&store, "inbox_to_tell", &Value::Null)), json!([]));
+        ok(call(&store, "postpone_task", &json!({ "id": task["id"] })));
+        let settings = json!({ "is_on": true, "minute": 480 });
+        ok(call(&store, "set_reminder_settings", &json!({ "settings": settings })));
+        assert_eq!(ok(call(&store, "reminder_settings", &Value::Null)), settings);
+        let reminder = json!({ "task_id": task["id"], "days_before": 0, "minute": 600 });
+        ok(call(&store, "set_task_reminder", &json!({ "reminder": reminder })));
+        assert_eq!(ok(call(&store, "task_reminder", &of_task)), reminder);
+        assert!(ok(call(&store, "reminders_to_tell", &Value::Null)).is_array());
+        ok(call(&store, "remove_task_reminder", &of_task));
+        assert_eq!(ok(call(&store, "task_reminder", &of_task)), Value::Null);
         ok(call(&store, "set_me", &json!({ "member_id": ben["id"] })));
         let of = json!({ "project_id": project["id"], "limit": 50 });
         let news = ok(call(&store, "news", &of));

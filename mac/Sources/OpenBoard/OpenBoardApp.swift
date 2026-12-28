@@ -111,6 +111,7 @@ enum Launch {
             if testStore == nil {
                 Backups.runIfDue(model: model)
                 model.sharing.hub.startSyncing()
+                model.notices = Notices(model: model)
             }
             return .ready(model)
         } catch {

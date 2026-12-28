@@ -44,6 +44,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("new-task", "New Work Item…", "", "Ctrl+N", "create add task issue", m => m.BeginNewTask()),
             C("new-project", "New Project…", "", "Ctrl+Shift+N", "create add space", m => m.BeginNewProject()),
             C("home", "Go to Home", "", "Ctrl+0", "", m => m.Destination = Destination.Home),
+            C("inbox", "Go to Inbox", "\uE715", "Ctrl+Alt+N", "mentions comments answers assigned notifications", m => m.ShowInbox()),
             C("agents", "Go to Agents", "\uE99A", "Ctrl+Shift+J", "ai runs waiting review claude codex", m => m.Destination = Destination.Agents),
             C("all-projects", "All Projects…", "", "Ctrl+P", "list switch go projects", m => m.ShowProjectList()),
             C("join", "Join a Shared Project…", "\uE716", "Ctrl+Alt+J", "invitation link paste people", m => m.SharingSheet = new SharingSheet.Join("")),
@@ -52,6 +53,10 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("frame", model.ShowsPageFrame ? "Hide Page Frame" : "Show Page Frame", "", "Ctrl+Alt+F", "toggle border window",
                 m => m.ShowsPageFrame = !m.ShowsPageFrame),
         };
+
+        if (!model.HasInbox) commands.RemoveAll(command => command.Id == "inbox");
+        if (model.Inbox.Unread > 0)
+            commands.Add(C("inbox-read", "Mark Inbox as Read", "\uE8C3", null, "seen mentions comments", m => m.MarkInboxRead()));
 
         if (model.SpaceProject is { } project)
         {

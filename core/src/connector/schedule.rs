@@ -220,7 +220,7 @@ pub fn utc_fields(seconds: i64) -> Fields {
 }
 
 /// Howard Hinnant's days-to-date: (year, month 1-12, day 1-31) of days since 1970-01-01.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -232,8 +232,29 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
+/// The way back: days since 1970-01-01.
+pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year.rem_euclid(400);
+    let mp = i64::from(if month > 2 { month - 3 } else { month + 9 });
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// The local date and time of `millis` as minutes since 1970-01-01 00:00, as if every day had 24 hours.
+pub(crate) fn local_minutes(millis: i64) -> i64 {
+    let (year, at) = local_time(millis.div_euclid(1000));
+    days_from_civil(year, at.month, at.day) * 24 * 60 + i64::from(at.hour * 60 + at.minute)
+}
+
 /// The clock fields of `seconds` in this computer's time zone.
 pub fn local_fields(seconds: i64) -> Fields {
+    local_time(seconds).1
+}
+
+/// The year and the clock fields of `seconds` in this computer's time zone.
+fn local_time(seconds: i64) -> (i64, Fields) {
     // `struct tm` begins with these nine ints everywhere; the rest (offset and zone name on Unix)
     // goes in the padding.
     #[repr(C)]
@@ -269,15 +290,16 @@ pub fn local_fields(seconds: i64) -> Fields {
     #[cfg(not(any(unix, windows)))]
     let ok = false;
     if !ok {
-        return utc_fields(seconds);
+        return (civil_from_days(seconds.div_euclid(86_400)).0, utc_fields(seconds));
     }
-    Fields {
+    let fields = Fields {
         minute: tm.min as u32,
         hour: tm.hour as u32,
         day: tm.mday as u32,
         month: tm.mon as u32 + 1,
         weekday: tm.wday as u32,
-    }
+    };
+    (i64::from(tm.year) + 1900, fields)
 }
 
 #[cfg(test)]

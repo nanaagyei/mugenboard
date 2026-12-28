@@ -30,7 +30,7 @@ mod sync;
 mod watch;
 
 pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
-pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables};
+pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables, is_shared};
 pub use clash::Clash;
 pub(crate) use clash::create_tables as create_clash_tables;
 pub(crate) use hub::create_table as create_route_table;

@@ -208,7 +208,7 @@ fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pic
     });
 }
 
-fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button) {
+fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button, mentions: &[String]) {
     let buffer = view.buffer();
     let (start, end) = buffer.bounds();
     buffer.remove_all_tags(&start, &end);
@@ -258,6 +258,14 @@ fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button) {
             if let (Some(from), Some(to)) = ends {
                 buffer.apply_tag_by_name(tag, &from, &to);
             }
+        }
+    }
+    let text = buffer.text(&start, &end, true);
+    for name in mentions {
+        for (at, _) in text.match_indices(name.as_str()) {
+            let from = text[..at].chars().count() as i32;
+            let to = from + name.chars().count() as i32;
+            buffer.apply_tag_by_name("mention", &buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
         }
     }
     copy.set_visible(has_code);
@@ -381,10 +389,7 @@ fn insert_button(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Menu
 /// Formatted Markdown that can be read and copied but not changed, as tall as its text up to
 /// `max_height` (-1 for any height). It stands in a scroller, which is also what tells it its width.
 pub fn reader(app: &A, text: &str, max_height: i32) -> gtk::ScrolledWindow {
-    let view =
-        gtk::TextView::builder().editable(false).cursor_visible(false).wrap_mode(gtk::WrapMode::WordChar).build();
-    view.add_css_class("ob-plain");
-    view.buffer().set_text(text);
+    let view = read_only(text);
     attach(app, &view, None);
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -394,9 +399,28 @@ pub fn reader(app: &A, text: &str, max_height: i32) -> gtk::ScrolledWindow {
         .build()
 }
 
+/// Someone's words, always at their full height, in which every `@Name` of `mentions` stands out.
+pub fn words(app: &A, text: &str, mentions: &[String]) -> gtk::TextView {
+    let view = read_only(text);
+    attach_with(app, &view, None, mentions.to_vec());
+    view
+}
+
+fn read_only(text: &str) -> gtk::TextView {
+    let view =
+        gtk::TextView::builder().editable(false).cursor_visible(false).wrap_mode(gtk::WrapMode::WordChar).build();
+    view.add_css_class("ob-plain");
+    view.buffer().set_text(text);
+    view
+}
+
 /// Makes a text view a Markdown editor and returns the buttons that go with it. An image can be
 /// inserted when there is an item to attach it to.
 pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
+    attach_with(app, view, task, Vec::new())
+}
+
+fn attach_with(app: &A, view: &gtk::TextView, task: Option<&str>, mentions: Vec<String>) -> gtk::Box {
     let button = gtk::Button::with_label("Copy code");
     button.add_css_class("ob-pill");
     button.set_focus_on_click(false);
@@ -411,6 +435,9 @@ pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
     let gray = gdk::RGBA::new(0.5, 0.5, 0.5, 1.0);
     let dark = gtk::Settings::default().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
     let tone = |light, night| crate::ui::Rgb::hex(if dark { night } else { light }).unwrap().rgba();
+    // The accent, dark or light enough to be read on the page.
+    let accent = app.accent();
+    let mention = accent.mix(crate::ui::Rgb::gray(if dark { 1.0 } else { 0.0 }), if dark { 0.35 } else { 0.25 }).rgba();
     let tags = [
         gtk::TextTag::builder()
             .name("block")
@@ -431,6 +458,7 @@ pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
         gtk::TextTag::builder().name("quote").style(pango::Style::Italic).left_margin(14).foreground_rgba(&gray),
         gtk::TextTag::builder().name("link").underline(pango::Underline::Single),
         gtk::TextTag::builder().name("dim").foreground_rgba(&gray),
+        gtk::TextTag::builder().name("mention").weight(600).foreground_rgba(&mention),
         gtk::TextTag::builder()
             .name("tiny")
             .size_points(0.1)
@@ -448,14 +476,14 @@ pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
     let refresh = Rc::new(move || {
         if let Some(view) = weak.upgrade() {
             let focused = view.has_focus() && view.is_editable();
-            restyle(&view, focused, &copy);
+            restyle(&view, focused, &copy, &mentions);
             show_pictures(&a, &view, focused, &pictures);
         }
     });
     // Pictures are as wide as the text, which is known once the view is shown, and changes with it.
     let update = refresh.clone();
     let width = Rc::new(Cell::new(0));
-    view.connect_hadjustment_notify(move |view| {
+    let follow = move |view: &gtk::TextView| {
         let Some(adjustment) = view.hadjustment() else { return };
         let (update, width) = (update.clone(), width.clone());
         adjustment.connect_page_size_notify(move |adjustment| {
@@ -466,7 +494,9 @@ pub fn attach(app: &A, view: &gtk::TextView, task: Option<&str>) -> gtk::Box {
                 glib::idle_add_local_once(move || update());
             }
         });
-    });
+    };
+    follow(view);
+    view.connect_hadjustment_notify(follow);
     let update = refresh.clone();
     buffer.connect_changed(move |_| update());
     let (update, line) = (refresh.clone(), Cell::new(-1));

@@ -130,6 +130,9 @@ struct AppCommands: Commands {
             Button("Home") { model?.destination = .home }
                 .keyboardShortcut("0")
                 .disabled(model == nil)
+            Button("Inbox") { model?.showInbox() }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(model?.hasInbox != true)
             Button("Agents") { model?.destination = .agents }
                 .keyboardShortcut("j", modifiers: [.command, .shift])
                 .disabled(model == nil)
@@ -266,6 +269,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("m", modifiers: [.command, .shift])
                 .disabled(selectedTask == nil || selectedTask.map { model?.isMine($0) == true } == true)
             if let model, let selectedTask { AssignMenu(model: model, task: selectedTask) }
+            Menu("Remind Me") {
+                if let model, let selectedTask, model.canBeReminded(of: selectedTask) { ReminderChoices(model: model, task: selectedTask) }
+            }
+            .disabled(model?.canBeReminded(of: selectedTask) != true)
             Button("View Both Changes…") {
                 if let model, let selectedTask, let clash = model.clashes(of: selectedTask).first {
                     model.sharingSheet = .both(selectedTask, clash)
