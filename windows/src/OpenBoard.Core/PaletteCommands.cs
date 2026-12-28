@@ -76,12 +76,15 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                     m => m.SharingSheet = new SharingSheet.Invite(project, ForMe: false)));
             if (model.CanSyncShared(project))
                 commands.Add(C("sync-shared", $"Sync {name} Now", "\uE895", "Ctrl+Alt+S", "shared send get", m => _ = m.SyncShared(project)));
+            if (model.News.Entries.Count > 0)
+                commands.Add(C("news-read", $"Mark Changes in {name} as Read", "\uE8C3", "Ctrl+Alt+W", "news seen activity others", m => m.MarkNewsRead()));
             commands.Add(model.IsShared(project)
                 ? C("leave", $"Leave {name}…", "\uE89B", null, "stop sharing", m => m.SharingSheet = new SharingSheet.Leave(project))
                 : C("share", $"Share {name}…", "\uE72D", "Ctrl+Shift+S", "people invite project", m => m.ShowSharing(project)));
             for (var index = 0; index < ProjectTabs.All.Length; index++)
             {
                 var tab = ProjectTabs.All[index];
+                if (tab == ProjectTab.Activity && !model.HasActivity(project.Id)) continue;
                 commands.Add(C($"tab-{tab}", $"Go to {tab.Title()}", tab.Glyph(), $"Ctrl+{index + 1}", name, m =>
                 {
                     m.Destination = Destination.Project(project.Id);

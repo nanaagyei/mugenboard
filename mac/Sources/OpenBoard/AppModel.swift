@@ -10,7 +10,8 @@ enum Destination: Hashable {
 }
 
 enum ProjectTab: String, CaseIterable, Identifiable {
-    case overview, workItems, modules, labels
+    /// Activity shows only for a project with others in it (`hasActivity`).
+    case overview, workItems, modules, labels, activity
 
     var id: Self { self }
 
@@ -20,6 +21,7 @@ enum ProjectTab: String, CaseIterable, Identifiable {
         case .workItems: "Board"
         case .modules: "Modules"
         case .labels: "Labels"
+        case .activity: "Activity"
         }
     }
 }
@@ -90,6 +92,7 @@ final class AppModel {
     let agents: AgentModel
     /// Shared projects, and those this Mac asked to join (`AppModel+Sharing.swift`).
     let sharing: SharingModel
+    let news = NewsModel()
     /// Questions put off with Decide Later, by connector and text.
     @ObservationIgnored var putOffQuestions: Set<String> = []
     private(set) var connectors: [ConnectorInfo] = []
@@ -136,6 +139,8 @@ final class AppModel {
             selectedTaskID = nil
             addingTaskInLaneID = nil
             clearFilters()
+            news.startOver()
+            if projectTab == .activity { projectTab = .workItems }
             if case .project(let id) = destination {
                 defaults.set(id, forKey: SettingKey.lastProjectID)
                 lastSpaceID = id
@@ -148,10 +153,14 @@ final class AppModel {
             guard projectTab != oldValue else { return }
             selectedTaskID = nil
             addingTaskInLaneID = nil
+            reloadActivity()
         }
     }
     var selectedTaskID: String? {
-        didSet { if renamingTaskID != nil && renamingTaskID != selectedTaskID { renamingTaskID = nil } }
+        didSet {
+            if renamingTaskID != nil && renamingTaskID != selectedTaskID { renamingTaskID = nil }
+            if selectedTaskID != oldValue { lookAtSelected() }
+        }
     }
     /// The task whose title is being edited in place on its card or row.
     var renamingTaskID: String?
@@ -537,6 +546,7 @@ final class AppModel {
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
         }
+        reloadNews()
     }
 
     func reloadPeople() {

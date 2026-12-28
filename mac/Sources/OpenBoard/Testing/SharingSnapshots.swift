@@ -3,7 +3,7 @@ import AppKit
 import OpenBoardCore
 
 /// Sharing in snapshot runs, with made-up people and states: no repository, and no keys in the Keychain.
-/// Saves `share-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J.
+/// Saves `share-*.png` and `news-*.png`, and logs `SHARING` lines that check ⇧⌘S and ⌥⌘J and `NEWS` lines for ⌘5 and ⌥⌘U.
 extension SnapshotRunner {
     static func captureSharing(model: AppModel, window: NSWindow, output: URL) async {
         guard let project = model.projects.first else { return }
@@ -101,12 +101,50 @@ extension SnapshotRunner {
             }
         }
 
+        model.sharing.pretend(projects: [shared(.upToDate, "Up to date.")], people: people)
+        await captureNews(model: model, window: window, output: output, by: ben, and: kofi)
+
         // As it was, for the shots that follow.
         model.sharing.stopPretending()
         model.selectedTaskID = nil
         for member in model.people where member.state == .active { model.removePerson(member) }
         model.saveProfile(Profile(name: "", color: "", icon: ""))
         NSApp.appearance = nil
+    }
+
+    /// What others changed, made up from the items of the open board.
+    private static func captureNews(model: AppModel, window: NSWindow, output: URL, by ben: Member, and kofi: Member) async {
+        func shots(_ name: String) async {
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(700))
+                capture(window, to: output.appending(path: "news-\(name)-\(mode).png"))
+            }
+        }
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000), hour: Int64 = 3_600_000
+        let said = ["finished it", "set the due date to Jan 4, 2027 and changed the notes", "added it", "moved it to In Progress"]
+        let entries = zip(model.tasks.prefix(8), 0...).map { task, index in
+            let who = index % 3 == 2 ? kofi : ben
+            return NewsEntry(taskId: task.id, name: model.identifier(of: task), title: task.title, who: who.name, memberId: who.id,
+                             what: said[index % said.count], at: now - Int64(index) * 7 * hour, isHere: index != 7)
+        }
+        model.news.isPretending = true
+        model.news.show(News(summary: "Ben Osei finished 1 task and changed 2. Kofi added 1.", entries: Array(entries.prefix(4)), through: 1))
+        model.news.show(Activity(entries: entries, before: 1))
+        await shots("board")
+        press("5", [.command])
+        try? await Task.sleep(for: .milliseconds(400))
+        let opened = model.projectTab == .activity
+        await shots("activity")
+        press("u", [.command, .option])
+        try? await Task.sleep(for: .milliseconds(400))
+        let read = model.news.news.entries.isEmpty
+        await shots("read")
+        if !(opened && read) { failures += 1 }
+        log("\(opened && read ? "" : "FAIL ")NEWS ⌘5 opened Activity \(opened), ⌥⌘U marked the changes as read \(read)")
+        model.news.isPretending = false
+        model.projectTab = .workItems
+        model.reloadNews()
     }
 }
 #endif

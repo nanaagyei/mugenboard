@@ -65,6 +65,8 @@ struct TaskCard: View {
     var gitHub: GitHubTask?
     var agentRun: AgentRun?
     var assignee: Member?
+    /// What others changed on it since the person here last looked.
+    var news: String?
     /// In-place rename: the card shows a text field while `isRenaming`; a click on the title calls
     /// `onTitleClick`, and the field reports the new title (or `nil` for Escape) to `onRename`.
     var isRenaming = false
@@ -113,7 +115,7 @@ struct TaskCard: View {
         #endif
         VStack(alignment: .leading, spacing: density.spacing) {
             let person = showsAssignee ? assignee : nil
-            if showsID || person != nil {
+            if showsID || person != nil || news != nil {
                 HStack(spacing: 6) {
                     if showsID {
                         KindIcon(kind: task.kind)
@@ -121,6 +123,7 @@ struct TaskCard: View {
                             .font(.system(size: 11, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    if let news { NewsDot(told: news) }
                     if let person {
                         Spacer(minLength: 0)
                         AssigneePicture(member: person)

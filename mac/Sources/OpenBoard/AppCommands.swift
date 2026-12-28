@@ -136,8 +136,11 @@ struct AppCommands: Commands {
             ForEach(Array(ProjectTab.allCases.enumerated()), id: \.element) { index, tab in
                 Button(tab.title) { model?.projectTab = tab }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
-                    .disabled(!hasProject)
+                    .disabled(!hasProject || (tab == .activity && model?.hasActivity(model?.selectedProject) != true))
             }
+            Button("Mark Changes as Read") { model?.markNewsRead() }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(model?.news.news.entries.isEmpty ?? true)
             Divider()
             Button("Next Project") {
                 if let model { model.pager.showAdjacent(1, model: model) }

@@ -10,12 +10,14 @@ struct ProjectView: View {
         VStack(spacing: 0) {
             ProjectHeader(model: model, project: project)
             Divider()
+            NewsBanner(model: model, project: project)
             Group {
                 switch model.projectTab {
                 case .overview: OverviewView(model: model, project: project)
                 case .workItems: WorkItemsView(model: model)
                 case .modules: ModulesView(model: model)
                 case .labels: LabelsView(model: model)
+                case .activity: ActivityPage(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -175,6 +177,8 @@ private struct TabActions: View {
         case .modules:
             Button("New Module") { model.isCreatingModule = true }
                 .glassButton(prominent: true)
+        case .activity:
+            ActivityPersonMenu(model: model, project: project)
         case .labels:
             Button("Edit Labels") { model.projectBeingEdited = project }
                 .glassButton(prominent: true)
@@ -623,6 +627,7 @@ struct WorkItemRow: View {
                     })
             }
             Spacer(minLength: 8)
+            if let told = model.news.told[task.id] { NewsDot(told: told) }
             if showsProject, let project = model.project(of: task) {
                 HStack(spacing: 4) {
                     ProjectTile(icon: project.icon, size: 14)

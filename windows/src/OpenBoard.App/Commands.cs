@@ -116,11 +116,13 @@ public static class Commands
         for (var index = 0; index < ProjectTabs.All.Length; index++)
         {
             var tab = ProjectTabs.All[index];
-            view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl, HasProject,
+            view.Add(C($"tab-{AppSettings.RawValue(tab)}", tab.Title(), tab.Glyph(), VirtualKey.Number1 + index, Ctrl,
+                () => HasProject() && (tab != ProjectTab.Activity || model.HasActivity(model.Destination.ProjectId)),
                 () => model.ProjectTab = tab));
         }
         view.AddRange(new[]
         {
+            C("news-read", "Mark Changes as Read", "\uE8C3", VirtualKey.W, CtrlAlt, () => model.News.Entries.Count > 0, model.MarkNewsRead),
             null,
             C("next-project", "Next Project", "", VirtualKey.Right, CtrlAlt, HasSpace, () => shell.Sidebar.ShowAdjacent(1), (VirtualKey.Tab, Ctrl)),
             C("previous-project", "Previous Project", "", VirtualKey.Left, CtrlAlt, HasSpace, () => shell.Sidebar.ShowAdjacent(-1), (VirtualKey.Tab, CtrlShift)),

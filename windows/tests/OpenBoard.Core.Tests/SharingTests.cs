@@ -164,6 +164,62 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task WhatOthersChangedIsNewsUntilItIsLookedAt()
+    {
+        using TempStore here = new(), there = new();
+        AppModel ama = Person(here, "Ama"), ben = Person(there, "Ben");
+        var project = here.Store.CreateProject("Launch");
+        ama.Destination = Destination.Project(project.Id);
+        here.Store.CreateTask(ama.Lanes[1].Id, "First", false);
+        ama.Reload();
+        Assert.False(ama.HasActivity(project.Id));
+        ama.ShowActivity(project);
+        Assert.Equal(ProjectTab.WorkItems, ama.ProjectTab);
+
+        await ama.Sharing.Share(project.Id, Repository(here));
+        var code = await ben.Sharing.Join(await ama.Sharing.Invite(project.Id, forMe: false));
+        ben.Reload();
+        await ama.Sharing.Look(project.Id);
+        await ama.Sharing.LetIn(project.Id, code, null);
+        await ben.Sharing.Sync(ben.Sharing.Joining.Single().Number);
+        ben.Reload();
+        ama.Reload();
+        ben.Destination = Destination.Project(project.Id);
+        Assert.True(ben.HasActivity(project.Id));
+        Assert.Empty(ben.News.Entries);
+
+        var first = ama.Tasks.Single();
+        ama.Store.UpdateTask(first with { Priority = Priority.High });
+        ama.Store.CreateTask(ama.Lanes[1].Id, "Second", false);
+        await ama.SyncShared(project);
+        await ben.SyncShared(project);
+        Assert.Equal("Ama added 1 task and changed 1.", ben.News.Summary);
+        Assert.Equal("Ama set the priority to high", Assert.Single(ben.NewsOn(first.Id)).Line);
+        Assert.Empty(ama.News.Entries);
+
+        // Opening an item is looking at it, and marking as read is looking at the rest.
+        ben.Open(ben.NewsOn(first.Id).Single());
+        Assert.Equal(first.Id, ben.SelectedTaskId);
+        Assert.Equal("Ama added 1 task.", ben.News.Summary);
+        ben.MarkNewsRead();
+        Assert.Empty(ben.News.Entries);
+
+        ben.ShowActivity(project);
+        Assert.Equal(ProjectTab.Activity, ben.ProjectTab);
+        var today = Assert.Single(ben.Activity.Days(DateTime.Now));
+        Assert.Equal("Today", today.Title);
+        Assert.Null(ben.Activity.Before);
+        ben.ActivityPerson = ben.PeopleIn(project.Id).Single(member => member.IsMe).Id;
+        Assert.Empty(ben.Activity.Entries);
+        ben.ActivityPerson = null;
+        Assert.Equal(today.Entries, ben.Activity.Entries);
+        // Another place starts on its board.
+        ben.Destination = Destination.Home;
+        Assert.Equal(ProjectTab.WorkItems, ben.ProjectTab);
+        Assert.Equal("Yesterday", Activity.DayTitle(new DateTime(2027, 2, 28), new DateTime(2027, 3, 1)));
+    }
+
+    [Fact]
     public async Task ALinkGoesToTheOpenWindowAndWaitsForItsDialog()
     {
         using var temp = new TempStore();

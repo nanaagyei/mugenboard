@@ -436,6 +436,7 @@ public sealed class BoardView
                 .Append(Model.GitHubOf(task)?.Chip).Append(Model.GitHubOf(task)?.Pull?.Title).Append(':')
                 .Append(Model.Agents.Current(task)?.Chip(DateTimeOffset.Now)).Append(Model.Agents.Current(task)?.Gist).Append(':')
                 .Append(Model.AssigneeOf(task)).Append(':')
+                .Append(NewsParts.Told(Model, task.Id)).Append(':')
                 .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':');
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
@@ -1162,11 +1163,12 @@ public sealed class BoardView
         var column = new StackPanel { Spacing = density.Spacing() };
         var showsId = Settings.Bool(SettingKey.ShowTaskId);
         var assignee = Settings.Bool(SettingKey.ShowAssignee) ? Model.AssigneeOf(task) : null;
-        if (showsId || showsPriority || assignee is not null)
+        var news = isGhost || preview ? null : NewsParts.Dot(Model, task);
+        if (showsId || showsPriority || assignee is not null || news is not null)
         {
             var left = showsId
-                ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary))
-                : new Grid();
+                ? (UIElement)Ui.Row(5, Parts.KindIcon(task.Kind, 12), Ui.Text(Model.Identifier(task), 11, FontWeights.Medium, Ui.TextTertiary), news)
+                : Ui.Row(5, news);
             var right = Ui.Row(6, showsPriority ? Parts.PriorityIcon(task.Priority, 12, isDone) : null,
                 assignee is null ? null : PersonParts.Assignee(assignee, 18));
             column.Children.Add(Ui.Columns("*,auto", left, right));
