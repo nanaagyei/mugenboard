@@ -10,5 +10,5 @@ window.FACTS = {
     windowsArm: "Mugen-windows-arm64.zip",
     linux: "Mugen-linux-x86_64.tar.gz",
   },
-  build: { mac: "build-from-source", windows: "build-from-source-1", linux: "build-from-source-2" },
+  build: { mac: "mac", windows: "windows", linux: "linux" },
 };
