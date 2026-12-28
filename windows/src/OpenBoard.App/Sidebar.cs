@@ -186,6 +186,7 @@ public sealed class SidebarView
             .Append('|').Append(currentId).Append('|').Append(Pager.AnchorId).Append('|').Append(Pager.NeighborId).Append('|').Append(Pager.Direction)
             .Append('|').Append(Model.RenamingProjectId)
             .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
+            .Append('|').Append(Model.HasInbox).Append(Model.Inbox.Unread)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
             .Append('|').Append(SharingSignature()).Append('|').Append(Model.News.Entries.Count)
             .Append('|').Append(Model.ModuleFilter).Append('|');
@@ -226,6 +227,12 @@ public sealed class SidebarView
         {
             homeArea.Children.Add(NavItem(PersonParts.Glyph, $"Joining {asked.DisplayName}", false,
                 () => Model.SharingSheet = new SharingSheet.Joining(asked.Number), "sidebar-joining").Tip(asked.Line));
+        }
+        if (Model.HasInbox || Model.Destination.IsInbox)
+        {
+            var unread = Model.Inbox.Unread;
+            homeArea.Children.Add(NavItem(InboxView.Glyph, "Inbox", Model.Destination.IsInbox, () => Model.Destination = Destination.Inbox, "sidebar-inbox",
+                unread == 0 ? null : Ui.Text($"{unread}", 12, null, primaryInk).Tip($"{unread} unread").Id("sidebar-inbox-unread")));
         }
         // A list of agents is of use once one was started, or while its page is open.
         if (Model.Agents.Runs.Count == 0 && !Model.Destination.IsAgents) return;

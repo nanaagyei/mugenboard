@@ -81,7 +81,7 @@ public sealed partial class AppModel
     private void ReloadNews()
     {
         News = destination.ProjectId is { } id ? Attempt(() => Store.News(id)) ?? new() : new();
-        LookAtSelected();
+        if (isInFront) LookAtSelected();
         ReloadActivity();
     }
 
@@ -95,8 +95,11 @@ public sealed partial class AppModel
     /// The item that is open is being looked at, so what changed in it isn't news any more.
     private void LookAtSelected()
     {
-        if (selectedTaskId is not { } taskId || destination.ProjectId is not { } id || NewsOn(taskId).Count == 0) return;
+        if (selectedTaskId is not { } taskId || destination.ProjectId is not { } id) return;
+        var isInInbox = Inbox.Entries.Any(entry => entry.Unread && entry.TaskId == taskId);
+        if (!isInInbox && NewsOn(taskId).Count == 0) return;
         Attempt(() => { Store.SeeTask(taskId); });
+        if (isInInbox) ReadInbox();
         News = Attempt(() => Store.News(id)) ?? new();
         Changed(nameof(News));
     }

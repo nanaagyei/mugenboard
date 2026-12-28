@@ -475,6 +475,8 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.ConfirmDeletes, null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "");
         yield return Card(SettingEntry.DismissDialogsOnOutsideClick, "Click the dimmed backdrop to dismiss dialogs and overlays.",
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");
+        yield return Card(SettingEntry.NotifiesInbox, "In shared projects: when someone mentions you, comments on your items or after you, or assigns one to you.",
+            Switch(SettingKey.NotifiesInbox, "setting-notifies-inbox"), InboxView.Glyph);
         var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
         links.Toggled += (_, _) =>
         {

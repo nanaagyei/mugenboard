@@ -57,6 +57,17 @@ public sealed class ProjectStore : IDisposable
     public Activity Activity(string projectId, string? memberId, int limit) =>
         Call<Activity>("activity", new { project_id = projectId, member_id = memberId, limit });
 
+    public List<Comment> Comments(string taskId) => Call<List<Comment>>("comments", new { task_id = taskId });
+    public Comment AddComment(string taskId, string text) => Call<Comment>("add_comment", new { task_id = taskId, text });
+    public Comment EditComment(string id, string text) => Call<Comment>("edit_comment", new { id, text });
+    public bool DeleteComment(string id) => Call<bool>("delete_comment", new { id });
+    public MentionChoices MentionChoices(string projectId, string before) =>
+        Call<MentionChoices>("mention_choices", new { project_id = projectId, before });
+    public Inbox Inbox() => Call<Inbox>("inbox", null);
+    public List<InboxEntry> InboxToTell() => Call<List<InboxEntry>>("inbox_to_tell", null);
+    public bool SeeInbox(long through) => Call<bool>("see_inbox", new { through });
+    public bool SeeInboxEntry(long id) => Call<bool>("see_inbox_entry", new { id });
+
     private sealed record JobState
     {
         public bool Done { get; init; }

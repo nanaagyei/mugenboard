@@ -111,6 +111,7 @@ public static class Commands
             C("search", "Search…", "", VirtualKey.K, Ctrl, Always, () => model.IsSearching = true, (VirtualKey.P, CtrlShift)),
             null,
             C("home", "Home", "", VirtualKey.Number0, Ctrl, Always, () => model.Destination = Destination.Home),
+            C("inbox", "Inbox", InboxView.Glyph, VirtualKey.N, CtrlAlt, () => model.HasInbox, model.ShowInbox),
             C("agents", "Agents", AgentParts.Glyph, VirtualKey.J, CtrlShift, Always, () => model.Destination = Destination.Agents),
         };
         for (var index = 0; index < ProjectTabs.All.Length; index++)

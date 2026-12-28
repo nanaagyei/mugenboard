@@ -4,13 +4,15 @@ using System.Runtime.CompilerServices;
 namespace OpenBoard.Core;
 
 
-public sealed record Destination(string? ProjectId, bool IsAgents = false)
+public sealed record Destination(string? ProjectId, bool IsAgents = false, bool IsInbox = false)
 {
     /// Every agent started on this computer.
     public static readonly Destination Agents = new(null, true);
+    /// What others did that is for the person here, in every project.
+    public static readonly Destination Inbox = new(null, IsInbox: true);
     public static readonly Destination Home = new((string?)null);
     public static Destination Project(string id) => new(id);
-    public bool IsHome => ProjectId is null && !IsAgents;
+    public bool IsHome => ProjectId is null && !IsAgents && !IsInbox;
 }
 
 /// Activity shows only for a project with others in it (`AppModel.HasActivity`).
@@ -546,6 +548,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         ReloadGitHub();
         Agents.ReloadRuns();
         Sharing.Reload();
+        ReloadInbox();
         ReloadNews();
         Changed(nameof(Tasks));
         Changed(nameof(SelectedTask));
