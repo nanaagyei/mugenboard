@@ -103,6 +103,7 @@ extension SnapshotRunner {
 
         model.sharing.pretend(projects: [shared(.upToDate, "Up to date.")], people: people)
         await captureNews(model: model, window: window, output: output, by: ben, and: kofi)
+        await captureInbox(model: model, window: window, output: output, on: task, by: ben, to: me)
 
         // As it was, for the shots that follow.
         model.sharing.stopPretending()
@@ -110,6 +111,70 @@ extension SnapshotRunner {
         for member in model.people where member.state == .active { model.removePerson(member) }
         model.saveProfile(Profile(name: "", color: "", icon: ""))
         NSApp.appearance = nil
+    }
+
+    /// Comments and an Inbox made up here: saves `inbox-*.png` and `comments-*.png`, and an `INBOX` line checks ⌥⌘N,
+    /// that an entry opens its item, and that "@" suggests someone.
+    private static func captureInbox(
+        model: AppModel, window: NSWindow, output: URL, on task: TaskItem, by ben: Member, to me: Member
+    ) async {
+        func shots(_ name: String) async {
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(700))
+                capture(window, to: output.appending(path: "\(name)-\(mode).png"))
+            }
+        }
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000), hour: Int64 = 3_600_000
+        func comment(_ id: String, by member: Member, _ text: String, _ mentions: [String], _ ago: Int64, edited: Bool = false) -> Comment {
+            Comment(id: id, taskId: task.id, memberId: member.id, who: member.name, text: text, mentions: mentions,
+                    createdAt: now - ago * hour, editedAt: edited ? now : nil, isMine: member.id == me.id)
+        }
+        func entry(_ id: Int64, _ reason: InboxReason, _ what: String, _ short: String, _ ago: Int64, unread: Bool) -> InboxEntry {
+            InboxEntry(id: id, reason: reason, what: what, who: ben.name, memberId: ben.id, projectId: task.projectId, taskId: task.id,
+                       name: model.identifier(of: task), title: task.title, text: short, short: short, commentId: "", at: now - ago * hour,
+                       unread: unread)
+        }
+        model.inbox.isPretending = true
+        model.inbox.pretendedComments[task.id] = [
+            comment("c1", by: me, "Which size do we draw first?", [], 5, edited: true),
+            comment("c2", by: ben, "The **small** one, @\(me.name). See `sizes.md`:\n\n- phone\n- tablet", ["@\(me.name)"], 2),
+        ]
+        model.inbox.show(Inbox(entries: [
+            entry(3, .assigned, "assigned this to you", "", 1, unread: true),
+            entry(2, .mention, "mentioned you", "The small one, @\(me.name). See sizes.md: phone tablet", 2, unread: true),
+            entry(1, .answer, "answered", "Sounds good to me", 30, unread: false),
+        ], unread: 2, through: 3))
+        press("n", [.command, .option])
+        try? await Task.sleep(for: .milliseconds(500))
+        let opened = model.destination == .inbox
+        await shots("inbox")
+
+        model.openNotice(task.id)
+        model.inbox.isAskedForComments = true
+        try? await Task.sleep(for: .milliseconds(1200))
+        let shown = model.selectedTaskID == task.id && !model.inbox.isAskedForComments
+        await shots("comments")
+        var suggests = false
+        if let composer = editors(in: window.contentView).last(where: \.isEditable) {
+            window.makeFirstResponder(composer)
+            composer.insertText("Fine by me, @be", replacementRange: composer.selectedRange())
+            await shots("comments-typing")
+            composer.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            suggests = composer.string == "Fine by me, @\(ben.name) "
+        }
+        if !(opened && shown && suggests) { failures += 1 }
+        log("\(opened && shown && suggests ? "" : "FAIL ")INBOX ⌥⌘N opened it \(opened), an entry opened its comments \(shown), @ found someone \(suggests)")
+        model.inbox.drafts = [:]
+        model.inbox.pretendedComments = [:]
+        model.inbox.isPretending = false
+        model.selectedTaskID = nil
+        model.readInbox()
+    }
+
+    private static func editors(in view: NSView?) -> [MarkdownTextView] {
+        guard let view else { return [] }
+        return (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap { editors(in: $0) }
     }
 
     /// What others changed, made up from the items of the open board.

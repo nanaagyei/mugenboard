@@ -48,6 +48,7 @@ struct SidebarView: View {
                     .offset(x: -windowInset, y: -windowInset)
                 Spacer()
                 // Across from the sidebar button and away from the project's own pages: Home is for all projects.
+                InboxButton(model: model)
                 AgentsButton(model: model)
                 HomeButton(model: model)
                     // On the search field's right edge.

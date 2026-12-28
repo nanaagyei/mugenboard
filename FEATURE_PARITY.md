@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (153 feature rows; a cell's first
+Counts generated mechanically from the tables below (156 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 129 | 11 | 13 | 153 |
-| Windows | 120 | 25 | 8 | 153 |
-| Linux | 66 | 55 | 32 | 153 |
+| macOS | 132 | 11 | 13 | 156 |
+| Windows | 123 | 25 | 8 | 156 |
+| Linux | 69 | 55 | 32 | 156 |
 
 Headline gaps:
 
@@ -150,6 +150,9 @@ Headline gaps:
 | My tasks on Home, once something is assigned to you | ✅ a My tasks button on the bar, in every style | ✅ a My tasks block | ✅ a My tasks block |
 | What others changed since you last looked: a summary above the page, a dot on changed items | ✅ on cards and rows; opening an item or Mark Changes as Read (⌥⌘U) clears it | ✅ the same, Ctrl+Alt+W | ✅ on cards and rows; opening an item or marking all as read clears it |
 | Activity of a shared project by day, with a filter by person | ✅ ⌘5 | ✅ Ctrl+5 | ✅ Activity in the sidebar, Ctrl+Shift+R |
+| Comments below a work item, in Markdown, with a list of people after "@"; your own can be edited and deleted | ✅ | ✅ | ✅ |
+| Inbox: mentions, comments, answers, and items assigned to you, with what is unread | ✅ beside Home, ⌥⌘N | ✅ in the sidebar, Ctrl+Alt+N | ✅ in the sidebar, Ctrl+Shift+B |
+| Notifications about the Inbox while Mugen isn't in front, with a setting | ✅ asks macOS for permission when the first one is due | ✅ | ✅ |
 | Blocked filter on board and list | ✅ | ❌ | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening a List/Home row |
 | Active module scope chip with clear | ✅ module chip (no label chip) | ✅ module scope chip | ✅ pill with ✕ clears it (Filters button also tinted) |

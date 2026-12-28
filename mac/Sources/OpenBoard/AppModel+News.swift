@@ -13,7 +13,7 @@ extension AppModel {
         guard !news.isPretending else { return }
         let id = selectedProject?.id
         news.show(id.flatMap { id in attempt { try store.news(projectId: id) } } ?? NewsModel.nothing)
-        lookAtSelected()
+        if inbox.isInFront { lookAtSelected() }
         reloadActivity()
     }
 
@@ -25,8 +25,12 @@ extension AppModel {
 
     /// The item that is open is being looked at, so what changed in it isn't news any more.
     func lookAtSelected() {
-        guard !news.isPretending, let taskID = selectedTaskID, news.told[taskID] != nil, let id = selectedProject?.id else { return }
+        guard !news.isPretending, !inbox.isPretending, let taskID = selectedTaskID else { return }
+        let isInInbox = inbox.hasUnread(on: taskID)
+        guard isInInbox || news.told[taskID] != nil else { return }
         attempt { try store.seeTask(taskId: taskID) }
+        if isInInbox { readInbox() }
+        guard let id = selectedProject?.id else { return }
         if let rest = attempt({ try store.news(projectId: id) }) { news.show(rest) }
     }
 

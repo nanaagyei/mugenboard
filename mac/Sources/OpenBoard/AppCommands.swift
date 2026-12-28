@@ -130,6 +130,9 @@ struct AppCommands: Commands {
             Button("Home") { model?.destination = .home }
                 .keyboardShortcut("0")
                 .disabled(model == nil)
+            Button("Inbox") { model?.showInbox() }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(model?.hasInbox != true)
             Button("Agents") { model?.destination = .agents }
                 .keyboardShortcut("j", modifiers: [.command, .shift])
                 .disabled(model == nil)

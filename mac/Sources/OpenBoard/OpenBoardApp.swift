@@ -94,6 +94,9 @@ enum Launch {
         return defaults
     }()
 
+    /// Kept here: the notification center doesn't hold on to who it tells.
+    private static var notices: Notices?
+
     static func start() -> Launch {
         let environment = ProcessInfo.processInfo.environment
         let path = testStore ?? defaultStorePath()
@@ -111,6 +114,7 @@ enum Launch {
             if testStore == nil {
                 Backups.runIfDue(model: model)
                 model.sharing.hub.startSyncing()
+                notices = Notices(model: model)
             }
             return .ready(model)
         } catch {

@@ -76,6 +76,9 @@ struct TaskPanel: View {
             tab = .runs
             model.agents.isAskedForRuns = false
         }
+        .onChange(of: model.inbox.isAskedForComments) { _, isAsked in
+            if isAsked { tab = .details }
+        }
         .onChange(of: hasRuns) { _, hasRuns in
             if tab == .runs, !hasRuns { tab = .details }
         }
@@ -121,6 +124,15 @@ struct TaskDetailView: View {
         ScrollViewReader { proxy in
             details
                 .onChange(of: task.id) { proxy.scrollTo(Self.top, anchor: .top) }
+                .onChange(of: model.inbox.isAskedForComments, initial: true) { _, isAsked in
+                    guard isAsked else { return }
+                    model.inbox.isAskedForComments = false
+                    // Once the panel has slid in and everything above has its height.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { proxy.scrollTo(TaskCommentsSection.anchor, anchor: .top) }
+                    }
+                }
         }
     }
 
@@ -255,6 +267,9 @@ struct TaskDetailView: View {
                     }
                     .padding(12)
                 }
+
+                TaskCommentsSection(model: model, task: task)
+                    .id(TaskCommentsSection.anchor)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 12)

@@ -34,6 +34,7 @@ enum SettingKey {
     static let lastProjectID = "lastProjectID"
     static let newTaskPosition = "newTaskPosition"
     static let confirmDeletes = "confirmDeletes"
+    static let notifiesInbox = "notifiesInbox"
     static let automaticBackups = "automaticBackups"
     static let backUpAttachments = "backUpAttachments"
     static let lastBackupAt = "lastBackupAt"
@@ -81,6 +82,7 @@ enum SettingKey {
             homeGroup: HomeGroup.time.rawValue,
             newTaskPosition: NewTaskPosition.bottom.rawValue,
             confirmDeletes: true,
+            notifiesInbox: true,
             automaticBackups: true,
             backUpAttachments: true,
             swipeBetweenProjects: true,

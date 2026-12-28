@@ -29,6 +29,10 @@ struct MarkdownEditor: NSViewRepresentable {
     /// Where the file of an image in the notes is, by the name it is stored under.
     var imagePath: (String) -> String? = { _ in nil }
     var handle: MarkdownHandle?
+    /// The "@Name"s that stand out, in a comment.
+    var mentions: [String] = []
+    /// Takes a key before the text does, and answers whether it did.
+    var onKey: ((MarkdownKey) -> Bool)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -148,6 +152,28 @@ struct MarkdownEditor: NSViewRepresentable {
             if currentActiveRange(view) != activeRange { restyle() }
         }
 
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard let onKey = parent.onKey else { return false }
+            switch selector {
+            case #selector(NSResponder.moveDown(_:)): return onKey(.down)
+            case #selector(NSResponder.moveUp(_:)): return onKey(.up)
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): return onKey(.pick)
+            case #selector(NSResponder.cancelOperation(_:)): return onKey(.cancel)
+            default: return false
+            }
+        }
+
+        private func markMentions(in storage: NSTextStorage) {
+            let text = storage.string as NSString
+            for name in parent.mentions {
+                var rest = NSRange(location: 0, length: text.length)
+                while case let found = text.range(of: name, range: rest), found.location != NSNotFound {
+                    storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: found)
+                    rest = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+                }
+            }
+        }
+
         func focusChanged(_ isFocused: Bool) {
             restyle()
             parent.onFocusChange(isFocused)
@@ -216,6 +242,7 @@ struct MarkdownEditor: NSViewRepresentable {
             MarkdownStyler.style(storage, active: activeRange)
             let hadPictures = !view.pictures.isEmpty
             storage.beginEditing()
+            markMentions(in: storage)
             view.pictures = placePictures(in: storage, width: view.textContainer?.size.width ?? 0)
             storage.endEditing()
             if let layout = view.layoutManager {
@@ -278,6 +305,11 @@ struct MarkdownEditor: NSViewRepresentable {
             return .zeroAdvancement
         }
     }
+}
+
+/// A key someone who shows a list beside the editor may want: ⌘Return, Return or Tab, the arrows, and Esc.
+enum MarkdownKey {
+    case send, pick, up, down, cancel
 }
 
 final class MarkdownTextView: NSTextView {
@@ -436,6 +468,7 @@ final class MarkdownTextView: NSTextView {
         switch event.charactersIgnoringModifiers {
         case "b": wrapSelection(in: "**")
         case "i": wrapSelection(in: "_")
+        case "\r" where coordinator?.parent.onKey?(.send) == true: break
         default: return super.performKeyEquivalent(with: event)
         }
         return true
