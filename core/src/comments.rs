@@ -376,6 +376,76 @@ pub struct Comment {
     pub is_mine: bool,
 }
 
+/// How much of a comment a list shows, in characters.
+const MAX_SHORT: usize = 220;
+
+/// The start of a comment on one line, without Markdown marks. Close enough to skim, not a parser.
+fn short(text: &str) -> String {
+    let mut words = Vec::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.starts_with("```")) {
+        let mut line = line.trim_start_matches(['#', '>']).trim_start();
+        for mark in ["- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
+            line = line.strip_prefix(mark).unwrap_or(line);
+        }
+        words.extend(without_marks(line).split_whitespace().map(str::to_string));
+    }
+    let words = words.join(" ");
+    match words.char_indices().nth(MAX_SHORT) {
+        Some((end, _)) => format!("{}…", words[..end].trim_end()),
+        None => words,
+    }
+}
+
+/// A line without the marks of bold, italic, code, and links, whose names stay.
+fn without_marks(line: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = line;
+    while let Some(one) = rest.chars().next() {
+        let link = rest.strip_prefix("![").or_else(|| rest.strip_prefix('[')).and_then(|inside| {
+            let (name, after) = inside.split_once("](")?;
+            let (_, after) = after.split_once(')')?;
+            (!name.contains('[')).then_some((name, after))
+        });
+        if let Some((name, after)) = link {
+            plain.push_str(&without_marks(name));
+            rest = after;
+            continue;
+        }
+        rest = &rest[one.len_utf8()..];
+        // A star between spaces is a star, as in 2 * 3.
+        let is_alone = plain.ends_with(' ') && rest.starts_with(' ');
+        if one == '`' || (one == '*' && !is_alone) {
+            continue;
+        }
+        plain.push(one);
+    }
+    plain.replace("~~", "")
+}
+
+/// Who can be meant by the `@` someone is typing.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, uniffi::Record)]
+pub struct MentionChoices {
+    /// `@be`, the end of the text, which the chosen `@Ben ` takes the place of.
+    pub typed: String,
+    pub people: Vec<Member>,
+}
+
+fn choices(before: &str, members: Vec<Member>) -> MentionChoices {
+    let Some(at) = before.rfind('@') else { return MentionChoices::default() };
+    let (typed, wanted) = (&before[at..], before[at + 1..].to_lowercase());
+    let in_word = before[..at].chars().next_back().is_some_and(char::is_alphanumeric);
+    if in_word || wanted.contains('\n') || wanted.starts_with(' ') {
+        return MentionChoices::default();
+    }
+    // By the start of the name, or of a later word in it.
+    let fits = |name: String| name.starts_with(&wanted) || name.contains(&format!(" {wanted}"));
+    let people: Vec<Member> = members
+        .into_iter()
+        .filter(|member| member.active() && !member.is_me && fits(member.name.to_lowercase()))
+        .collect();
+    if people.is_empty() { MentionChoices::default() } else { MentionChoices { typed: typed.into(), people } }
+}
+
 fn shown(conn: &Connection, row: CommentRow, members: &[Member]) -> Result<Comment, CoreError> {
     let name = members.iter().find(|member| member.id == row.member_id).map_or("", |member| &member.name);
     let who = people::who(name, &row.actor);
@@ -424,6 +494,8 @@ pub struct InboxEntry {
     pub title: String,
     /// The comment, empty for an assignment.
     pub text: String,
+    /// Its start on one line without Markdown marks, for a list or a notification.
+    pub short: String,
     pub comment_id: String,
     pub at: i64,
     pub unread: bool,
@@ -557,6 +629,7 @@ fn inbox(conn: &Connection) -> Result<Inbox, CoreError> {
             project_id: task.project_id,
             task_id: task.id,
             member_id: one.member_id,
+            short: short(&text),
             text,
             comment_id: one.comment_id,
             at: one.at,
@@ -617,6 +690,11 @@ impl ProjectStore {
         let saved = shown(&transaction, new, &members)?;
         transaction.commit()?;
         Ok(saved)
+    }
+
+    /// Who to suggest for the comment up to the caret, nobody when no `@` is being typed there.
+    pub fn mention_choices(&self, project_id: String, before: String) -> Result<MentionChoices, CoreError> {
+        Ok(choices(&before, people::members(&self.connection(), Some(&project_id))?))
     }
 
     /// Changes a comment of the person here.

@@ -94,6 +94,44 @@ fn two_people_of_one_name_have_to_be_told_apart() {
 }
 
 #[test]
+fn a_list_shows_a_comment_on_one_line_without_marks() {
+    for (text, shown) in [
+        (
+            "The **small** one, @Ama. See `sizes.md`:\n\n- phone\n- [x] *big* tablet",
+            "The small one, @Ama. See sizes.md: phone big tablet",
+        ),
+        ("## Plan\n> 2 * 3 in snake_case\n```rust\nlet a;\n```", "Plan 2 * 3 in snake_case let a;"),
+        ("See [the **draft**](https://a.b/c) and ![shot](attachments/1.png) [x", "See the draft and shot [x"),
+        ("", ""),
+    ] {
+        assert_eq!(short(text), shown);
+    }
+    let long = short(&"é ".repeat(200));
+    assert_eq!((long.chars().count(), long.ends_with("é…")), (MAX_SHORT, true));
+}
+
+#[test]
+fn typing_an_at_sign_suggests_people() {
+    let mut people = members(&["Ama", "Ben", "Ben Adu"]);
+    people[0].is_me = true;
+    for (before, typed, names) in [
+        ("Ask @", "@", vec!["Ben", "Ben Adu"]),
+        ("Ask @bE", "@bE", vec!["Ben", "Ben Adu"]),
+        ("Ask @ben a", "@ben a", vec!["Ben Adu"]),
+        ("(@ad", "@ad", vec!["Ben Adu"]),
+        ("@am", "", vec![]),
+        ("@Ben look", "", vec![]),
+        ("ben@be", "", vec![]),
+        ("@ be", "", vec![]),
+        ("Ask", "", vec![]),
+    ] {
+        let found = choices(before, people.clone());
+        let shown: Vec<&str> = found.people.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!((found.typed.as_str(), shown), (typed, names), "{before}");
+    }
+}
+
+#[test]
 fn a_comment_is_written_edited_and_deleted_by_its_author() {
     let (ama, ben, web, task) = two();
     let first = say(&ama, &task, "  Is this right, @ben?  ");

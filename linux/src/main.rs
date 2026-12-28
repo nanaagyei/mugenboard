@@ -5,9 +5,11 @@
 //! executable is the `openboard` agent command and never opens a display.
 
 mod assets;
+mod comments;
 mod dialogs;
 mod due;
 mod icons;
+mod inbox;
 mod markdown;
 mod news;
 mod pages;
@@ -29,6 +31,7 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4 as gtk;
 use openboard_core::agents::AgentRun;
+use openboard_core::comments::Inbox;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
 use openboard_core::github::pulls::{self, PullRequest};
@@ -54,6 +57,8 @@ pub enum View {
     Home,
     /// Every agent started on this computer, whatever the project.
     Agents,
+    /// What others did that is for the person here, in every project.
+    Inbox,
     Overview,
     #[default]
     Items,
@@ -153,6 +158,9 @@ pub struct State {
     /// The Activity page: whose changes, and how many it reads.
     pub activity_of: Option<String>,
     pub activity_rows: u32,
+    pub inbox: Inbox,
+    /// Tell what arrives there in a notification.
+    pub notify: bool,
     pub selected: Option<String>,
     pub tab: Tab,
     pub sidebar: bool,
@@ -221,6 +229,8 @@ pub struct App {
     pub creating: RefCell<HashSet<String>>,
     /// Finished runs whose checks were started from this window.
     pub checking: RefCell<HashSet<(String, Option<i64>, String)>>,
+    /// Comments that aren't sent yet, by work item, so they are still there after looking elsewhere.
+    pub drafts: RefCell<HashMap<String, comments::Draft>>,
     css: gtk::CssProvider,
     last_css: RefCell<String>,
     pending: Cell<bool>,
@@ -388,6 +398,7 @@ impl App {
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
         s.pins = self.store.pins(pid.clone()).unwrap_or_default();
         s.news = if pid.is_empty() { News::default() } else { news::load(self, &pid, s.selected.as_ref()) };
+        s.inbox = inbox::load(self, &s);
         s.runs = runs::load(self);
         s.asked = self.sharing.generation();
         s.shared = self.sharing.projects().unwrap_or_default();
@@ -466,7 +477,7 @@ impl App {
         let (width, height) = self.win.default_size();
         let maximized = self.win.is_maximized();
         let text = format!(
-            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nicon={}\n",
+            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nnotify={}\nicon={}\n",
             s.pid,
             s.list,
             s.appearance,
@@ -477,6 +488,7 @@ impl App {
             s.solid,
             s.done_days,
             s.back_up_files,
+            s.notify,
             s.icon
         );
         let path = settings_path();
@@ -502,6 +514,12 @@ impl App {
         }
     }
 
+    pub fn show_inbox(self: &Rc<Self>) {
+        if inbox::is_used(&self.st.borrow()) {
+            self.go(View::Inbox);
+        }
+    }
+
     pub fn open_project(self: &Rc<Self>, pid: &str) {
         {
             let mut s = self.st.borrow_mut();
@@ -511,7 +529,7 @@ impl App {
                 s.filter = Filter::default();
                 s.activity_of = None;
             }
-            if matches!(s.view, View::Archived | View::Home | View::Agents | View::Activity) {
+            if matches!(s.view, View::Archived | View::Home | View::Agents | View::Inbox | View::Activity) {
                 s.view = View::Items;
             }
         }
@@ -689,6 +707,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
     state.backlog_column = true;
     state.done_days = 30;
     state.back_up_files = true;
+    state.notify = true;
     let Ok(text) = std::fs::read_to_string(settings_path()) else { return };
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -710,6 +729,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
             "dense" => state.dense = value == "true",
             "solid" => state.solid = value == "true",
             "done" => state.done_days = value.parse().unwrap_or(30),
+            "notify" => state.notify = value != "false",
             "backup_files" => state.back_up_files = value != "false",
             "icon" => state.icon = value.into(),
             _ => {}
@@ -845,6 +865,7 @@ fn build(application: &gtk::Application) {
         synced: RefCell::default(),
         creating: RefCell::default(),
         checking: RefCell::default(),
+        drafts: RefCell::default(),
         store,
         store_path,
         win: win.clone(),
@@ -871,6 +892,14 @@ fn build(application: &gtk::Application) {
             }
         });
     }
+
+    // What arrived about the open item while the window was behind others is read now.
+    let a = app.clone();
+    win.connect_is_active_notify(move |win| {
+        if win.is_active() && a.st.borrow().inbox.unread > 0 {
+            a.refresh();
+        }
+    });
 
     // The surface width, not the window's default size: a tiling compositor resizes without it.
     let a = app.clone();
@@ -929,6 +958,7 @@ fn build(application: &gtk::Application) {
             ("0", true, false, false) => a.go(View::Home),
             ("j", true, true, false) => a.go(View::Agents),
             ("r", true, true, false) => a.show_activity(),
+            ("b", true, true, false) => a.show_inbox(),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
@@ -936,7 +966,9 @@ fn build(application: &gtk::Application) {
             ("i", true, true, false) => dialogs::import(&a),
             ("bracketright", true, false, false) => a.move_selected(1),
             ("bracketleft", true, false, false) => a.move_selected(-1),
+            ("Return", true, false, false) if comments::send_typed(&a) => {}
             ("Return", true, false, false) => a.done_selected(),
+            ("Escape", false, false, false) if comments::leave_typed(&a) => {}
             ("Escape", false, false, false) if a.st.borrow().selected.is_some() => a.select(None),
             (digit, false, false, true) if matches!(digit, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9") => {
                 let index = digit.parse::<usize>().unwrap_or(1) - 1;
@@ -1030,6 +1062,17 @@ fn main() -> glib::ExitCode {
         }
     });
     application.add_action(&invitation);
+    // A click on a notification: a work item by its id, or the Inbox.
+    let told = gio::SimpleAction::new("open-task", Some(glib::VariantTy::STRING));
+    let weak = application.downgrade();
+    told.connect_activate(move |_, id| {
+        let (Some(application), Some(id)) = (weak.upgrade(), id.and_then(|id| id.str())) else { return };
+        open(&application, "");
+        if let Some(app) = WINDOW.with_borrow(Weak::upgrade) {
+            inbox::open(&app, id);
+        }
+    });
+    application.add_action(&told);
     if let Some(link) = &link
         && application.register(gio::Cancellable::NONE).is_ok()
         && application.is_remote()

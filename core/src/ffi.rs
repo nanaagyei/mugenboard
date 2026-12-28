@@ -482,6 +482,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "see_task" => store.see_task(a.get("task_id")?).map(|_| json!(true)),
         "comments" => to_json(store.comments(a.get("task_id")?)),
         "add_comment" => to_json(store.add_comment(a.get("task_id")?, a.get("text")?)),
+        "mention_choices" => to_json(store.mention_choices(a.get("project_id")?, a.get("before")?)),
         "edit_comment" => to_json(store.edit_comment(a.get("id")?, a.get("text")?)),
         "delete_comment" => store.delete_comment(a.get("id")?).map(|_| json!(true)),
         "inbox" => to_json(store.inbox()),
@@ -1350,6 +1351,8 @@ mod tests {
         let of_task = json!({ "task_id": task["id"], "text": "Ask @ben" });
         let comment = ok(call(&store, "add_comment", &of_task));
         assert_eq!((&comment["text"], &comment["mentions"]), (&json!("Ask @Ben"), &json!(["@Ben"])));
+        let typing = json!({ "project_id": project["id"], "before": "Ask @b" });
+        assert_eq!(ok(call(&store, "mention_choices", &typing))["people"][0]["name"], "Ben");
         let edited = ok(call(&store, "edit_comment", &json!({ "id": comment["id"], "text": "Done" })));
         assert_eq!(ok(call(&store, "comments", &of_task)), json!([edited]));
         ok(call(&store, "delete_comment", &json!({ "id": comment["id"] })));
