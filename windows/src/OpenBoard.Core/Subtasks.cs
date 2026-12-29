@@ -55,8 +55,8 @@ public sealed partial class AppModel
             if (before.Count > 0 && Store.PartsFinished(before) is [var first, ..]) PartsDone = first;
         }
         catch (CoreException) { }
-        // Finished or gone meanwhile.
-        if (PartsDone is { } shown && Tasks.FirstOrDefault(task => task.Id == shown.Id) is null or { Status: TaskStatus.Done })
+        // Finished or gone meanwhile, or a subtask is open again.
+        if (PartsDone is { } shown && (waitingParents.Contains(shown.Id) || Tasks.FirstOrDefault(task => task.Id == shown.Id) is null or { Status: TaskStatus.Done }))
             PartsDone = null;
     }
 }

@@ -356,6 +356,11 @@ public class ModelTests
         Assert.Null(model.PartsDone);
         model.SetTaskStatus(TaskStatus.Done, parts[1]);
         Assert.Equal(parent.Id, model.PartsDone?.Id);
+        // Not while a subtask is open again.
+        model.SetTaskStatus(TaskStatus.Todo, model.Tasks.First(item => item.Id == parts[1].Id));
+        Assert.Null(model.PartsDone);
+        model.SetTaskStatus(TaskStatus.Done, model.Tasks.First(item => item.Id == parts[1].Id));
+        Assert.Equal(parent.Id, model.PartsDone?.Id);
         // Offered, never done by itself.
         Assert.NotEqual(TaskStatus.Done, model.Tasks.First(item => item.Id == parent.Id).Status);
         model.SetTaskStatus(TaskStatus.Done, model.PartsDone!);

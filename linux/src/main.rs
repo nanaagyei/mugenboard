@@ -140,6 +140,8 @@ pub struct State {
     /// Items with an open subtask, and those whose last one was finished in the last reload.
     pub waiting: Vec<String>,
     pub parts_done: Vec<TaskItem>,
+    /// The item the line at the bottom offers to finish.
+    pub offered: Option<String>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
     /// Everyone who is or was in any project, since Home shows items of all of them.
@@ -437,6 +439,13 @@ impl App {
         s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
         let before = std::mem::replace(&mut s.waiting, self.store.waiting_parents().unwrap_or_default());
         s.parts_done = self.store.parts_finished(before).unwrap_or_default();
+        // Finished meanwhile, or a subtask is open again.
+        if let Some(id) = &s.offered
+            && (s.waiting.contains(id) || s.tasks.iter().any(|t| &t.id == id && t.status == TaskStatus::Done))
+        {
+            s.offered = None;
+            self.notice.set_visible(false);
+        }
         s.passing = s.filter.is_active().then(|| {
             self.store.filter_tasks(Some(pid.clone()), s.filter.clone()).unwrap_or_default().into_iter().collect()
         });
@@ -519,6 +528,7 @@ impl App {
             };
             (text, first.clone(), finishes)
         };
+        self.st.borrow_mut().offered = finishes.then(|| first.id.clone());
         ui::clear(&self.notice);
         self.notice.append(&ui::icon("check"));
         let label = ui::lbl(&text, "strong");
