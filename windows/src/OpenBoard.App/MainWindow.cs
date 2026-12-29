@@ -131,7 +131,7 @@ public sealed class MainWindow : Window
     private readonly Border queueLine = new()
     {
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(20),
-        CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed,
+        Padding = new Thickness(12, 8, 8, 8), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed,
     };
     private (int AtWork, bool IsStopping, bool IsDark) queueLineShows;
     private readonly LinkDoor links;
@@ -660,17 +660,7 @@ public sealed class MainWindow : Window
 
         Backdrop.Render();
         Sidebar.Render();
-        // With the sidebar away, Stop All still has to be in sight.
-        var line = (Model.IsSidebarVisible ? 0 : Model.Agents.Queue.AtWork, Model.Agents.IsStoppingQueue, Ui.IsDark);
-        if (line != queueLineShows)
-        {
-            // Only then: a button that is made anew under a click misses it.
-            queueLineShows = line;
-            queueLine.Child = line.Item1 == 0 ? null : QueueParts.Line(Model, Ui.TextPrimary, "page-stop-all");
-            queueLine.Visibility = queueLine.Child is null ? Visibility.Collapsed : Visibility.Visible;
-            queueLine.Background = Ui.SolidLayer;
-            queueLine.BorderBrush = Ui.CardStroke;
-        }
+        SyncQueueLine();
         if (Model.Destination.IsAgents)
         {
             agentsView ??= new AgentsView(this);
@@ -711,6 +701,19 @@ public sealed class MainWindow : Window
         if (Model.OpenPresentation is not null || presenter is not null) EnsurePresenter().Sync();
         palette.Sync();
         UpdateProjectScrollSurface(ShiftIsDown());
+    }
+
+    /// With the sidebar away, Stop All still has to be in sight.
+    private void SyncQueueLine()
+    {
+        var line = (Model.IsSidebarVisible ? 0 : Model.Agents.Queue.AtWork, Model.Agents.IsStoppingQueue, Ui.IsDark);
+        // A button that is made anew under a click misses it.
+        if (line == queueLineShows) return;
+        queueLineShows = line;
+        queueLine.Child = line.Item1 == 0 ? null : QueueParts.Line(Model, Ui.TextPrimary, "page-stop-all");
+        queueLine.Visibility = queueLine.Child is null ? Visibility.Collapsed : Visibility.Visible;
+        queueLine.Background = Ui.SolidLayer;
+        queueLine.BorderBrush = Ui.CardStroke;
     }
 
     private void SyncInspector()
@@ -846,6 +849,7 @@ public sealed class MainWindow : Window
                 return;
             case nameof(AppModel.IsSidebarVisible):
                 UpdateSidebarLayout();
+                SyncQueueLine();
                 SyncMenuBar();
                 return;
             case nameof(AppModel.SelectedTaskId):

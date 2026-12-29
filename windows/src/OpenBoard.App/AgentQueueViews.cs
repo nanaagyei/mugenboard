@@ -36,8 +36,8 @@ internal static class QueueParts
         if (count == 0) return null;
         var text = Ui.Text(count == 1 ? "1 agent at work" : $"{count} agents at work", 13, FontWeights.SemiBold, ink, wrap: true);
         text.VerticalAlignment = VerticalAlignment.Center;
-        return Ui.Columns("auto,*,auto", Ui.Icon(AgentParts.Glyph, 14, ink).Margin(12, 0, 8, 0), text,
-            StopAll(model, id).Margin(12, 8, 8, 8));
+        return Ui.Columns("auto,*,auto", Ui.Icon(AgentParts.Glyph, 14, ink).Margin(0, 0, 8, 0), text,
+            StopAll(model, id).Margin(12, 0, 0, 0));
     }
 
     /// The queue on the Agents page. While it's empty, how to fill it.

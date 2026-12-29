@@ -12,6 +12,9 @@ internal sealed class AgentReviewDialog
     /// What the bottom of the dialog asks for.
     private enum Step { Looking, Committing, Asking }
 
+    /// The least height for the changed files and their lines.
+    private const double MinBody = 200;
+
     private readonly MainWindow shell;
     private readonly AppModel model;
     private readonly AgentRun run;
@@ -60,8 +63,14 @@ internal sealed class AgentReviewDialog
         branch.FontFamily = Ui.Mono;
         body.Content = GitHubParts.Waiting("Looking at what changed…");
         var summary = run.Summary.Length == 0 ? null : new ScrollViewer { Content = MarkdownEditor.Shown(shell, run.Summary, run.TaskId), MaxHeight = 150 };
-        var content = Ui.Rows("auto,auto,auto,auto,*,auto,auto",
-            Ui.Columns("*,auto", branch, AgentParts.OpenFolder(run.Folder)), summary, changes, checks, body, problem, bottom);
+        // In a small window this scrolls, so the comment, the message, and Discard below keep their room.
+        var above = Ui.Column(10, summary, changes, checks);
+        var middle = new ScrollViewer { Content = Ui.Column(10, above, body) };
+        void Fit() => body.Height = Math.Max(MinBody, middle.ActualHeight - above.ActualHeight - 10);
+        middle.SizeChanged += (_, _) => Fit();
+        above.SizeChanged += (_, _) => Fit();
+        var content = Ui.Rows("auto,*,auto,auto",
+            Ui.Columns("*,auto", branch, AgentParts.OpenFolder(run.Folder)), middle, problem, bottom);
         content.RowSpacing = 10;
         // As much of the window as there is, so the lines have room.
         content.Width = Math.Clamp(shell.Root.ActualWidth - 120, 460, 940);
