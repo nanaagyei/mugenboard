@@ -10,6 +10,9 @@ app's theme editor sits in the opening screen, and the whole page wears the them
 - `trip.js`: the card's trip. Each `.place` holds the card as it looks there, so the page is whole on small
   windows, with reduced motion, and without JavaScript. On a wide window GSAP carries one copy between the
   places. The back of the card lists what the visitor really did to it; nothing of that leaves the page.
+- `edges.js`: where two sections meet. Each is a sheet of paper with an edge of its own: torn, zigzag, cut by
+  scissors that follow the scroll, or the mark's arches, with pencil shading in between. The edges give way to
+  the pointer, the scroll, and the card; with reduced motion they hold still.
 - `shared/vendor/`: GSAP 3.15.1 and its ScrollTrigger, unchanged, served from here. They are free to use
   under [GSAP's own license](https://gsap.com/standard-license), not the MIT license of the rest.
 - `theme.js`: the theme editor, with the app's math, over a small window with three projects. The page's
@@ -19,6 +22,7 @@ app's theme editor sits in the opening screen, and the whole page wears the them
   change that theme or `pageColors`, copy the new values there.
 - `shared/facts.js`: the version and links. The Pages workflow writes the latest release's version
   into it; while there is no release the download buttons lead to the build steps.
+- `shared/grain-paper.svg`: the grain of the colored sheets. The editor's Grain dial sets how strong it is.
 - `shared/clips/`: clips of the app, light and dark, as MP4 with a still. `shared/clips.js` plays
   them (only on screen, never with reduced motion).
 - `shared/shots/`: app screenshots. The page and the README use the `.webp` ones; only those are published.

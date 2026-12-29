@@ -7,6 +7,7 @@
   --ground: rgb(201, 241, 220); --deep: rgb(0, 64, 42); --on-deep: rgb(240, 247, 243); --main: rgb(240, 206, 106); --on-main: rgb(39, 30, 5);
   --paper: rgb(247, 251, 249); --card: rgb(255, 255, 255); --ink: rgb(13, 34, 24); --text: rgb(60, 76, 68); --line: rgb(210, 222, 215); --accent: rgb(0, 105, 71);
   --f1: rgb(167, 224, 195); --f2: rgb(239, 217, 155); --f3: rgb(197, 218, 168); --grain: 0.09;
+  --tooth: min(0.48, 0.1 + var(--grain) * 3);
   --font: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
   --serif: "Newsreader", Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -25,6 +26,9 @@ button { font: inherit; color: inherit; }
 code, kbd { font: 500 0.82em var(--mono); }
 kbd { padding: 2px 6px; border-radius: 6px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+/* The colored sheets are rougher paper. The editor's Grain dial sets how rough. */
+.tint::before, .agents::before, .panel::before, .edge i::before { background: url("shared/grain-paper.svg") 0 0 / 320px; opacity: var(--tooth); }
+.agents::before, .panel::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .tint { position: relative; isolation: isolate; background: var(--ground); color: var(--ink); }
 
 h1, h2 { font-weight: 700; letter-spacing: -0.035em; text-wrap: balance; color: var(--ink); }
@@ -134,7 +138,7 @@ h1 em { display: block; margin-top: 0.07em; }
 
 /* Features: panels in the theme's colors, with the app running off their edges */
 .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: var(--wide); margin: 0 auto; padding: 24px 20px; }
-.panel { display: grid; grid-template-rows: auto 1fr; gap: 36px; padding: 40px 40px 0; border-radius: 32px; overflow: hidden; color: var(--ink); }
+.panel { position: relative; isolation: isolate; display: grid; grid-template-rows: auto 1fr; gap: 36px; padding: 40px 40px 0; border-radius: 32px; overflow: hidden; color: var(--ink); }
 .f1 { background: var(--f1); }
 .f2 { background: var(--f2); }
 .f3 { background: var(--f3); }
@@ -200,6 +204,31 @@ dt .soon { margin-left: 6px; font-size: 13.5px; font-weight: 500; white-space: n
 .mini-lanes .place.held { z-index: 6; }
 .mini-lanes .place.held .card { cursor: grabbing; }
 .mini-lanes > div.over { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* Paper: each section is a sheet, and edges.js cuts, tears, and shades where they meet. Without it they are straight. */
+.edge { position: absolute; left: 0; z-index: 1; width: 100%; max-width: none !important; height: 84px; pointer-events: none; }
+.edge.below { top: calc(100% - 1px); }
+.edge.above { bottom: calc(100% - 1px); }
+.edge i { position: absolute; inset: 0; background: var(--ground); }
+.edge i::before { content: ""; position: absolute; inset: 0; }
+.edge .fibre::before { content: none; }
+.agents .edge { overflow-x: clip; overflow-y: visible; }
+.agents .edge i { background: var(--main); }
+.edge .fibre { background: var(--card); }
+.edge.lit { filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.13)); }
+.edge.above.lit { filter: drop-shadow(0 -2px 4px rgba(0, 0, 0, 0.13)); clip-path: inset(-20px 0 0); }
+.agents { position: relative; z-index: 1; }
+.past > * { position: relative; z-index: 2; }
+.edge svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.edge .guide { width: 100%; height: 100%; fill: none; stroke: var(--on-main); stroke-width: 2; stroke-dasharray: 9 8; opacity: 0.55; }
+.edge .scissors { width: 74px; height: 50px; margin: -25px 0 0 -46px; color: var(--deep); }
+.hatch { display: block; width: calc(100% - 40px); max-width: calc(var(--wide) - 40px); height: 46px; margin: 0 auto; overflow: visible; }
+.hatch path { fill: none; stroke: var(--f2); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.hatch ~ .hatch { margin-bottom: 44px; }
+.hatch ~ .hatch path { stroke: var(--f1); }
+/* Lines drawn by hand */
+.rest-grid > div, .faq-list > div, .paths > div + div, .foot { position: relative; }
+:is(.rest-grid > div, .faq-list > div, .paths > div + div, .foot)::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; height: 5px; background: color-mix(in srgb, var(--ink) 38%, transparent); mask: url("shared/line.svg") repeat-x; }
 
 /* What blocks it */
 .chain, .people, .past { display: grid; align-items: center; gap: 72px; max-width: var(--wide); margin: 0 auto; padding: 130px 20px; }
@@ -293,7 +322,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 /* The rest */
 .rest, .yours, .dev, .faq { max-width: var(--wide); margin: 0 auto; padding: 72px 20px; }
 .rest-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 40px; margin-top: 40px; }
-.rest-grid > div { padding: 20px 0 26px; border-top: 1px solid var(--line); }
+.rest-grid > div { padding: 20px 0 26px; }
 .rest-grid dt { color: var(--ink); font-weight: 600; font-size: 16.5px; }
 .rest-grid dd { margin-top: 4px; font-size: 15px; line-height: 1.5; }
 .yours { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 72px; align-items: center; }
@@ -301,7 +330,6 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 .yours p { margin-top: 20px; }
 .paths { border-radius: 22px; background: var(--f2); padding: 8px 26px; color: var(--ink); }
 .paths > div { padding: 20px 0; }
-.paths > div + div { border-top: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); }
 .paths dt { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .paths svg { width: 19px; height: 19px; }
 .paths dd { margin-top: 4px; font: 14px/1.6 var(--mono); overflow-wrap: anywhere; }
@@ -312,7 +340,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 .more svg { width: 19px; height: 19px; }
 .dev-in pre { padding: 26px; border-radius: 16px; background: var(--deep); color: var(--on-deep); overflow-x: auto; font: 14px/2 var(--mono); }
 .faq { display: grid; grid-template-columns: 0.6fr 1.4fr; gap: 56px; padding-bottom: 104px; }
-.faq-list > div { padding: 22px 0; border-top: 1px solid var(--line); }
+.faq-list > div { padding: 22px 0; }
 .faq-list dt { color: var(--ink); font-weight: 600; }
 .faq-list dd { margin-top: 6px; }
 .faq-list a, .platforms small a { text-decoration: underline; text-underline-offset: 3px; }
@@ -332,7 +360,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 .platforms p, .platforms small { color: var(--text); font-size: 15px; line-height: 1.5; }
 .platforms .btn { width: 100%; margin: 22px 0 16px; }
 .platforms .own .btn { background: var(--deep); color: var(--on-deep); box-shadow: none; }
-.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 24px; margin-top: 72px; padding: 26px 0 32px; border-top: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); color: var(--text); font-size: 14.5px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 24px; margin-top: 72px; padding: 26px 0 32px; color: var(--text); font-size: 14.5px; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 
 @media (max-width: 960px) {
@@ -346,6 +374,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
   .platforms { grid-template-columns: 1fr; }
   .mini, .quick { margin-right: 0; }
   .chain, .people, .past, .agents-in { grid-template-columns: minmax(0, 1fr); gap: 40px; padding-block: 72px; }
+  .chain, .past { padding-top: 150px; }
   .people > :last-child, .agents-copy, .past > :last-child { order: -1; }
   .card-back { min-height: 0; }
   .panel .shot, .panel.flip .shot { margin: 0 -40px 0 0; border-radius: 14px 0 0 0; }
@@ -377,6 +406,8 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
   .get-head { flex-direction: column-reverse; align-items: flex-start; gap: 28px; }
   .giant { width: 104px; }
   .rest, .yours, .faq { padding-top: 48px; padding-bottom: 48px; }
+  .faq { padding-bottom: 104px; }
+  .hatch { height: 34px; }
   .dev { padding: 24px 12px; }
   .dev-in { padding: 36px 22px; }
   .get { padding-top: 72px; }
