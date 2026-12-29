@@ -195,7 +195,7 @@ public static class Commands
             C("open-task", "Open…", "", VirtualKey.O, Ctrl, HasTask, () => WithTask(model.OpenInSheet)),
             C("attach-file", "Attach File…", "\uE723", VirtualKey.A, CtrlShift, () => model.ShowsInspector, shell.AttachFiles),
             C("attach-image", "Attach Local Image…", "\uEB9F", VirtualKey.G, CtrlShift, () => model.ShowsInspector, shell.AttachImage),
-            C("add-subtask", "Add Subtask…", "\uE710", VirtualKey.J, CtrlShift, () => model.ShowsInspector, shell.FocusSubtask),
+            C("add-subtask", "Add Subtask…", "\uE710", VirtualKey.O, CtrlShift, () => model.ShowsInspector, shell.FocusSubtask),
             C("unfold-subtasks", model.SelectedTask is { } parent && model.IsUnfolded(parent.Id) ? "Fold Subtasks on Card" : "Show Subtasks on Card", "\uE8FD",
                 VirtualKey.J, Ctrl, () => model.SelectedTask is { } chosen && model.SubtaskProgress(chosen).Total > 0, () => WithTask(model.ToggleUnfolded)),
             C("add-link", "Add Link…", "", VirtualKey.L, Ctrl, HasTask, () => WithTask(t => model.TaskAddingLink = t)),
