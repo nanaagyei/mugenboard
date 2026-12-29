@@ -105,7 +105,20 @@ impl StoreHandle {
 }
 
 impl Core {
+    fn provider_call(&self, method: &str, args: &Value, job: &Job) -> Result<Result<Value, CoreError>, String> {
+        let a = Args(args);
+        Ok(match method {
+            "ai_providers" => to_json(self.store.ai_providers()),
+            "ai_test" => to_json(self.store.ai_models(a.get("name")?, a.get("key")?, &job.stop)),
+            "ai_add" => to_json(self.store.ai_save(a.get("name")?, a.get("key")?, a.get("model")?, &job.stop)),
+            "ai_select" => to_json(self.store.ai_select(a.get("id")?, a.get("remove")?).map(|()| true)),
+            _ => return Err("Unknown provider operation.".into()),
+        })
+    }
     fn call(&self, method: &str, args: &Value, job: &Job) -> Value {
+        if method.starts_with("ai_") {
+            return answer(self.provider_call(method, args, job));
+        }
         if let Some(op) = method.strip_prefix("hub_") {
             answer(hub_call(&self.hub, op, args, job))
         } else if let Some(op) = method.strip_prefix("github_") {
@@ -1293,6 +1306,18 @@ mod tests {
         // Windows doesn't remove a file that is still open, or one of Git's read-only ones.
         drop((ama, ben));
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn provider_calls_refuse_public_http_without_echoing_keys() {
+        let h = StoreHandle::open(IN_MEMORY.to_owned()).unwrap();
+        assert_eq!(h.call("ai_providers", &json!({}))["ok"], json!([]));
+        for op in ["ai_add", "ai_test"] {
+            let result = h.call(op, &json!({"name":"http://example.invalid","key":"hidden-key","model":"fake"}));
+            assert!(result.get("error").is_some());
+            assert!(!result.to_string().contains("hidden-key"));
+        }
+        assert!(h.call("ai_select", &json!({"id":"missing","remove":true})).get("error").is_some());
     }
 
     #[test]

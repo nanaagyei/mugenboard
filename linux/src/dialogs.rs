@@ -6,6 +6,7 @@ mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
 pub(crate) mod people;
+mod providers;
 pub(crate) mod quick;
 pub(crate) mod review;
 pub(crate) mod share;

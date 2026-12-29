@@ -730,6 +730,10 @@ foreach ($theme in @('light', 'dark')) {
                 Invoke-Ui "settings-tab-$tab"
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"
+                if ($tab -eq "agents") {
+                    Wait "provider-test"
+                    Shot "add-provider"
+                }
             }
             Invoke-Ui 'settings-tab-general'
             Wait 'setting-morning-reminder'

@@ -2675,6 +2675,7 @@ pub enum Command {
     Connector(Vec<String>),
     /// `mugen agents …`, its words as given.
     Agents(Vec<String>),
+    Provider(Vec<String>),
     /// `mugen github …`, its words as given.
     GitHub(Vec<String>),
     Share(Vec<String>),
@@ -2702,6 +2703,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     }
     if command == "connector" {
         return Ok(Command::Connector(rest.to_vec()));
+    }
+    if command == "provider" {
+        return Ok(Command::Provider(rest.to_vec()));
     }
     if command == "agents" {
         return Ok(Command::Agents(rest.to_vec()));

@@ -2,6 +2,7 @@ uniffi::setup_scaffolding!();
 
 pub mod agent;
 pub mod agents;
+pub mod ai;
 mod apply;
 mod attachments;
 pub mod canvas;

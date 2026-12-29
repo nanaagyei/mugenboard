@@ -37,6 +37,12 @@ pub(super) fn agents(app: &A, parent: &gtk::Window) {
     let (window, body) = modal(app, "Agents", 460);
     window.set_transient_for(Some(parent));
     let (rows, choice) = (ui::vbox(12), ui::hbox(0));
+    let (a, parent) = (app.clone(), window.downgrade());
+    body.append(&ui::text_button("Add Provider…", "pill", move || {
+        if let Some(w) = parent.upgrade() {
+            super::providers::open(&a, &w)
+        }
+    }));
     body.append(&rows);
     body.append(&field("Default", &choice));
     body.append(&ui::wrapped(
