@@ -246,6 +246,10 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
             let (a, t) = (app.clone(), task.clone());
             items.push(ui::item("Start with Agent…", move || crate::dialogs::agents::start_with_agent(&a, &t)));
         }
+        if crate::queue::can_add(app, &s, task) {
+            let (a, id) = (app.clone(), task.id.clone());
+            items.push(ui::item("Add to Queue…", move || crate::queue::add(&a, vec![id.clone()])));
+        }
         items.push(ui::item("Copy task ID", move || clipboard.set_text(&id)));
     }
     if let Some(run) = crate::runs::current(&s, task).filter(|run| run.state == AgentRunState::Review) {
@@ -1207,6 +1211,10 @@ fn modules(app: &A, s: &State) -> gtk::Widget {
         items.push(ui::item(if pinned { "Unpin" } else { "Pin to sidebar" }, move || {
             a.toggle_pin(PinKind::Module, &id, pinned)
         }));
+        if s.folder.is_some() {
+            let (a, id) = (app.clone(), module.id.clone());
+            items.push(ui::item("Add to Queue…", move || crate::queue::add_module(&a, &id)));
+        }
         for (title, describe) in [("Rename…", false), ("Description…", true)] {
             let (a, m) = (app.clone(), module.clone());
             items.push(ui::item(title, move || {

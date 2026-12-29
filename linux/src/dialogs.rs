@@ -61,7 +61,7 @@ pub(crate) fn modal(app: &A, title: &str, width: i32) -> (gtk::Window, gtk::Box)
     (window, body)
 }
 
-fn field(title: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
+pub(crate) fn field(title: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
     let row = ui::hbox(10);
     let label = ui::lbl(title, "dim");
     label.set_width_chars(10);
@@ -1099,7 +1099,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 23] = [
+            let commands: [Command; 25] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
@@ -1119,6 +1119,8 @@ pub fn palette(app: &A) {
                 ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
                 ("Save view…", "Ctrl Shift V", crate::views::save),
                 ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
+                ("Add to the agents’ queue…", "Ctrl Shift Q", crate::queue::add_selected),
+                ("Start or pause the agents’ queue", "", crate::queue::go_or_pause),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),

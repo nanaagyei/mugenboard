@@ -213,6 +213,9 @@ pub fn build(app: &A) {
         .build();
     bar.append(&scroller);
 
+    if let Some(line) = crate::queue::line(app, &s) {
+        bar.append(&line);
+    }
     if let Some(line) = crate::updates::line(app, &s) {
         bar.append(&line);
     }
