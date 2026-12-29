@@ -2,17 +2,25 @@ import Foundation
 import Observation
 import OpenBoardCore
 
+/// Where a project is to be stored, as typed. Only a relay has a password.
+struct SharePlace: Equatable {
+    var address = ""
+    var password: String?
+
+    var isRelay: Bool { password != nil }
+}
+
 /// Where sharing a project stands, step by step.
 enum ShareStep: Equatable {
     case choose
-    /// With the repository, from here on.
-    case checking(String), explain(String), sending(String)
+    /// With where it's stored, from here on.
+    case checking(SharePlace), explain(SharePlace), sending(SharePlace)
     case shared
 }
 
 /// A sheet about sharing. One is open at a time (`AppModel.sharingSheet`).
 enum SharingSheet: Identifiable {
-    case share(Project, at: ShareStep = .choose)
+    case share(Project, at: ShareStep = .choose, place: SharePlace = SharePlace())
     /// `link` when it was made already.
     case invite(Project, forMe: Bool, link: String? = nil)
     case letIn(Project, SharingRequest)
@@ -25,7 +33,7 @@ enum SharingSheet: Identifiable {
 
     var id: String {
         switch self {
-        case .share(let project, _): "share-\(project.id)"
+        case .share(let project, _, _): "share-\(project.id)"
         case .invite(let project, let forMe, _): "invite-\(project.id)-\(forMe)"
         case .letIn(let project, let request): "let-in-\(project.id)-\(request.code)"
         case .join(let link): "join-\(link)"
@@ -93,6 +101,12 @@ final class SharingModel {
         if isPretending { return pretendedClashes[taskID] ?? [] }
         #endif
         return (try? hub.clashes(taskId: taskID)) ?? []
+    }
+
+    /// A relay needs nobody to be given access; a repository does.
+    func isOnRelay(_ projectID: String) -> Bool {
+        guard !isPretending else { return false }
+        return (try? hub.place(projectId: projectID))??.isRelay ?? false
     }
 
     // MARK: Pictures
@@ -190,7 +204,7 @@ struct LeaveQuestion: Equatable {
     /// The others aren't told: this Mac is out already, or they can't be reached.
     var onlyHere = false
 
-    init(project: String, people: SharingPeople, isOut: Bool) {
+    init(project: String, people: SharingPeople, isOut: Bool, isOnRelay: Bool = false) {
         let others = people.people.filter { !$0.isMe }
         let iOwn = people.people.contains { $0.isMe && $0.isOwner }
         if isOut {
@@ -201,7 +215,8 @@ struct LeaveQuestion: Equatable {
             onlyHere = true
         } else if others.isEmpty {
             title = "Stop Sharing \(project)?"
-            detail = "Nobody else is in it. The project stays on this Mac as your own, and what’s in the repository stays there until you delete it."
+            detail = "Nobody else is in it. The project stays on this Mac as your own, and "
+                + (isOnRelay ? "is removed from the relay." : "what’s in the repository stays there until you delete it.")
             keep = "Stop Sharing"
         } else if iOwn, !others.contains(where: \.isOwner) {
             title = "You Are the Only Owner"

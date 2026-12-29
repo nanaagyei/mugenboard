@@ -1,8 +1,9 @@
 //! Syncs shared projects by itself while an app is open: soon after an edit, else about once a
-//! minute, and seldom when nothing happens. It also notices who asks to join.
+//! minute, and seldom when nothing happens. A relay tells at once when something is new. It also
+//! notices who asks to join.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -48,6 +49,66 @@ impl Requests {
     }
 }
 
+/// Waits for news from relays, a thread for each project on one, since each is an open connection.
+#[derive(Default)]
+pub(super) struct Listeners {
+    threads: BTreeMap<String, Arc<AtomicBool>>,
+    news: Arc<AtomicBool>,
+}
+
+impl Listeners {
+    /// After a relay couldn't be reached.
+    const AFTER_TROUBLE: Duration = Duration::from_secs(30);
+
+    /// Listens for exactly these projects from now on. Those that travel by Git have no one to tell.
+    pub(super) fn keep(&mut self, store: &ProjectStore, storage: &StorageKey, hub: &ShareHub, numbers: &[String]) {
+        self.threads.retain(|number, open| {
+            let stays = numbers.contains(number);
+            if !stays {
+                open.store(false, Ordering::Relaxed);
+            }
+            // One that ended by itself starts anew, with the keys as they are now.
+            stays && open.load(Ordering::Relaxed)
+        });
+        for number in numbers {
+            if self.threads.contains_key(number) {
+                continue;
+            }
+            let Ok(Some(route)) = hub.listener(store, number, storage) else { continue };
+            let (open, news, number) = (Arc::new(AtomicBool::new(true)), self.news.clone(), number.clone());
+            self.threads.insert(number.clone(), open.clone());
+            std::thread::spawn(move || {
+                while open.load(Ordering::Relaxed) {
+                    match route.news(&number) {
+                        Ok(is_news) => {
+                            if is_news && open.load(Ordering::Relaxed) {
+                                news.store(true, Ordering::Relaxed);
+                            }
+                            std::thread::sleep(LOOK);
+                        }
+                        Err(_) => {
+                            std::thread::sleep(Self::AFTER_TROUBLE);
+                            open.store(false, Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /// Whether something is new since the last time this was asked.
+    pub(super) fn heard(&self) -> bool {
+        self.news.swap(false, Ordering::Relaxed)
+    }
+}
+
+/// The threads end with their next answer, which nobody waits for.
+impl Drop for Listeners {
+    fn drop(&mut self) {
+        self.threads.values().for_each(|open| open.store(false, Ordering::Relaxed));
+    }
+}
+
 pub struct ShareWatcher {
     _stop: Sender<()>,
 }
@@ -64,10 +125,11 @@ impl ShareWatcher {
             }
             let hub = ShareHub::for_store(&path);
             let (mut own, mut storage, mut pace) = (None, None, Pace::new());
+            let mut listeners = Listeners::default();
             let mut wait = Duration::ZERO;
             while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
                 // What fails here, such as a locked data file, may work the next time.
-                let shares = look(&store, &path, &hub, &requests, (&mut own, &mut storage, &mut pace));
+                let shares = look(&store, &path, &hub, &requests, (&mut own, &mut storage, &mut pace, &mut listeners));
                 wait = if shares.unwrap_or(true) { LOOK } else { IDLE };
             }
         });
@@ -81,18 +143,25 @@ fn look(
     path: &str,
     hub: &ShareHub,
     requests: &Requests,
-    (own, storage, pace): (&mut Option<Arc<ProjectStore>>, &mut Option<StorageKey>, &mut Pace),
+    (own, storage, pace, listeners): (
+        &mut Option<Arc<ProjectStore>>,
+        &mut Option<StorageKey>,
+        &mut Pace,
+        &mut Listeners,
+    ),
 ) -> Result<bool, CoreError> {
     let store = match own {
         Some(store) => store,
         None if shown.shared_numbers()?.is_empty() => return Ok(false),
         None => own.insert(ProjectStore::open(path.into())?),
     };
-    if !pace.is_due(store.latest_change()?, Instant::now()) {
+    let is_due = pace.is_due(store.latest_change()?, Instant::now());
+    if !listeners.heard() && !is_due {
         return Ok(true);
     }
     let numbers = store.shared_numbers()?;
     if numbers.is_empty() {
+        *listeners = Listeners::default();
         (*own, *storage, *pace) = (None, None, Pace::new());
         return Ok(false);
     }
@@ -109,6 +178,7 @@ fn look(
         }
     }
     let Some(key) = storage else { return Ok(true) };
+    listeners.keep(store, key, hub, &numbers);
     let news = round(store, key, hub, requests, &numbers)?;
     pace.synced(store.latest_change()?, news, Instant::now());
     Ok(true)

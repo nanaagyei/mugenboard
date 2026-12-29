@@ -70,6 +70,11 @@ keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "
 # TLS for GitHub: the system's own on macOS and Windows, rustls here so nothing has to be installed.
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
+# The sharing tests run against the real thing. The relay doesn't depend on the core: it builds in a few
+# files of it (relay/src/share.rs).
+[dev-dependencies]
+mugen-relay = { path = "../relay" }
+
 [profile.release]
 codegen-units = 1
 opt-level = "s"

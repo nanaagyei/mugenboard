@@ -1,0 +1,65 @@
+# Checks and tests the relay (relay/), and builds its image. Runs when it changes, or one of the core's
+# files it's built from (relay/src/share.rs).
+name: Relay
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "relay/**"
+      - "core/src/share/batch.rs"
+      - "core/src/share/chain.rs"
+      - "core/src/share/crypto.rs"
+      - "core/src/share/invite.rs"
+      - "core/src/share/wire.rs"
+      - "core/src/share/format.json"
+      - ".github/workflows/relay.yml"
+  pull_request:
+    paths:
+      - "relay/**"
+      - "core/src/share/batch.rs"
+      - "core/src/share/chain.rs"
+      - "core/src/share/crypto.rs"
+      - "core/src/share/invite.rs"
+      - "core/src/share/wire.rs"
+      - "core/src/share/format.json"
+      - ".github/workflows/relay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: relay
+      - name: Formatting
+        run: cargo fmt --check
+        working-directory: relay
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: relay
+      - name: Tests
+        run: cargo test --locked
+        working-directory: relay
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As its README says, then a backup, a restart, and whether it still answers.
+      - name: Start it with Docker
+        run: bash tests/docker.sh
+        working-directory: relay

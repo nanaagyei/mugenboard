@@ -74,7 +74,7 @@ impl World {
         let ama = &people[0];
         let project = ama.store.create_project("Launch".into()).unwrap().id;
         ama.add(&project, "First");
-        ama.hub.start(&ama.store, &project, &self.address()).unwrap();
+        ama.hub.start(&ama.store, &project, Place::Git(&self.address())).unwrap();
         for new in &people[1..] {
             ama.let_in(&project, new);
         }
@@ -119,7 +119,10 @@ impl Person {
     }
 
     fn route(&self) -> GitRoute {
-        self.hub.route(&self.store, &self.number()).unwrap()
+        match self.hub.way(&self.store, &self.number(), &self.hub.storage().unwrap()).unwrap() {
+            Way::Git(route) => route,
+            Way::Relay(_) => panic!("not a repository"),
+        }
     }
 }
 
@@ -393,7 +396,7 @@ fn without_access_it_says_so_in_plain_words() {
     let hook = refuse_pushes(&second);
     let other = ama.store.create_project("Second".into()).unwrap().id;
     let copies = || std::fs::read_dir(world.folder.join("Ama/sharing")).unwrap().count();
-    let start = || ama.hub.start(&ama.store, &other, address.to_str().unwrap());
+    let start = || ama.hub.start(&ama.store, &other, Place::Git(address.to_str().unwrap()));
     let before = copies();
     assert!(start().unwrap_err().to_string().contains("can't write"));
     assert!(ama.store.sharing(&other).unwrap().is_none());
@@ -407,7 +410,7 @@ fn a_project_is_shared_only_through_an_empty_private_repository() {
     let world = World::new();
     let ama = world.person("Ama");
     let project = ama.store.create_project("Launch".into()).unwrap().id;
-    let start = |address: &str| ama.hub.start(&ama.store, &project, address).unwrap_err().to_string();
+    let start = |address: &str| ama.hub.start(&ama.store, &project, Place::Git(address)).unwrap_err().to_string();
     let missing = start(world.folder.join("nowhere.git").to_str().unwrap());
     assert!(missing.contains("isn't on"), "{missing}");
     let clone = world.clone();
@@ -421,7 +424,8 @@ fn a_project_is_shared_only_through_an_empty_private_repository() {
     // GitHub says without a sign-in what everyone can see.
     let (url, _) = crate::github::testing::stand_in(vec![(200, json!({ "private": false }))]);
     let hub = ShareHub::at(&world.folder.join("Ama"), Http::new(&url, &url, false));
-    let error = hub.start(&ama.store, &project, "https://github.com/ama/launch.git").unwrap_err().to_string();
+    let place = Place::Git("https://github.com/ama/launch.git");
+    let error = hub.start(&ama.store, &project, place).unwrap_err().to_string();
     assert!(error.contains("Everyone can see ama/launch"), "{error}");
 }
 

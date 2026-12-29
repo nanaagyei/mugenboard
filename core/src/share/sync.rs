@@ -5,6 +5,8 @@
 //! the next one goes on: what came in is saved together with how far it was read, and what goes out
 //! stays the same until it's known to be stored. No network call is made inside a transaction.
 
+use std::time::{Duration, Instant};
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Asking;
@@ -20,6 +22,9 @@ use crate::store::ProjectStore;
 const BATCH: u32 = 500;
 /// How often to start over when others change the member list at the same time.
 const TRIES: usize = 8;
+/// How long to wait for another engine. An app syncs as soon as something arrives, which is just when
+/// someone does something about it.
+const PATIENCE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(10) };
 const MINUTE: i64 = 60 * 1000;
 
 const ON_ITS_WAY: &str = "You're in. The project is on its way.";
@@ -240,6 +245,11 @@ impl ProjectStore {
         Ok(Waiting { project, inviter, code: code.unwrap_or_default() })
     }
 
+    /// The request to join that was made here, or nothing.
+    pub(super) fn share_request(&self, number: &str) -> Result<String, CoreError> {
+        Ok(row(&self.connection(), number)?.2)
+    }
+
     /// The project with this number, once it's here.
     pub fn shared_project(&self, number: &str) -> Result<Option<String>, CoreError> {
         Ok(saved(&self.connection(), number)?.project_id)
@@ -307,7 +317,13 @@ impl<'a> Engine<'a> {
 
     /// Does all there is to do: reads the list, gets and merges, hands out copies, and sends.
     pub fn round(&self) -> Result<Report, CoreError> {
-        let Some(_lock) = self.lock(false)? else {
+        let until = Instant::now() + PATIENCE;
+        let mut lock = self.lock(false)?;
+        while lock.is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+            lock = self.lock(false)?;
+        }
+        let Some(_lock) = lock else {
             return Err(CoreError::invalid("This project is being synced by another Mugen on this computer."));
         };
         self.round_locked()

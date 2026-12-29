@@ -37,6 +37,11 @@ final class SharingTests: XCTestCase {
         let alone = question([person("a", me: true, owner: true)])
         XCTAssertEqual(alone.keep, "Stop Sharing")
         XCTAssertNil(alone.remove)
+        XCTAssertTrue(alone.detail.contains("repository"))
+        let onRelay = LeaveQuestion(
+            project: "Website", people: SharingPeople(people: [person("a", me: true, owner: true)], invitations: []),
+            isOut: false, isOnRelay: true)
+        XCTAssertTrue(onRelay.detail.hasSuffix("removed from the relay."))
         // The only owner can't leave the others without one.
         let owner = question([person("a", me: true, owner: true), person("b")])
         XCTAssertNil(owner.keep)
@@ -72,7 +77,7 @@ final class SharingTests: XCTestCase {
         model.requestDelete(project)
         XCTAssertEqual(model.projectPendingDeletion?.id, project.id)
         model.showSharing(of: project)
-        guard case .share(let shown, .choose) = model.sharingSheet else { return XCTFail("Share Project isn't open") }
+        guard case .share(let shown, .choose, _) = model.sharingSheet else { return XCTFail("Share Project isn't open") }
         XCTAssertEqual(shown.id, project.id)
         XCTAssertEqual(model.problemSaving(name: "  "), "Enter your name first.")
         XCTAssertNil(model.problemSaving(name: "Ama"))

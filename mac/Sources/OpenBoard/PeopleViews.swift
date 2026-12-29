@@ -185,9 +185,14 @@ struct ProjectPeopleSection: View {
             Button("Remove", role: .destructive) { remove(member, hasJoined: joined.contains { $0.id == member.id }) }
         } message: { member in
             Text(verbatim: joined.contains { $0.id == member.id }
-                ? "\(member.name) keeps what’s already on their computer, but gets nothing new. Their open work items become unassigned. Take away their access to the repository too."
+                ? whatRemovingDoes(to: member)
                 : "Their open work items become unassigned. Their name stays in History.")
         }
+    }
+
+    private func whatRemovingDoes(to member: Member) -> String {
+        let text = "\(member.name) keeps what’s already on their computer, but gets nothing new. Their open work items become unassigned."
+        return model.sharing.isOnRelay(project.id) ? text : text + " Take away their access to the repository too."
     }
 
     private func remove(_ member: Member, hasJoined: Bool) {

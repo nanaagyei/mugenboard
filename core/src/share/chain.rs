@@ -176,6 +176,13 @@ pub(crate) fn signer(entry: &str) -> Option<String> {
     serde_json::from_str::<Stored>(entry).ok().map(|stored| stored.by)
 }
 
+/// The hash an entry would have as the first one, which is what names a list.
+#[allow(dead_code)] // for relay/
+pub(crate) fn first_of(entry: &str) -> Option<Public> {
+    let stored: Stored = serde_json::from_str(entry).ok()?;
+    Some(crypto::hash(ENTRY, &[&crypto::bytes(&stored.entry).ok()?]))
+}
+
 /// What an entry did to the list.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Taken {

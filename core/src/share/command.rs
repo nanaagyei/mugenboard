@@ -5,15 +5,16 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::hub::{NOT_REVIEWED, Pace, ShareHub};
+use super::hub::{NOT_REVIEWED, Pace, Place, ShareHub};
 use super::sync::Report;
+use super::watch::Listeners;
 use crate::agent::project_by_key;
 use crate::error::CoreError;
 use crate::model::Project;
 use crate::people::Member;
 use crate::store::ProjectStore;
 
-const USAGE: &str = "mugen share status [KEY] | start KEY ADDRESS | invite KEY [--person NAME] | join LINK | \
+const USAGE: &str = "mugen share status [KEY] | start KEY ADDRESS | start KEY --relay ADDRESS | invite KEY [--person NAME] | join LINK | \
                      requests KEY | let-in KEY CODE [--as NAME] | people KEY | remove KEY NAME | leave KEY | \
                      sync [KEY] [--follow]";
 
@@ -29,9 +30,14 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
     match words[..] {
         ["status"] => status(store, None),
         ["status", key] => status(store, Some(key)),
-        ["start", key, address] => {
+        ["start", key, ref place @ ..] if matches!(place, [_] | ["--relay", _]) => {
             let project = project_by_key(store, key)?;
-            hub.start(store, &project.id, address)?;
+            let password = if place.len() == 2 { password()? } else { String::new() };
+            let place = match place {
+                [_, address] => Place::Relay(address, &password),
+                _ => Place::Git(place[0]),
+            };
+            hub.start(store, &project.id, place)?;
             Ok(json!({
                 "project": project.key,
                 "shared": true,
@@ -43,10 +49,12 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
             let project = project_by_key(store, key)?;
             let person = named(store, &project, rest, "--person")?;
             let link = hub.invite(store, &project.id, person.map(|person| person.id))?;
+            let access = if on_relay(store, &project)? { "" } else { " They also need access to the repository." };
             Ok(json!({
                 "link": link,
-                "next": "Send it to one person. They also need access to the repository. When they have asked to \
-                         join, `mugen share requests` shows them.",
+                "next": format!(
+                    "Send it to one person.{access} When they have asked to join, `mugen share requests` shows them."
+                ),
                 "good_for_days": super::invite::DAYS,
                 "note": NOT_REVIEWED,
             }))
@@ -101,10 +109,11 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
             let project = project_by_key(store, key)?;
             let person = by_name(store, &project, name)?;
             hub.remove(store, &project.id, &person.id)?;
+            let access = " Take away their access to the repository too.";
+            let access = if on_relay(store, &project)? { "" } else { access };
             Ok(json!({
                 "removed": person.name,
-                "note": "They keep what's on their computer already, and get nothing new. Take away their access to \
-                         the repository too.",
+                "note": format!("They keep what's on their computer already, and get nothing new.{access}"),
             }))
         }
         ["leave", key] => {
@@ -132,6 +141,28 @@ pub fn run(store: &ProjectStore, store_path: &str, args: &[String]) -> Result<Va
         }
         _ => Err(CoreError::invalid(format!("Use it like this: {USAGE}"))),
     }
+}
+
+fn on_relay(store: &ProjectStore, project: &Project) -> Result<bool, CoreError> {
+    let number = store.sharing(&project.id)?.ok_or_else(not_shared)?.number;
+    Ok(store.share_stored_at(&number)?.is_some_and(|(_, is_relay)| is_relay))
+}
+
+/// Asked for, so it isn't in the shell's history or the process list.
+fn password() -> Result<String, CoreError> {
+    eprint!("The relay's password for new projects: ");
+    // Not shown while it's typed, where there is a way to say so. `stty` acts on the terminal it reads from.
+    let show =
+        |how: &str| cfg!(unix) && std::process::Command::new("stty").arg(how).status().is_ok_and(|it| it.success());
+    let is_hidden = show("-echo");
+    let mut typed = String::new();
+    let read = std::io::stdin().read_line(&mut typed);
+    if is_hidden {
+        show("echo");
+        eprintln!();
+    }
+    read?;
+    Ok(typed.trim().into())
 }
 
 fn not_shared() -> CoreError {
@@ -202,17 +233,20 @@ fn named(store: &ProjectStore, project: &Project, rest: &[&str], option: &str) -
 /// Syncs soon after every edit and about once a minute, until it's stopped.
 fn follow(store: &ProjectStore, hub: &ShareHub) -> Result<Value, CoreError> {
     let storage = hub.storage()?;
-    let (mut pace, mut said) = (Pace::new(), String::new());
+    let (mut pace, mut said, mut listeners) = (Pace::new(), String::new(), Listeners::default());
     eprintln!("Syncing shared projects. Stop with Ctrl-C.");
     loop {
-        if pace.is_due(store.latest_change()?, Instant::now()) {
+        let is_due = pace.is_due(store.latest_change()?, Instant::now());
+        if listeners.heard() || is_due {
             let mut something = false;
-            for number in store.shared_numbers()? {
-                let line = match hub.sync(store, &storage, &number) {
+            let numbers = store.shared_numbers()?;
+            listeners.keep(store, &storage, hub, &numbers);
+            for number in &numbers {
+                let line = match hub.sync(store, &storage, number) {
                     Ok(report) => {
                         something |= report.received + report.sent > 0;
                         let quiet = report == Report::default();
-                        if quiet { String::new() } else { shown(store, &number, &report)?.to_string() }
+                        if quiet { String::new() } else { shown(store, number, &report)?.to_string() }
                     }
                     Err(error) => error.to_string(),
                 };
