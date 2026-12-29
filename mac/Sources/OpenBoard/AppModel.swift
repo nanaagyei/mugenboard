@@ -691,8 +691,8 @@ final class AppModel {
         let before = waitingParents
         waitingParents = attempt { try store.waitingParents() } ?? []
         if !before.isEmpty, let first = (attempt { try store.partsFinished(waitingBefore: before) } ?? []).first { partsDone = first }
-        // Finished or gone meanwhile.
-        if let shown = partsDone, tasks.first(where: { $0.id == shown.id }).map({ $0.status == .done }) ?? true { partsDone = nil }
+        // Finished or gone meanwhile, or a subtask is open again.
+        if let shown = partsDone, waitingParents.contains(shown.id) || tasks.first(where: { $0.id == shown.id }).map({ $0.status == .done }) ?? true { partsDone = nil }
     }
 
     func reloadPeople() {
