@@ -171,7 +171,7 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'task-history'
         # Add Subtask goes back to Details, into its field.
         Keys 'ctrl+shift+o'
-        Until 'the subtask field has the focus' { (Ui get-focused) -match 'panel-new-subtask' }
+        Until 'the subtask field has the focus' { (Ui get-property 'panel-new-subtask' --property HasKeyboardFocus) -match 'true' }
         Invoke-Ui 'panel-tab-details'
     }
 
