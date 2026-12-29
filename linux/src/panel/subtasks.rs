@@ -121,6 +121,11 @@ impl Section {
             let parent = index.checked_sub(1).and_then(|i| ids.get(i)).cloned();
             a.edit_task(&id, |t| t.parent_id = parent);
         });
+        menu.set_expression(Some(gtk::PropertyExpression::new(
+            gtk::StringObject::static_type(),
+            gtk::Expression::NONE,
+            "string",
+        )));
         menu.set_enable_search(true);
         // Keep long titles from widening the panel.
         let factory = gtk::SignalListItemFactory::new();
