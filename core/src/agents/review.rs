@@ -30,6 +30,8 @@ pub struct AgentReview {
     pub changed_checks: Vec<String>,
     /// Files with changes that aren't committed.
     pub uncommitted: u32,
+    /// What others changed in the title and notes since the agent got them: lines added and removed.
+    pub task_changes: Vec<AgentDiffLine>,
     /// A message to commit them with, for the person to edit.
     pub message: String,
 }

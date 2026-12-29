@@ -1,6 +1,8 @@
 //! `mugen agents …`: the AI tools on this computer and which one a project uses.
 
+use std::io::Write;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
@@ -8,6 +10,7 @@ use super::launch::require_terminal;
 use super::{AgentHub, AgentProfile, AgentRun, AgentStart};
 use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
+use crate::model::TaskStatus;
 use crate::store::ProjectStore;
 use crate::worktree;
 
@@ -18,6 +21,8 @@ const USAGE: &str = "mugen agents [--again] | default NAME|none [--project WEB] 
                      brief ID [--agent NAME] [--branch NAME] | brief-lines KEY [TEXT] | terminal [COMMAND] | \
                      runs [ID] | stop ID | resume ID | review ID | checks KEY [LINES] | check ID | \
                      accept ID [--commit MESSAGE] | ask ID COMMENT | discard ID --yes | \
+                     queue [add ID… | add KEY --module NAME | remove ID | move ID PLACE | go | pause | stop | \
+                     limits [--at-once N] [--minutes N] [--tries N]] | serve | \
                      finish ID --agent NAME --claim KEY [--summary TEXT]";
 
 /// `mugen agents open FILE`, in the terminal the app opened. The file says which store it's for.
@@ -71,7 +76,9 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             Ok(Value::Null)
         }
         ["review", id] => {
-            let review = hub.review(newest(store, &hub, id)?.id)?;
+            // An agent that looks hasn't shown it to the person.
+            let run = newest(store, &hub, id)?.id;
+            let review = if require_terminal().is_ok() { hub.review(run)? } else { hub.look(&run)? };
             let mut value = serde_json::to_value(&review).unwrap_or_default();
             value["task"] = json!(id);
             if let Some(fields) = value.as_object_mut() {
@@ -92,7 +99,7 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             require_terminal()?;
             let run = newest(store, &hub, id)?;
             hub.run_checks(run.id.clone(), true)?;
-            Ok(json!(hub.review(run.id)?.checks))
+            Ok(json!(hub.look(&run.id)?.checks))
         }
         ["accept", id] => accept(store, &hub, id, None),
         ["accept", id, "--commit", message] => accept(store, &hub, id, Some(message.into())),
@@ -109,6 +116,15 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
         ["discard", id] => Err(CoreError::invalid(format!(
             "This removes the folder of {id} with what isn't committed in it, and keeps the branch. Add --yes to do it."
         ))),
+        ["queue"] => queue(store, &hub),
+        // Only a person fills it and lets it go: it starts agents.
+        ["queue", ref words @ ..] => {
+            require_terminal()?;
+            change_queue(store, &hub, words)?;
+            queue(store, &hub)
+        }
+        // It starts nothing by itself: `queue go` does, from a terminal or an app.
+        ["serve"] => serve(store, &hub),
         // For the agent itself: its claim's key says it is the one at work.
         ["finish", id, "--agent", agent, "--claim", claim] => finish(store, &hub, id, agent, claim, ""),
         ["finish", id, "--agent", agent, "--claim", claim, "--summary", summary] => {
@@ -183,10 +199,127 @@ fn shown(store: &ProjectStore, runs: Vec<AgentRun>) -> Result<Value, CoreError> 
     Ok(Value::Array(shown))
 }
 
+/// The queue with the ids people use for their tasks.
+fn queue(store: &ProjectStore, hub: &AgentHub) -> Result<Value, CoreError> {
+    let queue = hub.queue()?;
+    let mut items = Vec::with_capacity(queue.items.len());
+    for item in &queue.items {
+        let mut value = serde_json::to_value(item).unwrap_or_default();
+        value["task"] = json!(crate::agent::task_key_by_id(store, &item.task_id)?);
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("task_id");
+        }
+        items.push(value);
+    }
+    let mut value = json!({
+        "going": queue.is_going, "served": queue.is_served, "limits": queue.limits, "items": items,
+    });
+    if !queue.paused.is_empty() {
+        value["paused"] = json!(queue.paused);
+    }
+    if queue.is_going && !queue.is_served {
+        value["note"] = json!("Nothing works on the queue now. Open Mugen, or run `mugen agents serve`.");
+    }
+    Ok(value)
+}
+
+fn change_queue(store: &Arc<ProjectStore>, hub: &AgentHub, words: &[&str]) -> Result<(), CoreError> {
+    let number = |word: &str| -> Result<i64, CoreError> {
+        word.parse().map_err(|_| CoreError::invalid(format!("'{word}' isn't a number.")))
+    };
+    let id = |key: &str| -> Result<String, CoreError> { Ok(task_by_key(store, key)?.1.id) };
+    match *words {
+        ["add", ref words @ ..] if !words.is_empty() => {
+            let (mut names, mut agent, mut module) = (Vec::new(), None, None);
+            let mut words = words.iter();
+            while let Some(word) = words.next() {
+                let mut value = || {
+                    let next = words.next().map(|next| next.to_string());
+                    next.ok_or_else(|| CoreError::invalid(format!("{word} needs a word after it.")))
+                };
+                match *word {
+                    "--agent" => agent = Some(value()?),
+                    "--module" => module = Some(value()?),
+                    name => names.push(name),
+                }
+            }
+            let tasks = match (module, &names[..]) {
+                (Some(module), [key]) => tasks_of(store, key, &module)?,
+                (Some(_), _) => return Err(CoreError::invalid("Give one project with --module.")),
+                (None, names) => names.iter().map(|key| id(key)).collect::<Result<_, _>>()?,
+            };
+            hub.queue_add(tasks, agent)
+        }
+        ["remove", key] => hub.queue_remove(id(key)?),
+        // People count from 1.
+        ["move", key, place] => {
+            let place = u32::try_from(number(place)?.max(1) - 1).unwrap_or(u32::MAX);
+            hub.queue_move(id(key)?, place)
+        }
+        ["go"] => {
+            eprintln!("{}", super::agent_queue_notice());
+            hub.queue_go()
+        }
+        ["pause"] => hub.queue_pause(),
+        ["stop"] => hub.queue_stop_all(),
+        ["limits", ref options @ ..] => {
+            let mut limits = hub.queue()?.limits;
+            for pair in options.chunks(2) {
+                match *pair {
+                    ["--at-once", value] => limits.at_once = number(value)?,
+                    ["--minutes", value] => limits.minutes = number(value)?,
+                    ["--tries", value] => limits.tries = number(value)?,
+                    _ => return Err(CoreError::invalid(format!("Use: {USAGE}"))),
+                }
+            }
+            hub.set_queue_limits(limits)
+        }
+        _ => Err(CoreError::invalid(format!("Use: {USAGE}"))),
+    }
+}
+
+/// The open tasks of a module, in the order of its board: To Do, then the backlog.
+fn tasks_of(store: &ProjectStore, key: &str, module: &str) -> Result<Vec<String>, CoreError> {
+    let project = project_by_key(store, key)?;
+    let modules = store.modules(project.id.clone())?;
+    let module = modules.into_iter().find(|one| one.name.to_lowercase() == module.to_lowercase());
+    let module = module.ok_or_else(|| CoreError::invalid(format!("{key} has no module of that name.")))?;
+    let tasks = store.tasks(project.id)?;
+    let of = |status| {
+        let here = tasks.iter().filter(move |task| task.status == status);
+        here.filter(|task| task.module_id.as_deref() == Some(&module.id)).map(|task| task.id.clone())
+    };
+    let found: Vec<_> = of(TaskStatus::Todo).chain(of(TaskStatus::Backlog)).collect();
+    if found.is_empty() {
+        return Err(CoreError::invalid(format!("{} has no items to start.", module.name)));
+    }
+    Ok(found)
+}
+
+/// Works on the queue until it's stopped, and prints it whenever it changed, one JSON line each.
+fn serve(store: &Arc<ProjectStore>, hub: &AgentHub) -> Result<Value, CoreError> {
+    if !hub.serve_queue()? {
+        return Err(CoreError::invalid("Another Mugen works on the queue already."));
+    }
+    let mut last = Value::Null;
+    loop {
+        let now = queue(store, hub)?;
+        if now != last {
+            let mut out = std::io::stdout().lock();
+            // Whoever read it is gone.
+            if writeln!(out, "{now}").and_then(|()| out.flush()).is_err() {
+                return Ok(Value::Null);
+            }
+            last = now;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 fn accept(store: &ProjectStore, hub: &AgentHub, id: &str, message: Option<String>) -> Result<Value, CoreError> {
     require_terminal()?;
     let run = newest(store, hub, id)?;
-    let left = if message.is_none() { hub.review(run.id.clone())?.uncommitted } else { 0 };
+    let left = if message.is_none() { hub.look(&run.id)?.uncommitted } else { 0 };
     let done = hub.accept(run.id, message)?;
     Ok(json!({ "id": id, "status": done.status.as_str(), "uncommitted_files": left }))
 }
@@ -262,6 +395,10 @@ mod tests {
         assert_eq!(run(&["default", "codex"]).unwrap()["default"], "codex");
         assert!(run(&["add", "x", "x", "--open"]).unwrap_err().to_string().contains("needs a word"));
         assert!(run(&["what"]).unwrap_err().to_string().starts_with("Use: mugen agents"));
+        assert_eq!(run(&["queue"]).unwrap()["limits"], json!({ "at_once": 2, "minutes": 45, "tries": 1 }));
+        for words in [&["queue", "go"][..], &["queue", "add", "WEB-1"], &["queue", "limits", "--at-once", "8"]] {
+            assert!(run(words).unwrap_err().to_string().contains("Only a person at a terminal"), "{words:?}");
+        }
         assert_eq!(run(&["remove", "aider"]).unwrap()["removed"], "aider");
     }
 }

@@ -8,12 +8,17 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(unix)]
+use super::family::Family;
 use super::find::Finder;
 use super::runs::{self, Alive};
 #[cfg(windows)]
 use super::windows::{Job, Keys, SUSPENDED};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
+
+/// How long an agent has to put its things in order once it's asked to end.
+const TIME_TO_END: Duration = Duration::from_secs(5);
 
 /// A brief that stands in a file while its agent runs, and how the agent is told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,17 +89,21 @@ impl Launch {
         let mut alive = None;
         if let Some(store) = store()? {
             alive = Alive::hold(&store, &self.run)?;
+            if runs::was_stopped(&store, &self.run)? {
+                // The person changed their mind while the terminal opened.
+                return Ok(());
+            }
             runs::opened(&store, &self.run)?;
         }
         let result = self.run(alive.as_ref());
+        let was_stopped = alive.as_ref().is_some_and(Alive::should_stop);
         if let Some(store) = store()? {
             let (code, problem) = match &result {
-                Ok(code) => (*code, self.problem(*code).unwrap_or_default()),
+                Ok(code) => (*code, self.problem(*code).filter(|_| !was_stopped).unwrap_or_default()),
                 Err(error) => (None, error.to_string()),
             };
             runs::ended(&store, &self.run, code, &problem)?;
         }
-        let was_stopped = alive.as_ref().is_some_and(Alive::should_stop);
         match self.problem(result?) {
             Some(problem) if !was_stopped => Err(CoreError::invalid(problem)),
             _ => Ok(()),
@@ -130,8 +139,15 @@ impl Launch {
             return Err(failed(error));
         }
         let mut asked: Option<Instant> = None;
+        #[cfg(unix)]
+        let mut family = Family::default();
         loop {
             if let Some(status) = child.try_wait()? {
+                // What it started and left behind goes too.
+                #[cfg(unix)]
+                if let Some(at) = asked {
+                    family.end_by(at + TIME_TO_END);
+                }
                 // Windows gives one it ended an exit code too, which would read as a failure.
                 #[cfg(windows)]
                 if asked.is_some() {
@@ -145,11 +161,15 @@ impl Launch {
                 None if alive.is_some_and(Alive::should_stop) => {
                     asked = Some(Instant::now());
                     #[cfg(unix)]
-                    ask_to_end(&child);
+                    {
+                        family = Family::of(child.id());
+                        ask_to_end(&child);
+                        family.ask_to_end();
+                    }
                     #[cfg(windows)]
                     job.end();
                 }
-                Some(at) if at.elapsed() > Duration::from_secs(5) => child.kill()?,
+                Some(at) if at.elapsed() > TIME_TO_END => child.kill()?,
                 _ => {}
             }
             std::thread::sleep(Duration::from_millis(250));

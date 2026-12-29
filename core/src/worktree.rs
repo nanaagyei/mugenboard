@@ -129,6 +129,24 @@ fn short_title(title: &str, length: usize) -> String {
     short
 }
 
+/// The branch the task's own was started from, when it wasn't the default one.
+pub(crate) fn built_on(store: &ProjectStore, task_id: &str) -> Result<Option<String>, CoreError> {
+    let connection = store.connection();
+    let row = connection.query_row("SELECT branch FROM work_base WHERE task_id = ?1", [task_id], |row| row.get(0));
+    Ok(row.optional()?)
+}
+
+/// This device only, like `task_work`.
+pub(crate) fn create_base_table(connection: &rusqlite::Connection) -> Result<(), CoreError> {
+    connection.execute_batch(
+        "CREATE TABLE work_base (
+            task_id TEXT PRIMARY KEY REFERENCES task(id) ON DELETE CASCADE,
+            branch TEXT NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
 /// Makes the task's branch and its folder, or finds the ones it has, and moves the task to In
 /// Progress. `branch` overrides the suggested name; `offline` skips fetching and branches from what
 /// is already here.
@@ -137,6 +155,19 @@ pub fn start(
     project: &Project,
     task: &TaskItem,
     branch: Option<&str>,
+    offline: bool,
+) -> Result<Started, CoreError> {
+    start_on(store, project, task, branch, None, offline)
+}
+
+/// `start`, with a branch that is new beginning at the end of `on`, so the two are a stack. One that
+/// is there already stays as it is.
+pub(crate) fn start_on(
+    store: &ProjectStore,
+    project: &Project,
+    task: &TaskItem,
+    branch: Option<&str>,
+    on: Option<&str>,
     offline: bool,
 ) -> Result<Started, CoreError> {
     if task.archived_at.is_some() {
@@ -169,7 +200,20 @@ pub fn start(
 
     let started = match folder_of(&repository, &branch)? {
         Some(folder) => Started { branch, folder, created: false },
-        None => add(&repository, branch, offline)?,
+        None => {
+            let (started, is_new) = add(&repository, branch, on, offline)?;
+            if is_new {
+                let connection = store.connection();
+                match on {
+                    Some(on) => connection.execute(
+                        "INSERT OR REPLACE INTO work_base (task_id, branch) VALUES (?1, ?2)",
+                        [&task.id, on],
+                    )?,
+                    None => connection.execute("DELETE FROM work_base WHERE task_id = ?1", [&task.id])?,
+                };
+            }
+            started
+        }
     };
     save(store, &task.id, &started.branch, &started.folder)?;
     if known.is_none_or(|known| known.branch != started.branch) {
@@ -281,7 +325,8 @@ fn folder_of(repository: &str, branch: &str) -> Result<Option<String>, CoreError
     Ok(found.map(|(folder, _)| folder).filter(|folder| Path::new(folder).exists()))
 }
 
-fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreError> {
+/// And whether the branch is new, on this computer and on the remote.
+fn add(repository: &str, branch: String, on: Option<&str>, offline: bool) -> Result<(Started, bool), CoreError> {
     let folder = new_folder(repository, &branch)?;
     let path = folder.to_str().ok_or_else(|| CoreError::invalid("The folder's path can't be written as text."))?;
     let remote = remote(repository)?;
@@ -301,13 +346,19 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
         Some(name) if has(&format!("refs/remotes/{name}"))? => Some(name),
         _ => None,
     };
+    let mut is_new = false;
     if has(&format!("refs/heads/{branch}"))? {
         // --force: Git may still count a folder that was deleted by hand. One that exists was found
         // before this.
         succeed(repository, &["worktree", "add", "--quiet", "--force", "--", path, &branch])?;
     } else if let Some(theirs) = theirs {
         succeed(repository, &["worktree", "add", "--quiet", "--track", "-b", &branch, "--", path, &theirs])?;
+    } else if let Some(on) = on {
+        is_new = true;
+        let on = format!("refs/heads/{on}");
+        succeed(repository, &["worktree", "add", "--quiet", "--no-track", "-b", &branch, "--", path, &on])?;
     } else {
+        is_new = true;
         let base = match &remote {
             Some(remote) => remote_default(repository, remote, offline)?,
             None => None,
@@ -321,7 +372,7 @@ fn add(repository: &str, branch: String, offline: bool) -> Result<Started, CoreE
     }
     // As Git writes it, so it is the same text when it's found again.
     let folder = folder_of(repository, &branch)?.unwrap_or_else(|| path.to_string());
-    Ok(Started { branch, folder, created: true })
+    Ok((Started { branch, folder, created: true }, is_new))
 }
 
 /// The branch work on this task was started on, or the one `start` would suggest.
@@ -371,6 +422,51 @@ fn remote(repository: &str) -> Result<Option<String>, CoreError> {
     let list = succeed(repository, &["remote"])?;
     let origin = list.lines().find(|name| *name == "origin");
     Ok(origin.or_else(|| list.lines().next()).map(str::to_string))
+}
+
+/// The commit a task's branch in `folder` began at: where it left the branch it builds on while that
+/// isn't merged, else the default one.
+pub(crate) fn base_of(store: &ProjectStore, task_id: &str, folder: &str) -> Result<String, CoreError> {
+    if let Some(on) = built_on(store, task_id)?
+        && !is_merged(folder, &on)?
+        && let Ok(base) = attempt(folder, &["merge-base", "HEAD", &format!("refs/heads/{on}")])?
+    {
+        return Ok(base);
+    }
+    began_at(folder)
+}
+
+/// Whether the default branch has all of this one, as far as this computer knows. A branch that is
+/// gone counts: there is nothing left to build on.
+pub(crate) fn is_merged(repository: &str, branch: &str) -> Result<bool, CoreError> {
+    let branch = format!("refs/heads/{branch}");
+    if attempt(repository, &["show-ref", "--verify", "--quiet", &branch])?.is_err() {
+        return Ok(true);
+    }
+    let theirs = match remote(repository)? {
+        Some(remote) => remote_default(repository, &remote, true)?.map(|name| format!("refs/remotes/{name}")),
+        None => None,
+    };
+    let ours = local_default(repository)?.map(|name| format!("refs/heads/{name}"));
+    for default in theirs.into_iter().chain(ours) {
+        if contains(repository, &default, &branch)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `newer` has every commit of `older`.
+pub(crate) fn contains(repository: &str, newer: &str, older: &str) -> Result<bool, CoreError> {
+    Ok(attempt(repository, &["merge-base", "--is-ancestor", older, newer])?.is_ok())
+}
+
+/// How many commits of the branch the one in `folder` doesn't have.
+pub(crate) fn missing_from(folder: &str, branch: &str) -> Result<usize, CoreError> {
+    let range = format!("HEAD..refs/heads/{branch}");
+    succeed(folder, &["rev-list", "--count", &range, "--"])?
+        .parse()
+        .map_err(|_| CoreError::invalid("Git returned an unexpected answer."))
 }
 
 /// The commit the branch in `folder` began at: where it left the default branch, or its newest commit
@@ -498,6 +594,38 @@ mod tests {
 
     fn write(folder: &str, name: &str, text: &str) {
         std::fs::write(Path::new(folder).join(name), text).unwrap();
+    }
+
+    #[test]
+    fn a_branch_on_another_shows_only_its_own_changes_until_that_is_merged() {
+        let desk = Desk::new();
+        let (wall, roof) = (desk.task("Wall", TaskKind::Task), desk.task("Roof", TaskKind::Task));
+        let first = desk.start(&wall, None, true).unwrap();
+        let commit = |folder: &str, name: &str| {
+            write(folder, name, name);
+            git(folder, &["add", "."]);
+            git(folder, &["commit", "--quiet", "-m", name]);
+            git(folder, &["rev-parse", "HEAD"])
+        };
+        let bricks = commit(&first.folder, "bricks");
+        assert!(!is_merged(&desk.repository, &first.branch).unwrap());
+        let on = Some(first.branch.as_str());
+        let second = start_on(&desk.store, &desk.project, &desk.now(&roof), None, on, true).unwrap();
+        assert!(Path::new(&second.folder).join("bricks").exists());
+        commit(&second.folder, "tiles");
+        let base = || base_of(&desk.store, &roof.id, &second.folder).unwrap();
+        assert_eq!(base(), bricks, "the wall's changes aren't the roof's");
+        assert_eq!(missing_from(&second.folder, &first.branch).unwrap(), 0);
+        commit(&first.folder, "window");
+        assert_eq!(missing_from(&second.folder, &first.branch).unwrap(), 1);
+        assert_eq!(base(), bricks);
+        // Started again, it stays the stack it was.
+        assert!(!desk.start(&roof, None, true).unwrap().created);
+        assert_eq!(built_on(&desk.store, &roof.id).unwrap().as_deref(), on);
+        git(&desk.repository, &["merge", "--quiet", "--no-edit", &first.branch]);
+        assert!(is_merged(&desk.repository, &first.branch).unwrap());
+        assert_eq!(base(), bricks, "both ways of looking agree after the merge");
+        assert!(is_merged(&desk.repository, "never-was").unwrap());
     }
 
     #[test]
