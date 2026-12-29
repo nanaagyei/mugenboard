@@ -25,6 +25,7 @@ internal sealed partial class QuickAddWindow : Window
     private readonly TextBlock hint = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true);
     private readonly TextBlock unrecognized = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true);
     private readonly StackPanel body;
+    private readonly Grid root;
     private bool wasInFront;
     private bool isClosing;
 
@@ -51,7 +52,9 @@ internal sealed partial class QuickAddWindow : Window
         body = Ui.Column(10, line, chips, Ui.Column(2, hint, unrecognized));
         body.Padding = new Thickness(16);
         body.VerticalAlignment = VerticalAlignment.Top;
-        var root = new Grid { Background = Ui.SolidBase, RequestedTheme = Ui.IsDark ? ElementTheme.Dark : ElementTheme.Light, Children = { body } };
+        root = new Grid { Background = Ui.SolidBase, RequestedTheme = Ui.IsDark ? ElementTheme.Dark : ElementTheme.Light, Children = { body } };
+        // As tall as it needs to be, also while the window is still smaller.
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
 
         var isComposing = Ui.TrackComposition(line);
@@ -72,6 +75,7 @@ internal sealed partial class QuickAddWindow : Window
         };
         line.Loaded += (_, _) => line.Focus(FocusState.Programmatic);
         body.SizeChanged += (_, _) => Fit();
+        root.SizeChanged += (_, _) => Fit();
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated) wasInFront = true;
@@ -134,10 +138,14 @@ internal sealed partial class QuickAddWindow : Window
 
     private double Scale => Math.Max(1, GetDpiForWindow(handle) / 96.0);
 
+    /// Goes by what the content really got: Windows counts a title bar this window doesn't have.
     private void Fit()
     {
-        var size = new SizeInt32(AppWindow.ClientSize.Width, (int)Math.Ceiling(body.ActualHeight * Scale));
-        if (size.Height > 0 && size.Height != AppWindow.ClientSize.Height) AppWindow.ResizeClient(size);
+        if (body.ActualHeight <= 0 || root.ActualHeight <= 0) return;
+        var missing = (int)Math.Ceiling((body.ActualHeight - root.ActualHeight) * Scale);
+        if (Math.Abs(missing) <= 1) return;
+        var size = AppWindow.Size;
+        AppWindow.Resize(new SizeInt32(size.Width, size.Height + missing));
     }
 
     private void Finish()

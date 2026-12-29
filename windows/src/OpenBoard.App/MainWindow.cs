@@ -473,6 +473,13 @@ public sealed class MainWindow : Window
         Grid.SetRow(partsDone, 1);
         Root.Children.Add(partsDone);
         SyncShortcuts();
+        // A focused button takes Space for itself, before any shortcut with it is looked at.
+        Root.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Space || !ShiftIsDown() || !IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) return;
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown) Model.BeginQuickAdd();
+        };
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => TrackPointer(e.GetCurrentPoint(Root).Position)), true);
@@ -503,6 +510,8 @@ public sealed class MainWindow : Window
             }
         }), true);
     }
+
+    private static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     internal static bool ShiftIsDown() =>
         InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down) ||

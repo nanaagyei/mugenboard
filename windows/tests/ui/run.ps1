@@ -196,7 +196,8 @@ foreach ($theme in @('light', 'dark')) {
 
     Step 'quick add reads a line and adds it' {
         $script:main = $script:appId
-        Ui focus | Out-Null
+        # With a button in focus, which would take Space for itself.
+        Ui focus 'titlebar-sidebar-toggle' | Out-Null
         Press 0x11, 0x10, 0x20
         Until 'the Quick Add window' { Test-Window 'Quick Add' } | Out-Null
         $script:appId = 'Quick Add'
@@ -216,6 +217,7 @@ foreach ($theme in @('light', 'dark')) {
             $script:appId = $script:main
         }
         Until 'the Quick Add window to close' { -not (Test-Window 'Quick Add') } | Out-Null
+        Wait 'spacebar-project-WEB'
         $found = @(Agent search 'Cafe menu')
         if ($found.Count -ne 1) { throw "expected one new item, found $($found.Count)" }
         $task = Agent show $found[0].id
