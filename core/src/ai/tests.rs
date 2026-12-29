@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 
@@ -16,6 +16,12 @@ fn server(replies: Vec<(&'static str, &'static str)>) -> (String, std::thread::J
                 while !request.ends_with("\r\n\r\n") {
                     assert_ne!(input.read_line(&mut request).unwrap(), 0);
                 }
+                // Closing with some of the request unread resets the connection on Windows.
+                let length = request
+                    .to_lowercase()
+                    .split_once("content-length: ")
+                    .map_or(0, |(_, rest)| rest.lines().next().unwrap().parse::<u64>().unwrap());
+                std::io::copy(&mut Read::take(&mut input, length), &mut std::io::sink()).unwrap();
                 write!(sock, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
                     .unwrap();
                 request.to_lowercase()
