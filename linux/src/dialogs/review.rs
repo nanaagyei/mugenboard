@@ -87,6 +87,7 @@ pub(crate) fn show(app: &A, run: &str) {
 
 /// Reads the review again; `all` draws the files too, otherwise only the checks.
 fn load(view: &Rc<Window>, all: bool) {
+    let keeps_problem = view.status.has_css_class("ob-problem");
     let (id, weak) = (view.run.clone(), Rc::downgrade(view));
     away(
         &view.app,
@@ -96,8 +97,13 @@ fn load(view: &Rc<Window>, all: bool) {
             match review {
                 Ok(review) => {
                     let has_new_checks = view.review.borrow().as_ref().is_none_or(|old| old.checks != review.checks);
+                    // The core counts them as seen from now on, so they have to be drawn.
+                    let old = view.review.borrow().as_ref().map(|old| old.task_changes.clone());
+                    let all = all || old.is_some_and(|old| old != review.task_changes);
                     if all {
-                        say(&view, "", false);
+                        if !keeps_problem {
+                            say(&view, "", false);
+                        }
                         fill(&view, &review);
                     }
                     if all || has_new_checks {
@@ -133,6 +139,9 @@ fn fill(view: &Rc<Window>, review: &AgentReview) {
     }
     if !review.summary.is_empty() {
         view.body.append(&crate::markdown::reader(&view.app, &review.summary, 200));
+    }
+    if !review.task_changes.is_empty() {
+        view.body.append(&task_changes(&review.task_changes));
     }
     let place = ui::hbox(6);
     place.append(&ui::icon("branch"));
@@ -173,6 +182,45 @@ fn fill(view: &Rc<Window>, review: &AgentReview) {
         },
     );
     view.buttons.append(&accept);
+}
+
+/// What others wrote in the task while the agent worked, which it doesn't know.
+fn task_changes(lines: &[AgentDiffLine]) -> gtk::Box {
+    let card = ui::vbox(6);
+    card.add_css_class("ob-inner");
+    let head = ui::hbox(6);
+    head.append(&ui::tinted("alert", "warn", 14));
+    head.append(&ui::lbl("The task changed while the agent worked", "strong"));
+    card.append(&head);
+    let list = ui::vbox(2);
+    for line in lines {
+        let (mark, class) = if line.kind == AgentDiffKind::Removed { ("−", "problem") } else { ("+", "good") };
+        let row = ui::hbox(8);
+        let mark = ui::lbl(mark, &format!("strong {class}"));
+        mark.set_valign(gtk::Align::Start);
+        row.append(&mark);
+        row.append(&ui::wrapped(&line.text, "small", 100));
+        list.append(&row);
+    }
+    let scroll = gtk::ScrolledWindow::builder().child(&list).propagate_natural_height(true).max_content_height(120);
+    card.append(&scroll.hscrollbar_policy(gtk::PolicyType::Never).build());
+    let about =
+        "It worked from the text before this. Accept the work as it is, or tell the agent with Ask for Changes.";
+    card.append(&ui::wrapped(about, "dim small", 110));
+    card
+}
+
+/// The changes as the start of a comment, for the person to edit.
+fn as_comment(lines: &[AgentDiffLine]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut text = String::from("The task changed while you worked:\n");
+    for line in lines {
+        let word = if line.kind == AgentDiffKind::Removed { "Not any more" } else { "New" };
+        text.push_str(&format!("- {word}: {}\n", line.text));
+    }
+    text
 }
 
 fn fill_checks(view: &Rc<Window>, review: &AgentReview) {
@@ -371,7 +419,11 @@ fn decide(
             view.app.refresh();
             match done {
                 Ok(()) => view.window.close(),
-                Err(problem) => say(&view, &problem, true),
+                Err(problem) => {
+                    say(&view, &problem, true);
+                    // The task may have changed since it was drawn.
+                    load(&view, false);
+                }
             }
         },
     );
@@ -423,6 +475,8 @@ fn ask_for_changes(view: &Rc<Window>) {
                  item’s notes too. A terminal it still has open closes.";
     body.append(&ui::wrapped(about, "dim", 60));
     let (text, scroll) = text_box(140);
+    let changes = view.review.borrow().as_ref().map(|review| as_comment(&review.task_changes));
+    text.buffer().set_text(&changes.unwrap_or_default());
     body.append(&scroll);
     let (v, weak, words) = (view.clone(), window.downgrade(), text.clone());
     body.append(&buttons(&window, "Send", move || {
@@ -454,4 +508,19 @@ fn discard(view: &Rc<Window>) {
     ask(&view.window, "Discard this work?", &detail, "Discard", move || {
         decide(&v, "Removing the folder…", |hub, id| hub.discard(id));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_changed_starts_the_comment() {
+        let line = |kind, text: &str| AgentDiffLine { kind, number: 0, text: text.into() };
+        assert_eq!(as_comment(&[]), "");
+        assert_eq!(
+            as_comment(&[line(AgentDiffKind::Removed, "Red tiles"), line(AgentDiffKind::Added, "Blue tiles")]),
+            "The task changed while you worked:\n- Not any more: Red tiles\n- New: Blue tiles\n"
+        );
+    }
 }
