@@ -78,6 +78,10 @@ public sealed class ProjectStore : IDisposable
     public bool DeleteView(string id) => Call<bool>("delete_view", new { id });
     public bool MoveView(string id, int index) => Call<bool>("move_view", new { id, index });
 
+    /// `literal` are the UTF-8 offsets of words that stay in the title.
+    public QuickDraft QuickRead(string line, int[] literal) => Call<QuickDraft>("quick_read", new { line, literal });
+    public void QuickAdd(string line, string day, int[] literal, bool top) => Run("quick_add", new { line, day, literal, top });
+
     public UpdateState UpdateState() => Call<UpdateState>("update_state", null);
     public bool AllowUpdateChecks(bool allowed) => Call<bool>("allow_update_checks", new { allowed });
     public bool UpdateCheckIsDue() => Call<bool>("update_check_is_due", null);

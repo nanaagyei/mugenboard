@@ -137,6 +137,8 @@ public sealed class MainWindow : Window
     };
     private (int AtWork, bool IsStopping, bool IsDark) queueLineShows;
     private readonly LinkDoor links;
+    private readonly GlobalShortcut quickAddShortcut;
+    private QuickAddWindow? quickAdd;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
     private Windows.Foundation.TypedEventHandler<object, WindowEventArgs>? hiddenSecondaryClosedHandler;
@@ -221,6 +223,9 @@ public sealed class MainWindow : Window
         // A test run shows nobody's desktop anything.
         if (!launch.IsTest) notices = new Notices(this);
         links = new LinkDoor(model.StorePath, link => DispatcherQueue.TryEnqueue(() => OpenLink(link)));
+        model.QuickAddAsked += ShowQuickAdd;
+        quickAddShortcut = new GlobalShortcut(this, () => DispatcherQueue.TryEnqueue(ShowQuickAdd));
+        UseQuickAddShortcut();
         var agentsShown = model.Agents.Revision;
         model.Agents.Changed += () =>
         {
@@ -239,6 +244,8 @@ public sealed class MainWindow : Window
             sidebarMotion.Stop();
             inspectorMotion.Stop();
             settingsWindow?.Close();
+            quickAddShortcut.Dispose();
+            quickAdd?.Close();
             links.Dispose();
             notices?.Dispose();
             // Last, after what was still being typed in Settings is saved.
@@ -961,6 +968,11 @@ public sealed class MainWindow : Window
             titleBarIcon.Source = AppIcon.Source(Settings);
             return;
         }
+        if (key == SettingKey.QuickAddShortcut)
+        {
+            UseQuickAddShortcut();
+            return;
+        }
         if (key is SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.WindowBounds or SettingKey.SidebarWidth or SettingKey.InspectorWidth or SettingKey.OnboardingVersion) return;
         Invalidate();
     }
@@ -1101,6 +1113,21 @@ public sealed class MainWindow : Window
         Activate();
         Program.BringToFront(this);
     }
+
+    private void ShowQuickAdd()
+    {
+        if (IsClosing) return;
+        if (quickAdd is null)
+        {
+            quickAdd = new QuickAddWindow(this);
+            quickAdd.Closed += (_, _) => quickAdd = null;
+        }
+        quickAdd.ComeForward();
+    }
+
+    internal bool IsQuickAddShortcutTaken => quickAddShortcut.IsTaken;
+
+    internal void UseQuickAddShortcut() => quickAddShortcut.Use(Settings.Choice(SettingKey.QuickAddShortcut, QuickAddShortcut.Off));
 
     /// Who the selected item goes to, as a menu beside the page.
     internal void ShowAssign(TaskItem task) =>

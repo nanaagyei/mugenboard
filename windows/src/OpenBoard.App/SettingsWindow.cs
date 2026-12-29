@@ -481,12 +481,28 @@ public sealed class SettingsWindow : Window
         return Ui.Row(12, time, on);
     }
 
+    private FrameworkElement QuickAddShortcutChoice()
+    {
+        var box = Choice(SettingKey.QuickAddShortcut, QuickAddShortcut.Off, value => value.Title(), "setting-quick-add-shortcut");
+        var taken = Ui.Text("Another program already uses this shortcut. Choose another one.", 13, null, Ui.Critical, wrap: true).Id("setting-quick-add-taken");
+        taken.MaxWidth = 224;
+        void Show() => taken.Visibility = shell.IsQuickAddShortcutTaken ? Visibility.Visible : Visibility.Collapsed;
+        // The other program may be gone by now.
+        if (shell.IsQuickAddShortcutTaken) shell.UseQuickAddShortcut();
+        Show();
+        // The window has asked Windows by the time this runs: Choice saves first.
+        box.SelectionChanged += (_, _) => Show();
+        return Ui.Column(6, box, taken);
+    }
+
     private IEnumerable<FrameworkElement> General()
     {
         yield return Card(SettingEntry.You, "Shows in History on what you and your agents do, and on work items assigned to you. It stays on this computer until you share a project.",
             new ProfileView(shell), "\uE77B");
         yield return Card(SettingEntry.LaunchPage, null, Choice(SettingKey.LaunchPage, LaunchPage.LastProject, value => value.Title(), "setting-launch-page"), "");
         yield return Card(SettingEntry.NewTaskPosition, null, Choice(SettingKey.NewTaskPosition, NewTaskPosition.Bottom, value => value.Title(), "setting-new-task-position"), "");
+        yield return Card(SettingEntry.QuickAddShortcut, "Opens Quick Add over whatever app you’re in, while Mugen is open or minimized. Other apps can’t use the shortcut meanwhile.",
+            QuickAddShortcutChoice(), "\uE765");
         yield return Card(SettingEntry.ConfirmDeletes, null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "");
         yield return Card(SettingEntry.DismissDialogsOnOutsideClick, "Click the dimmed backdrop to dismiss dialogs and overlays.",
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");

@@ -126,6 +126,11 @@ pub fn parse(store: &ProjectStore, line: &str, today: &str, literal: &[usize]) -
 }
 
 pub fn create(store: &Arc<ProjectStore>, draft: Draft) -> Result<Value, CoreError> {
+    create_at(store, draft, false)
+}
+
+/// Like [`create`], at the top of the lane when `top` says so.
+pub fn create_at(store: &Arc<ProjectStore>, draft: Draft, top: bool) -> Result<Value, CoreError> {
     let Some(key) = &draft.project else {
         return Err(CoreError::invalid(if draft.keys.is_empty() {
             "Create a project first.".to_string()
@@ -133,7 +138,7 @@ pub fn create(store: &Arc<ProjectStore>, draft: Draft) -> Result<Value, CoreErro
             format!("Choose a project with #KEY. Available keys: {}", draft.keys.join(", "))
         }));
     };
-    let mut args = json!({"project":key,"title":draft.title,"labels":draft.labels,"status":"todo"});
+    let mut args = json!({"project":key,"title":draft.title,"labels":draft.labels,"status":"todo","top":top});
     if let Some(p) = &draft.priority {
         args["priority"] = json!(p);
     }
