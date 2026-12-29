@@ -187,7 +187,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ✅ Searchable Parent picker, subtasks in the panel with a field to add one, progress on cards and rows (stays on this computer in a shared project) |
+| Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks (Ctrl+Shift+O) and board progress (stays on this computer in a shared project) | ✅ Searchable Parent picker, subtasks in the panel with a field to add one, progress on cards and rows (stays on this computer in a shared project) |
 | Questions about open subtasks | ✅ asked before a parent is finished or archived (menus, keys, drag): do the same to them, leave them, or cancel; a bar offers the parent when its last subtask is done | ✅ same, the bar stays until closed | ✅ same as macOS |
 | Subtasks on cards | ✅ the parent's name on a subtask's card; the parent's card lists its subtasks (click the count, ⌃⌘U); "Subtasks as cards" in the display options hides their own cards (⌃⌘H) | ✅ same (Ctrl+J, Ctrl+Alt+D) | ✅ same (Ctrl+J, Ctrl+H) |
 | Subtask from a checklist line | ✅ "From the Checklist" in the task panel; the line and what is indented below it leave the notes | ✅ same | ✅ same |
