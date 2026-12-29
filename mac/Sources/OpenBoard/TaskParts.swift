@@ -62,6 +62,7 @@ struct TaskCard: View {
     var module: Module?
     let isSelected: Bool
     var isBlocked = false
+    var subtasks: SubtaskCount?
     var gitHub: GitHubTask?
     var agentRun: AgentRun?
     var assignee: Member?
@@ -100,6 +101,7 @@ struct TaskCard: View {
 
     private var hasProperties: Bool {
         isBlocked
+            || subtasks != nil
             || priorityShown
             || (showsDueDate && task.dueDate != nil)
             || (showsLabels && !labels.isEmpty)
@@ -146,6 +148,9 @@ struct TaskCard: View {
                 FlowLayout(spacing: 4) {
                     if isBlocked {
                         BlockedChip()
+                    }
+                    if let subtasks {
+                        SubtaskChip(count: subtasks)
                     }
                     if priorityShown {
                         Chip { PriorityIcon(priority: task.priority) }
@@ -265,6 +270,8 @@ struct TaskMenu: View {
         Button("Add Link…") {
             model.taskAddingLink = task
         }
+        Button("Add Subtask…") { model.beginSubtask(of: task) }
+        Button(task.parentId == nil ? "Set Parent…" : "Change Parent…") { model.chooseParent(of: task) }
         if model.canStartWork(task) {
             Button("Start Work…") { model.taskStartingWork = task }
         }

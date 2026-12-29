@@ -79,6 +79,9 @@ struct TaskPanel: View {
         .onChange(of: model.inbox.isAskedForComments) { _, isAsked in
             if isAsked { tab = .details }
         }
+        .onChange(of: model.isAskedForSubtask) { _, isAsked in
+            if isAsked { tab = .details }
+        }
         .onChange(of: hasRuns) { _, hasRuns in
             if tab == .runs, !hasRuns { tab = .details }
         }
@@ -109,6 +112,7 @@ struct TaskDetailView: View {
     @ViewState private var visibleHeight: CGFloat = 0
     @ViewState private var notesTop: CGFloat = 0
     @ViewState private var notesEditor = MarkdownHandle()
+    @ViewState private var subtaskFocus = 0
 
     init(model: AppModel, task: TaskItem) {
         self.model = model
@@ -135,6 +139,15 @@ struct TaskDetailView: View {
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))
                         withAnimation { proxy.scrollTo(TaskCommentsSection.anchor, anchor: .top) }
+                    }
+                }
+                .onChange(of: model.isAskedForSubtask, initial: true) { _, isAsked in
+                    guard isAsked else { return }
+                    model.isAskedForSubtask = false
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { proxy.scrollTo(TaskSubtasksSection.anchor, anchor: .center) }
+                        subtaskFocus += 1
                     }
                 }
                 // Rename selects the title: it shows, even with the panel scrolled down to the notes.
@@ -214,6 +227,9 @@ struct TaskDetailView: View {
                         if task.assigneeId != nil || model.showsPeople(inProject: task.projectId) {
                             PropertyRow("Assignee", symbol: "person") { assigneeControl }
                         }
+                        if task.parentId != nil {
+                            PropertyRow("Parent", symbol: "arrow.turn.left.up") { ParentMenu(model: model, task: task) }
+                        }
                         PropertyRow("Labels", symbol: "tag", wraps: true) { labelEditor }
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
@@ -289,6 +305,12 @@ struct TaskDetailView: View {
                     }
                     .padding(12)
                 }
+
+                GlassGroup {
+                    TaskSubtasksSection(model: model, task: task, focusRequest: subtaskFocus)
+                        .padding(12)
+                }
+                .id(TaskSubtasksSection.anchor)
 
                 TaskCommentsSection(model: model, task: task)
                     .id(TaskCommentsSection.anchor)
@@ -528,6 +550,7 @@ private struct ChangeRow: View {
         case "agent": "sparkles"
         case "deleted": "trash"
         case "links": "link"
+        case "parent": "arrow.turn.left.up"
         case "attachments": "paperclip"
         default: "pencil"
         }

@@ -443,6 +443,7 @@ private struct BoardCard: View, @MainActor Equatable {
             module: model.module(of: task),
             isSelected: model.selectedTaskID == task.id,
             isBlocked: model.isBlocked(task.id),
+            subtasks: model.subtaskCounts[task.id],
             gitHub: model.gitHub.tasks[task.id],
             agentRun: model.agents.current(on: task),
             assignee: model.assignee(of: task),

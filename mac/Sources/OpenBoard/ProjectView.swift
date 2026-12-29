@@ -693,6 +693,7 @@ struct WorkItemRow: View {
                 }
                 .foregroundStyle(.secondary)
             }
+            if let subtasks = model.subtaskCounts[task.id] { SubtaskChip(count: subtasks) }
             ForEach(model.labels(of: task).prefix(2), id: \.id) { LabelChip(label: $0) }
             if let gitHub = model.gitHub.tasks[task.id] {
                 GitHubChip(item: gitHub)

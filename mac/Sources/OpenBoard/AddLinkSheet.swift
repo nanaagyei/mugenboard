@@ -15,11 +15,12 @@ struct LinkCandidate: Identifiable, Equatable {
     }
 }
 
-/// Modal sheet to link a work item to another open item (`blocks`, blocked by, or `relates`) or external `evidence`.
+/// Modal sheet to link a work item to another open item (`blocks`, blocked by, or `relates`), make it a part of one,
+/// or add external `evidence`.
 struct AddLinkSheet: View {
     /// What the item is to the other one. "Blocked by" is the same link as "blocks", from the other side.
     private enum Relation {
-        case blocks, blockedBy, relates, evidence
+        case blocks, blockedBy, relates, partOf, evidence
     }
 
     let model: AppModel
@@ -27,14 +28,23 @@ struct AddLinkSheet: View {
 
     @ViewState private var relation: Relation = .blocks
     @ViewState private var candidates: [LinkCandidate] = []
+    /// The item and what is below it, which can't be its parent.
+    @ViewState private var family: Set<String> = []
     @ViewState private var query = ""
     @ViewState private var targetTaskID: String = ""
     @ViewState private var reference = ""
     @Environment(\.dismiss) private var dismiss
 
+    private var available: [LinkCandidate] {
+        guard relation == .partOf else { return candidates }
+        return candidates.filter {
+            $0.task.projectId == task.projectId && $0.id != task.parentId && !family.contains($0.id)
+        }
+    }
+
     private var filteredCandidates: [LinkCandidate] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
-        return candidates.filter { $0.matches(words) }
+        return available.filter { $0.matches(words) }
     }
 
     private var canAdd: Bool {
@@ -54,6 +64,7 @@ struct AddLinkSheet: View {
                 Text("Blocks (this item blocks another)").tag(Relation.blocks)
                 Text("Blocked by (this item waits for another)").tag(Relation.blockedBy)
                 Text("Relates to (another work item)").tag(Relation.relates)
+                Text("Part of (this item is a subtask of another)").tag(Relation.partOf)
                 Text("Evidence (URL or file path)").tag(Relation.evidence)
             }
             .labelsHidden()
@@ -63,7 +74,7 @@ struct AddLinkSheet: View {
                 TextField("https://… or /path/to/file", text: $reference)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(submit)
-            } else if candidates.isEmpty {
+            } else if available.isEmpty {
                 Text("No open work items available to link.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -167,15 +178,19 @@ struct AddLinkSheet: View {
             if candidates.isEmpty {
                 candidates = model.openLinkCandidates(excluding: task.id)
             }
-            if targetTaskID.isEmpty, let first = candidates.first {
-                targetTaskID = first.id
-            }
+            family = model.family(of: task)
+            if model.isChoosingParent { relation = .partOf }
+            pickTarget()
         }
-        .onChange(of: query) {
-            let matches = filteredCandidates
-            if !matches.contains(where: { $0.id == targetTaskID }) {
-                targetTaskID = matches.first?.id ?? ""
-            }
+        .onChange(of: query) { pickTarget() }
+        .onChange(of: relation) { pickTarget() }
+    }
+
+    /// Keeps the picked item while it's in the list, and takes the first one otherwise.
+    private func pickTarget() {
+        let matches = filteredCandidates
+        if !matches.contains(where: { $0.id == targetTaskID }) {
+            targetTaskID = matches.first?.id ?? ""
         }
     }
 
@@ -188,6 +203,8 @@ struct AddLinkSheet: View {
                 targetItemID: nil,
                 targetRef: reference.trimmingCharacters(in: .whitespacesAndNewlines)
             )
+        } else if relation == .partOf {
+            model.setParent(of: task, to: targetTaskID)
         } else {
             model.createItemLink(
                 sourceItemID: relation == .blockedBy ? targetTaskID : task.id,
