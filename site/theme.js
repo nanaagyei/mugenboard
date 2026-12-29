@@ -1,7 +1,7 @@
 // The theme editor from the app, working on the page: the same math as ThemeEditor.swift and
 // SpaceTheme.swift. The small window wears the theme as the app does, and the page takes its own
-// colors from it, worked out in OKLCH so text keeps its contrast whatever the hue. The page
-// is always light; light or dark in the editor is the window's own look, as in the app.
+// colors from it, worked out in OKLCH so text keeps its contrast whatever the hue. Light
+// or dark in the editor is the window's own look, as in the app; the page has its own switch (night.js).
 (() => {
   const root = document.getElementById("themes");
   const mini = document.getElementById("mini");
@@ -158,6 +158,25 @@
   function pageColors(handles, intensity, grain) {
     const [a, b = a, c = b] = handles.map(oklchOf).map(({ c, h }) => ({ h, k: Math.min(1, c / 0.13) * (0.45 + 0.55 * intensity) }));
     const at = (L, C, t) => ok(L, C * t.k, t.h);
+    const third = c.h === b.h ? { h: (a.h + b.h) / 2, k: a.k } : c;
+    if (root.ownerDocument.documentElement.dataset.theme === "dark")
+      return {
+        "--ground": at(0.29, 0.05, a),
+        "--deep": at(0.215, 0.05, a),
+        "--on-deep": at(0.95, 0.015, a),
+        "--main": at(0.8, 0.13, b),
+        "--on-main": at(0.22, 0.05, b),
+        "--paper": at(0.19, 0.02, a),
+        "--card": at(0.255, 0.022, a),
+        "--ink": at(0.955, 0.012, a),
+        "--text": at(0.83, 0.02, a),
+        "--line": at(0.37, 0.025, a),
+        "--accent": at(0.84, 0.12, a),
+        "--f1": at(0.35, 0.065, a),
+        "--f2": at(0.36, 0.065, b),
+        "--f3": at(0.35, 0.065, third),
+        "--grain": (grain * 0.3).toFixed(3),
+      };
     return {
       "--ground": at(0.925, 0.06, a),
       "--deep": at(0.33, 0.115, a),
@@ -172,7 +191,7 @@
       "--accent": at(0.46, 0.14, a),
       "--f1": at(0.86, 0.085, a),
       "--f2": at(0.89, 0.1, b),
-      "--f3": at(0.86, 0.085, c.h === b.h ? { h: (a.h + b.h) / 2, k: a.k } : c),
+      "--f3": at(0.86, 0.085, third),
       "--grain": (grain * 0.3).toFixed(3),
     };
   }
@@ -403,6 +422,12 @@
     renderSwatches();
   });
   systemDark.addEventListener("change", render);
+  // The page's own switch (night.js) takes the window along; the buttons here change only the window.
+  const follow = () => {
+    state.mode = document.documentElement.dataset.theme;
+    render();
+  };
+  addEventListener("night", follow);
   addEventListener("resize", () => {
     drawDots();
     render();
@@ -475,6 +500,7 @@
     render();
   });
 
+  state.mode = document.documentElement.dataset.theme;
   drawDots();
   renderSwatches();
   open(0);

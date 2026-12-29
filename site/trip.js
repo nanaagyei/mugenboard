@@ -412,6 +412,10 @@
     }, 500);
   });
 
+  addEventListener("night", () =>
+    note("night", document.documentElement.dataset.theme === "dark" ? "You pulled the blind down" : "You let the light back in"),
+  );
+
   // The first line --------------------------------------------------------------------------
   const quick = by("quick");
   const line = /** @type {HTMLInputElement} */ (by("quick-line"));

@@ -1,4 +1,4 @@
 {
   "compilerOptions": { "noEmit": true, "allowJs": true, "checkJs": true, "strict": false, "target": "es2023", "lib": ["es2023", "dom", "dom.iterable"], "types": [] },
-  "files": ["../main.js", "../theme.js", "../trip.js", "../edges.js", "../shared/facts.js", "globals.d.ts"]
+  "files": ["../main.js", "../theme.js", "../trip.js", "../edges.js", "../night.js", "../shared/facts.js", "globals.d.ts"]
 }

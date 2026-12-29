@@ -76,7 +76,8 @@
   function draw(e) {
     const W = e.width,
       far = (r) => (e.up ? HEIGHT - r : r),
-      base = far(0);
+      // Past the box, so that no half-covered row of pixels shows where the sheet begins.
+      base = far(-4);
     const outline = (to, more = (_) => 0) => {
       let d = "";
       for (let x = 0; x < to; x += e.step) d += `L${x} ${far(reach(e, x) + more(x)).toFixed(1)}`;
@@ -91,7 +92,7 @@
     const at = e.cut * W,
       y = reach(e, at);
     e.el.dataset.cut = String(Number(e.cut.toFixed(3)));
-    e.sheet.style.clipPath = `path("M0 0${outline(at)}L${at} ${e.cut < 1 ? HEIGHT : y}L${W} ${e.cut < 1 ? HEIGHT : y}L${W} 0Z")`;
+    e.sheet.style.clipPath = `path("M0 -4${outline(at)}L${at} ${e.cut < 1 ? HEIGHT : y}L${W} ${e.cut < 1 ? HEIGHT : y}L${W} -4Z")`;
     const loose = !still && e.cut > 0;
     const fall = clamp((e.cut - 0.86) / 0.14, 0, 1);
     e.strip.style.clipPath = `path("M0 ${HEIGHT}${outline(at)}L${at} ${HEIGHT}Z")`;
@@ -139,6 +140,11 @@
     }
   }
   measure();
+  // The grain of a section's lower edge goes on where the section's own stops.
+  const grain = new ResizeObserver(() => {
+    for (const e of edges) if (!e.up) e.el.style.setProperty("--seam", `${2 - e.el.parentElement.getBoundingClientRect().height}px`);
+  });
+  for (const e of edges) grain.observe(e.el.parentElement);
   const lengths = hatches.map(shade);
   addEventListener("resize", () => {
     measure();

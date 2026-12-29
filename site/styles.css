@@ -7,6 +7,7 @@
   --ground: rgb(201, 241, 220); --deep: rgb(0, 64, 42); --on-deep: rgb(240, 247, 243); --main: rgb(240, 206, 106); --on-main: rgb(39, 30, 5);
   --paper: rgb(247, 251, 249); --card: rgb(255, 255, 255); --ink: rgb(13, 34, 24); --text: rgb(60, 76, 68); --line: rgb(210, 222, 215); --accent: rgb(0, 105, 71);
   --f1: rgb(167, 224, 195); --f2: rgb(239, 217, 155); --f3: rgb(197, 218, 168); --grain: 0.09;
+  --fibre: #fff; --minus: #fbdcdc; --plus: #d3f0d8;
   --tooth: min(0.48, 0.1 + var(--grain) * 3);
   --font: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
   --serif: "Newsreader", Georgia, serif;
@@ -14,6 +15,20 @@
   --wide: 1192px;
   color-scheme: light;
 }
+/* Night: the same sheets in dark paper. night.js sets it; the colors are the first project's, as above. */
+html[data-theme="dark"] {
+  --ground: rgb(22, 50, 37); --deep: rgb(3, 31, 19); --on-deep: rgb(231, 241, 236); --main: rgb(216, 187, 104); --on-main: rgb(34, 26, 2);
+  --paper: rgb(13, 22, 18); --card: rgb(27, 38, 32); --ink: rgb(235, 242, 238); --text: rgb(190, 203, 196); --line: rgb(54, 67, 60); --accent: rgb(140, 223, 183);
+  --f1: rgb(29, 67, 50); --f2: rgb(72, 60, 25); --f3: rgb(51, 64, 31);
+  --fibre: rgb(150, 170, 160); --minus: #5a2b2e; --plus: #1f4d34;
+  color-scheme: dark;
+}
+[data-theme="dark"] :is(.btn-main, .platforms .own .btn) { background: var(--main); color: var(--on-main); }
+[data-theme="dark"] :is(.giant, .scissors) { color: var(--accent); }
+[data-theme="dark"] .edge .scissors { color: var(--on-main); }
+[data-theme="dark"] .card { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 14px 28px -14px rgba(0, 0, 0, 0.7); }
+[data-theme="dark"] :is(.tint, .panel, .edge i)::before { background-image: url("shared/grain-night.svg"); }
+[data-theme="dark"] .agents .edge i::before { background-image: url("shared/grain-paper.svg"); }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; background: var(--paper); }
 body { position: relative; isolation: isolate; margin: 0; color: var(--text); font: 17px/1.6 var(--font); -webkit-font-smoothing: antialiased; overflow-x: clip; }
@@ -58,6 +73,21 @@ p { text-wrap: pretty; }
 .gh { display: grid; place-items: center; width: 40px; height: 40px; color: var(--text); }
 .gh svg { width: 23px; height: 23px; }
 @media (hover: hover) { .nav nav a:hover, .gh:hover, .foot a:hover { color: var(--ink); } }
+/* The switch: a card on a string. Pulled, it draws a blind of night paper over the page. */
+.cord { position: relative; align-self: stretch; width: 44px; margin: 0 -8px 0 -4px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cord:active { cursor: grabbing; }
+.string { position: absolute; left: -8px; top: 0; overflow: visible; pointer-events: none; }
+.string path { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+.tag { position: absolute; left: 7px; top: 24px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--main); color: var(--on-main); box-shadow: 0 6px 12px -6px rgba(0, 0, 0, 0.5); }
+.tag svg { width: 18px; height: 18px; }
+[data-theme="light"] .sun, [data-theme="dark"] .moon { display: none; }
+.blind { position: fixed; inset: 0; z-index: 40; display: none; background: var(--fibre); pointer-events: none; }
+.pulling .blind { display: block; view-transition-name: blind; }
+.pulling::view-transition-old(root), .pulling::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.pulling::view-transition-old(blind), .pulling::view-transition-new(blind) { animation: none; }
+.pulling::view-transition-group(blind) { filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.35)); }
+.pulling.up::view-transition-old(root) { z-index: 1; }
+
 .hero-in { display: grid; grid-template-columns: 1.5fr 1fr; gap: 56px; align-items: end; max-width: var(--wide); margin: 0 auto; padding: 44px 20px 40px; }
 .hero { margin-top: -72px; padding-top: 72px; }
 h1 { font-size: clamp(46px, 6.4vw, 86px); line-height: 0.98; }
@@ -207,15 +237,16 @@ dt .soon { margin-left: 6px; font-size: 13.5px; font-weight: 500; white-space: n
 
 /* Paper: each section is a sheet, and edges.js cuts, tears, and shades where they meet. Without it they are straight. */
 .edge { position: absolute; left: 0; z-index: 1; width: 100%; max-width: none !important; height: 84px; pointer-events: none; }
-.edge.below { top: calc(100% - 1px); }
-.edge.above { bottom: calc(100% - 1px); }
+/* It laps over its section by 2px, and the grain runs on from there (--seam, set in edges.js): no line shows. */
+.edge.below { top: calc(100% - 2px); }
+.edge.above { bottom: calc(100% - 2px); --seam: 82px; }
 .edge i { position: absolute; inset: 0; background: var(--ground); }
-.edge i::before { content: ""; position: absolute; inset: 0; }
+.edge i::before { content: ""; position: absolute; inset: 0; background-position: 0 var(--seam, 0); }
 .edge .fibre::before { content: none; }
 .agents .edge { overflow-x: clip; overflow-y: visible; }
 .agents .edge i { background: var(--main); }
-.edge .fibre { background: var(--card); }
-.edge.lit { filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.13)); }
+.edge .fibre { background: var(--fibre); }
+.edge.lit { filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.13)); clip-path: inset(0 0 -20px); }
 .edge.above.lit { filter: drop-shadow(0 -2px 4px rgba(0, 0, 0, 0.13)); clip-path: inset(-20px 0 0); }
 .agents { position: relative; z-index: 1; }
 .past > * { position: relative; z-index: 2; }
@@ -281,8 +312,8 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 .diff { margin-top: 14px; padding: 12px 0; border-radius: 12px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
 .agents .diff p { padding: 4px 16px; font-size: 13.5px; color: var(--text); }
 .diff code { display: block; padding: 4px 16px 4px 34px; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
-.diff .minus { background: #fbdcdc; }
-.diff .plus { background: #d3f0d8; }
+.diff .minus { background: var(--minus); }
+.diff .plus { background: var(--plus); }
 .diff .minus::before, .diff .plus::before { content: "−"; float: left; margin-left: -18px; }
 .diff .plus::before { content: "+"; }
 .card.night { background: #2f2e36; color: #f2f2f7; }
@@ -378,6 +409,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
   .people > :last-child, .agents-copy, .past > :last-child { order: -1; }
   .card-back { min-height: 0; }
   .panel .shot, .panel.flip .shot { margin: 0 -40px 0 0; border-radius: 14px 0 0 0; }
+  .cord { margin-right: 0; }
   .editor { position: relative; right: auto; top: auto; margin: 16px auto 0; }
   .try-note { display: none; }
 }
@@ -412,4 +444,5 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
   .dev-in { padding: 36px 22px; }
   .get { padding-top: 72px; }
 }
+@media (max-width: 380px) { .gh { display: none; } .nav-in { gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
