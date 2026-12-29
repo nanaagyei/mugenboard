@@ -375,6 +375,9 @@ public class SharingTests
                 Assert.True(await LinkDoor.Send(model.StorePath, link));
                 Assert.Equal(link, await opened.Reader.ReadAsync());
             }
+            // Each caller finds the door open, however soon after the last one it comes.
+            for (var number = 0; number < 30; number++)
+                Assert.True(await LinkDoor.Send(model.StorePath, "mugen://join#" + number), $"link {number}");
         }
 
         var project = temp.Store.CreateProject("Launch");
