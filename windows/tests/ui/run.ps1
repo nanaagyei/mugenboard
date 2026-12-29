@@ -529,8 +529,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'rename a lane' {
-        Open-Menu 'lane-menu-Review' 'lane-rename'
-        Invoke-Ui 'lane-rename'
+        Pick 'lane-menu-Review' 'lane-rename'
         Wait 'rename-lane-name'
         Set-UiValue 'rename-lane-name' 'QA'
         Shot 'rename-lane' -Screen
