@@ -5,8 +5,8 @@
   "scripts": {
     "html": "html-validate --config htmlvalidate.json ../index.html",
     "types": "tsc -p jsconfig.json",
-    "lint": "biome lint --error-on-warnings .. && biome format ../main.js ../theme.js page.js",
-    "format": "biome format --write ../main.js ../theme.js page.js",
+    "lint": "biome lint --error-on-warnings .. && biome format ../main.js ../theme.js ../trip.js page.js",
+    "format": "biome format --write ../main.js ../theme.js ../trip.js page.js",
     "page": "node page.js"
   },
   "devDependencies": {

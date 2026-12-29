@@ -1,4 +1,4 @@
 {
   "Disable": { "IndentSize": true, "Indentation": true, "MaxLineLength": true },
-  "Exclude": ["\\.lock$", "package-lock\\.json$", "\\.svg$", "^LICENSE", "OFL\\.txt$"]
+  "Exclude": ["\\.lock$", "package-lock\\.json$", "\\.svg$", "^LICENSE", "OFL\\.txt$", "^site/shared/vendor/"]
 }
