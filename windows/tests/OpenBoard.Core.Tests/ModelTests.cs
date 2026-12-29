@@ -301,6 +301,70 @@ public class ModelTests
     }
 
     [Fact]
+    public void FinishingAnItemWithOpenSubtasksAsksFirst()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        var parent = model.Tasks.First(item => item.Status == TaskStatus.Todo);
+        model.Open(parent);
+        model.AddSubtask(parent, "One");
+        model.AddSubtask(parent, "Two");
+        var done = model.Lanes.First(lane => lane.Status == TaskStatus.Done);
+        TaskItem Now(TaskItem task) => temp.Store.Tasks(task.ProjectId).Concat(temp.Store.ArchivedTasks(task.ProjectId)).First(item => item.Id == task.Id);
+        List<TaskItem> Parts() => temp.Store.Tasks(parent.ProjectId).Where(item => item.ParentId == parent.Id).ToList();
+
+        // Cancelled: nothing moved. Another lane doesn't ask.
+        Assert.False(model.MoveTask(parent.Id, done, 0));
+        var question = model.SubtasksAsking!;
+        Assert.Equal(("It has 2 subtasks that aren’t done.", "Finish Them Too"), (question.Message, question.AllButton));
+        Assert.Equal(Presentation.OpenSubtasks, model.OpenPresentation);
+        model.SubtasksAsking = null;
+        Assert.Equal(TaskStatus.Todo, Now(parent).Status);
+        Assert.True(model.MoveTask(parent.Id, model.Lanes.First(lane => lane.Status == TaskStatus.Doing), 0));
+        Assert.Null(model.SubtasksAsking);
+
+        model.SetTaskStatus(TaskStatus.Done, Now(parent));
+        model.AnswerSubtasks(model.SubtasksAsking!, false);
+        Assert.Equal(TaskStatus.Done, Now(parent).Status);
+        Assert.All(Parts(), part => Assert.NotEqual(TaskStatus.Done, part.Status));
+
+        model.SetTaskStatus(TaskStatus.Todo, Now(parent));
+        model.SetTaskStatus(TaskStatus.Done, Now(parent));
+        model.AnswerSubtasks(model.SubtasksAsking!, true);
+        Assert.All(Parts(), part => Assert.Equal(TaskStatus.Done, part.Status));
+        Assert.Null(model.PartsDone);
+
+        model.SetTaskStatus(TaskStatus.Todo, Parts()[0]);
+        model.ArchiveTask(Now(parent));
+        Assert.Equal("Archive It Too", model.SubtasksAsking!.AllButton);
+        model.AnswerSubtasks(model.SubtasksAsking!, true);
+        Assert.NotNull(Now(parent).ArchivedAt);
+        Assert.Single(Parts());
+    }
+
+    [Fact]
+    public void FinishingTheLastSubtaskOffersToFinishTheParent()
+    {
+        using var temp = new TempStore(seeded: true);
+        var model = temp.Model();
+        var parent = model.Tasks.First(item => item.Status == TaskStatus.Todo);
+        model.Open(parent);
+        model.AddSubtask(parent, "One");
+        model.AddSubtask(parent, "Two");
+        var parts = model.SubtasksOf(parent);
+        model.SetTaskStatus(TaskStatus.Done, parts[0]);
+        Assert.Null(model.PartsDone);
+        model.SetTaskStatus(TaskStatus.Done, parts[1]);
+        Assert.Equal(parent.Id, model.PartsDone?.Id);
+        // Offered, never done by itself.
+        Assert.NotEqual(TaskStatus.Done, model.Tasks.First(item => item.Id == parent.Id).Status);
+        model.SetTaskStatus(TaskStatus.Done, model.PartsDone!);
+        Assert.Null(model.PartsDone);
+        Assert.Null(model.SubtasksAsking);
+        Assert.Equal(TaskStatus.Done, model.Tasks.First(item => item.Id == parent.Id).Status);
+    }
+
+    [Fact]
     public void ArchivedModuleKeepsItsTasksAndRestoresItsPin()
     {
         using var temp = new TempStore(seeded: true);

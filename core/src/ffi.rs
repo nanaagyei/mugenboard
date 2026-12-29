@@ -573,6 +573,10 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
         "restore_change" => to_json(store.restore_change(a.get("change")?)),
         "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
+        "open_subtasks" => to_json(store.open_subtasks(a.get("task_id")?)),
+        "close_subtasks" => to_json(store.close_subtasks(a.get("task_id")?)),
+        "waiting_parents" => to_json(store.waiting_parents()),
+        "parts_finished" => to_json(store.parts_finished(a.get("waiting_before")?)),
 
         "item_links" => to_json(store.item_links(a.get("task_id")?)),
         "create_item_link" => to_json(store.create_item_link(

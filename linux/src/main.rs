@@ -137,6 +137,9 @@ pub struct State {
     pub blocked: HashSet<String>,
     /// Items that stopped waiting in the last reload.
     pub ready: Vec<TaskItem>,
+    /// Items with an open subtask, and those whose last one was finished in the last reload.
+    pub waiting: Vec<String>,
+    pub parts_done: Vec<TaskItem>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
     /// Everyone who is or was in any project, since Home shows items of all of them.
@@ -366,6 +369,34 @@ impl App {
         Some(moved)
     }
 
+    /// Runs `go`, which moves an item to a lane. When that finishes it and leaves open subtasks behind, asks
+    /// first what to do with them. Returns whether it moved now.
+    pub fn moving(self: &Rc<Self>, id: &str, lane_id: &str, go: impl Fn(&A) -> bool + 'static) -> bool {
+        let finishes = {
+            let s = self.st.borrow();
+            s.lanes.iter().any(|lane| lane.id == lane_id && lane.status == TaskStatus::Done)
+                && s.tasks.iter().any(|task| task.id == id && task.status != TaskStatus::Done)
+        };
+        if finishes { self.closing(id, false, go) } else { go(self) }
+    }
+
+    /// The same for a `go` that finishes or archives the item.
+    pub fn closing(self: &Rc<Self>, id: &str, archives: bool, go: impl Fn(&A) -> bool + 'static) -> bool {
+        let open = self.store.open_subtasks(id.into()).unwrap_or_default();
+        if open.is_empty() {
+            return go(self);
+        }
+        dialogs::open_subtasks(self, id, open.len(), archives, go);
+        false
+    }
+
+    pub fn move_to(self: &Rc<Self>, id: &str, lane_id: &str, index: u32) {
+        let (task, lane) = (id.to_string(), lane_id.to_string());
+        self.moving(id, lane_id, move |app| {
+            app.act_move(app.store.move_task(task.clone(), lane.clone(), index)).is_some()
+        });
+    }
+
     /// Shows a failed store call, or redraws after one that worked.
     pub fn act<T>(self: &Rc<Self>, result: Result<T, CoreError>) -> Option<T> {
         match result {
@@ -404,6 +435,8 @@ impl App {
         let before = std::mem::take(&mut s.blocked);
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();
         s.ready = self.store.newly_ready(before.into_iter().collect()).unwrap_or_default();
+        let before = std::mem::replace(&mut s.waiting, self.store.waiting_parents().unwrap_or_default());
+        s.parts_done = self.store.parts_finished(before).unwrap_or_default();
         s.passing = s.filter.is_active().then(|| {
             self.store.filter_tasks(Some(pid.clone()), s.filter.clone()).unwrap_or_default().into_iter().collect()
         });
@@ -470,24 +503,34 @@ impl App {
         panel::build(self);
     }
 
-    /// A line at the bottom of the window when finishing an item lets another one start.
+    /// A line at the bottom of the window when finishing an item was the last part of another one, or lets
+    /// another one start.
     fn say_ready(self: &Rc<Self>) {
-        let (text, first) = {
+        let (text, first, finishes) = {
             let s = self.st.borrow();
-            let Some(first) = s.ready.first() else { return };
+            let finishes = !s.parts_done.is_empty();
+            let Some(first) = s.parts_done.first().or(s.ready.first()) else { return };
             let key = s.projects.iter().find(|p| p.id == first.project_id).map(|p| p.key.as_str()).unwrap_or_default();
             let id = pages::task_id(key, first);
             let text = match s.ready.len() {
+                _ if finishes => format!("All subtasks of {id} are done"),
                 1 => format!("{id} is ready to start"),
                 count => format!("{id} and {} more are ready to start", count - 1),
             };
-            (text, first.clone())
+            (text, first.clone(), finishes)
         };
         ui::clear(&self.notice);
         self.notice.append(&ui::icon("check"));
         let label = ui::lbl(&text, "strong");
         label.set_tooltip_text(Some(&first.title));
         self.notice.append(&label);
+        if finishes {
+            let (app, id) = (self.clone(), first.id.clone());
+            self.notice.append(&ui::text_button("Finish It Too", "pill", move || {
+                app.notice.set_visible(false);
+                app.finish(&id);
+            }));
+        }
         let app = self.clone();
         self.notice.append(&ui::text_button("Open", "pill", move || {
             app.notice.set_visible(false);
@@ -672,14 +715,21 @@ impl App {
     /// Ctrl+[ and Ctrl+] move the selected work item to the top of the previous or next lane.
     pub fn move_selected(self: &Rc<Self>, step: isize) {
         let Some((task_id, lane_id, index)) = self.st.borrow().keyboard_move_target(step) else { return };
-        self.act_move(self.store.move_task(task_id, lane_id, index));
+        self.move_to(&task_id, &lane_id, index);
     }
 
     pub fn done_selected(self: &Rc<Self>) {
         let selected = self.st.borrow().selected.clone();
         if let Some(id) = selected {
-            self.act(self.store.set_task_status(id, TaskStatus::Done));
+            self.finish(&id);
         }
+    }
+
+    fn finish(self: &Rc<Self>, id: &str) {
+        let task = id.to_string();
+        self.closing(id, false, move |app| {
+            app.act(app.store.set_task_status(task.clone(), TaskStatus::Done)).is_some()
+        });
     }
 
     fn data_folder(&self) -> &Path {

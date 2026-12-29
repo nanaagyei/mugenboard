@@ -100,7 +100,9 @@ struct ContentView: View {
         .ignoresSafeArea()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .overlay(alignment: .bottom) { ReadyBar(model: model) }
+        .overlay(alignment: .bottom) { PartsDoneBar(model: model) }
         .animation(.snappy(duration: 0.25), value: model.readyTasks.isEmpty)
+        .animation(.snappy(duration: 0.25), value: model.partsDone?.id)
         .overlay {
             if model.isSearching {
                 SearchPalette(model: model)
@@ -548,6 +550,17 @@ private struct TaskAndErrorPrompts: ViewModifier {
                 Button("Delete Task", role: .destructive) { model.deleteTask(task) }
             } message: { _ in
                 Text("You can’t undo this. Turn off this question in Settings > General.")
+            }
+            .alert(
+                model.subtasksAsking?.title ?? "",
+                isPresented: isPresent(model, \.subtasksAsking),
+                presenting: model.subtasksAsking
+            ) { question in
+                Button(question.allButton) { model.answer(question, all: true) }
+                Button("Leave Open") { model.answer(question, all: false) }
+                Button("Cancel", role: .cancel) {}
+            } message: { question in
+                Text(question.message)
             }
             .alert("Something Went Wrong", isPresented: isPresent(model, \.errorMessage), presenting: model.errorMessage) { _ in
                 Button("OK") {}

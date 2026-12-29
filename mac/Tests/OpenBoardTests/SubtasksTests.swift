@@ -63,6 +63,61 @@ final class SubtasksTests: XCTestCase {
         XCTAssertTrue(model.subtasks(of: other).isEmpty)
     }
 
+    @MainActor func testFinishingAnItemWithOpenSubtasksAsksFirst() throws {
+        let (model, store, todo, cleanup) = try makeModel()
+        defer { cleanup() }
+        let parent = try store.createTask(laneId: todo.id, title: "Checkout", atTop: false)
+        model.reloadTasks()
+        model.addSubtask(to: parent, title: "One")
+        model.addSubtask(to: parent, title: "Two")
+        let done = try XCTUnwrap(model.lanes.first { $0.status == .done })
+        func now() throws -> TaskItem { try XCTUnwrap(model.findTask(byID: parent.id)) }
+
+        model.moveTask(parent.id, to: done, at: 0)
+        let question = try XCTUnwrap(model.subtasksAsking)
+        XCTAssertEqual(question.allButton, "Finish Them Too")
+        XCTAssertEqual(question.message, "It has 2 subtasks that aren’t done.")
+        model.subtasksAsking = nil
+        XCTAssertEqual(try now().status, .todo)
+
+        model.setStatus(.done, of: try now())
+        model.answer(try XCTUnwrap(model.subtasksAsking), all: false)
+        XCTAssertEqual(try now().status, .done)
+        XCTAssertEqual(model.subtaskCounts[parent.id], SubtaskCount(done: 0, total: 2))
+
+        model.setStatus(.todo, of: try now())
+        XCTAssertNil(model.subtasksAsking)
+        model.setStatus(.done, of: try now())
+        model.answer(try XCTUnwrap(model.subtasksAsking), all: true)
+        XCTAssertEqual(model.subtaskCounts[parent.id], SubtaskCount(done: 2, total: 2))
+        XCTAssertNil(model.partsDone)
+
+        model.setStatus(.todo, of: model.subtasks(of: parent)[0])
+        model.archiveTask(try now())
+        XCTAssertEqual(model.subtasksAsking?.allButton, "Archive It Too")
+        model.answer(try XCTUnwrap(model.subtasksAsking), all: true)
+        XCTAssertNotNil(try now().archivedAt)
+        XCTAssertEqual(model.subtasks(of: parent).count, 1)
+    }
+
+    @MainActor func testTheLastSubtaskOffersToFinishTheParent() throws {
+        let (model, store, todo, cleanup) = try makeModel()
+        defer { cleanup() }
+        let parent = try store.createTask(laneId: todo.id, title: "Checkout", atTop: false)
+        model.reloadTasks()
+        model.addSubtask(to: parent, title: "One")
+        model.addSubtask(to: parent, title: "Two")
+        let parts = model.subtasks(of: parent)
+        model.setStatus(.done, of: parts[0])
+        XCTAssertNil(model.partsDone)
+        model.setStatus(.done, of: parts[1])
+        XCTAssertEqual(model.partsDone?.id, parent.id)
+        XCTAssertEqual(model.findTask(byID: parent.id)?.status, .todo)
+        model.setStatus(.done, of: parent)
+        XCTAssertNil(model.partsDone)
+        XCTAssertNil(model.subtasksAsking)
+    }
+
     @MainActor func testTheLinkSheetOpensAtPartOfOnlyWhenAsked() throws {
         let (model, store, todo, cleanup) = try makeModel()
         defer { cleanup() }

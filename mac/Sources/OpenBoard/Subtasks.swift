@@ -74,6 +74,93 @@ extension AppModel {
     }
 }
 
+/// Asked before finishing or archiving an item leaves open subtasks behind. `go` does it and says whether it worked.
+struct SubtasksQuestion {
+    let task: TaskItem
+    let open: Int
+    let archives: Bool
+    let go: () -> Bool
+
+    private var verb: String { archives ? "Archive" : "Finish" }
+    var title: String { "\(verb) “\(task.title)”?" }
+    var message: String { open == 1 ? "It has 1 subtask that isn’t done." : "It has \(open) subtasks that aren’t done." }
+    var allButton: String { "\(verb) \(open == 1 ? "It" : "Them") Too" }
+}
+
+extension AppModel {
+    /// Asks what to do with the open subtasks of an item before `go` finishes or archives it. Without any it
+    /// answers false, and the caller goes on by itself.
+    func asksAboutSubtasks(of task: TaskItem, archives: Bool, go: @escaping () -> Bool) -> Bool {
+        let open = attempt { try store.openSubtasks(taskId: task.id) } ?? []
+        guard !open.isEmpty else { return false }
+        subtasksAsking = SubtasksQuestion(task: task, open: open.count, archives: archives, go: go)
+        return true
+    }
+
+    /// `all` finishes or archives the open subtasks too.
+    func answer(_ question: SubtasksQuestion, all: Bool) {
+        subtasksAsking = nil
+        guard question.go(), all else { return }
+        attempt { try store.closeSubtasks(taskId: question.task.id) }
+        reloadTasks()
+        reloadPins()
+    }
+
+    /// A dropped card, once the question about its subtasks is answered.
+    func placeDropped(_ taskID: String, in lane: Lane, at index: Int, change: BoardSwimlaneChange?) -> Bool {
+        let swimlane: SwimlaneMove? = switch change {
+        case .module(let moduleID): .module(moduleId: moduleID)
+        case .priority(let priority): .priority(priority: priority)
+        case .label(let fromID, let toID): .label(fromLabelId: fromID, toLabelId: toID)
+        case nil: nil
+        }
+        let moved = attempt {
+            try store.moveTaskToSwimlane(id: taskID, laneId: lane.id, index: UInt32(max(index, 0)), swimlane: swimlane)
+        }
+        reloadTasks()
+        return moved != nil
+    }
+}
+
+/// Offers to finish an item when its last subtask was just done.
+struct PartsDoneBar: View {
+    let model: AppModel
+
+    var body: some View {
+        if let parent = model.partsDone {
+            HStack(spacing: 14) {
+                Image(systemName: "checklist.checked").foregroundStyle(.tint)
+                Text("All subtasks of \(model.identifier(of: parent)) are done")
+                    .help(parent.title)
+                Button("Finish It Too") {
+                    model.partsDone = nil
+                    model.setStatus(.done, of: parent)
+                }
+                .buttonStyle(.plain)
+                .fontWeight(.semibold)
+                .foregroundStyle(.tint)
+                Button("Open") {
+                    model.partsDone = nil
+                    model.open(parent)
+                }
+                .buttonStyle(.plain)
+            }
+            .font(.system(size: 13.5))
+            .padding(.horizontal, 18)
+            .frame(height: 42)
+            .liquidGlass(in: Capsule())
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+            // Above Home's bar to undo what was just finished.
+            .padding(.bottom, model.destination == .home ? 76 : 24)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .task(id: parent.id) {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                model.partsDone = nil
+            }
+        }
+    }
+}
+
 struct SubtaskChip: View {
     let count: SubtaskCount
 

@@ -536,6 +536,13 @@ fn leave_fields(app: &A) {
     }
 }
 
+/// Builds the panel anew on the next redraw, for a menu that shows what wasn't done in the end.
+pub fn redraw(app: &A) {
+    leave_fields(app);
+    app.panel_key.replace(None);
+    app.refresh();
+}
+
 pub fn build(app: &A) {
     let (what, title, notes, agent) = {
         let s = app.st.borrow();
@@ -804,7 +811,7 @@ pub fn build(app: &A) {
             &dropdown(&lane_names, lane_at, move |index| {
                 let Some(lane) = lanes.get(index) else { return };
                 let end = a.st.borrow().tasks.iter().filter(|t| t.lane_id == lane.id).count() as u32;
-                a.act_move(a.store.move_task(tid.clone(), lane.id.clone(), end));
+                a.move_to(&tid, &lane.id, end);
             }),
         ));
 

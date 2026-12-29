@@ -283,6 +283,13 @@ final class BoardDrag: NSObject {
                 index = all.count
             }
             let swimlaneChange = Self.swimlaneChange(from: dragging.sourceSwimlaneKey, to: target.swimlaneKey)
+            // The card goes back while the question about its open subtasks shows, and moves once it's answered.
+            if lane.status == .done, task.status != .done, model.asksAboutSubtasks(of: task, archives: false, go: {
+                model.placeDropped(task.id, in: lane, at: index, change: swimlaneChange)
+            }) {
+                returnHome(task.id, model: model)
+                return
+            }
             let token = session
             let revision = model.taskRevision
             model.dragging?.isLanding = true

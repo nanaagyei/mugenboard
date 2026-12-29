@@ -143,6 +143,9 @@ final class AppModel {
     }
     /// Items that can start because what they waited for was just finished, said in a bar for a moment.
     var readyTasks: [TaskItem] = []
+    /// Items with an open subtask, and one whose last subtask was just done, offered in a bar for a moment.
+    @ObservationIgnored private var waitingParents: [String] = []
+    var partsDone: TaskItem?
 
     var homeFilter = HomeFilter()
 
@@ -324,6 +327,9 @@ final class AppModel {
     }
     var commentPendingDeletion: Comment? {
         didSet { if commentPendingDeletion != nil { opened(.commentDeletion) } }
+    }
+    var subtasksAsking: SubtasksQuestion? {
+        didSet { if subtasksAsking != nil { opened(.openSubtasks) } }
     }
     var taskPendingDeletion: TaskItem? {
         didSet { if taskPendingDeletion != nil { opened(.taskDeletion) } }
@@ -671,8 +677,17 @@ final class AppModel {
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
         }
+        reloadParents()
         reloadInbox()
         reloadNews()
+    }
+
+    private func reloadParents() {
+        let before = waitingParents
+        waitingParents = attempt { try store.waitingParents() } ?? []
+        if !before.isEmpty, let first = (attempt { try store.partsFinished(waitingBefore: before) } ?? []).first { partsDone = first }
+        // Finished or gone meanwhile.
+        if let shown = partsDone, tasks.first(where: { $0.id == shown.id }).map({ $0.status == .done }) ?? true { partsDone = nil }
     }
 
     func reloadPeople() {
@@ -812,6 +827,7 @@ final class AppModel {
         } else if statusChanged {
             reloadBlockedTaskIDs()
         }
+        if statusChanged { reloadParents() }
         reloadPassing()
     }
 
@@ -819,7 +835,7 @@ final class AppModel {
 
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
-        case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, commentDeletion, moduleEditor, newModule, projectList
+        case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, openSubtasks, commentDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, gitHubIssue, gitHubNotice
         case name, sharing, savedView, viewDeletion, filterWords, whatsNew
     }
@@ -846,6 +862,7 @@ final class AppModel {
         if kept != .laneRename { laneBeingRenamed = nil }
         if kept != .laneDeletion { lanePendingDeletion = nil }
         if kept != .taskDeletion { taskPendingDeletion = nil }
+        if kept != .openSubtasks { subtasksAsking = nil }
         if kept != .commentDeletion { commentPendingDeletion = nil }
         if kept != .moduleEditor { moduleBeingEdited = nil }
         if kept != .newModule { isCreatingModule = false }
@@ -874,7 +891,7 @@ final class AppModel {
         commitBeingViewed != nil || isSearching || taskDraft != nil || themeEditorProjectID != nil
             || iconEditorProjectID != nil || isManagingProjects || archiveProjectID != nil || projectBeingEdited != nil
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
-            || taskPendingDeletion != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
+            || taskPendingDeletion != nil || subtasksAsking != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
             || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || errorMessage != nil

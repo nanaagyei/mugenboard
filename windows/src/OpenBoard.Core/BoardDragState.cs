@@ -61,7 +61,6 @@ public sealed class BoardDragSession
         if (index < 0) return false;
         var unchanged = lane.Id == task.LaneId && model.TasksIn(lane).ToList().FindIndex(item => item.Id == task.Id) == index;
         if (unchanged) return false;
-        model.MoveTask(task.Id, lane, index);
-        return true;
+        return model.MoveTask(task.Id, lane, index);
     }
 }

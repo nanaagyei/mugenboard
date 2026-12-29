@@ -240,7 +240,7 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
         let (a, id, lane_id) = (app.clone(), task.id.clone(), lane.id.clone());
         let end = s.tasks.iter().filter(|t| t.lane_id == lane.id).count() as u32;
         items.push(ui::item(&format!("Move to {}", lane.name), move || {
-            a.act_move(a.store.move_task(id.clone(), lane_id.clone(), end));
+            a.move_to(&id, &lane_id, end);
         }));
     }
     items.extend(dialogs::people::menu_items(app, &s, task));
@@ -275,7 +275,8 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
     }
     let (a, id) = (app.clone(), task.id.clone());
     items.push(ui::item("Archive", move || {
-        a.act(a.store.archive_task(id.clone()));
+        let task = id.clone();
+        a.closing(&id, true, move |a| a.act(a.store.archive_task(task.clone())).is_some());
     }));
     let (a, id, title) = (app.clone(), task.id.clone(), task.title.clone());
     items.push(ui::item("Delete…", move || {
@@ -526,7 +527,11 @@ fn lane_cards(
             }
         };
         let change = row_change(source, row.clone());
-        a.act_move(a.store.move_task_to_swimlane(id, lane_id.clone(), index as u32, change)).is_some()
+        let (task, lane) = (id.clone(), lane_id.clone());
+        a.moving(&id, &lane_id, move |a| {
+            let moved = a.store.move_task_to_swimlane(task.clone(), lane.clone(), index as u32, change.clone());
+            a.act_move(moved).is_some()
+        })
     });
     drop.connect_enter(|drop, _, _| {
         if let Some(cell) = drop.widget() {

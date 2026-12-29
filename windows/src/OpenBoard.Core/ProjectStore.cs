@@ -188,6 +188,13 @@ public sealed class ProjectStore : IDisposable
     public ItemLink CreateItemLink(string sourceItem, LinkKind kind, string? targetItem, string? targetRef) =>
         Call<ItemLink>("create_item_link", new { source_item = sourceItem, kind, target_item = targetItem, target_ref = targetRef });
     public void DeleteItemLink(string id) => Run("delete_item_link", new { id });
+    /// What is still open below an item, at any depth.
+    public List<TaskItem> OpenSubtasks(string taskId) => Call<List<TaskItem>>("open_subtasks", new { task_id = taskId });
+    /// Does to them what was done to the item: finishes or archives them.
+    public int CloseSubtasks(string taskId) => Call<int>("close_subtasks", new { task_id = taskId });
+    public List<string> WaitingParents() => Call<List<string>>("waiting_parents", new { });
+    public List<TaskItem> PartsFinished(List<string> waitingBefore) => Call<List<TaskItem>>("parts_finished", new { waiting_before = waitingBefore });
+
     public List<string> BlockedTaskIds(string? projectId = null) => Call<List<string>>("blocked_task_ids", new { project_id = projectId });
 
     public List<Attachment> Attachments(string taskId) => Call<List<Attachment>>("attachments", new { task_id = taskId });
