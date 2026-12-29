@@ -280,6 +280,23 @@ const ok = (n, v, x = "") => {
     "a narrower window: every place has its card",
     await p.evaluate(() => !document.querySelector(".place.empty") && !document.documentElement.classList.contains("trip")),
   );
+  ok(
+    "every sheet has its own edge",
+    await p.evaluate(() => new Set([...document.querySelectorAll(".edge")].map((e) => e.querySelector("i").style.clipPath)).size === 4),
+  );
+  const cutAt = async (share) => {
+    await p.evaluate((share) => {
+      const at = document.querySelector("[data-edge=cut]").getBoundingClientRect().top + scrollY;
+      scrollTo({ top: at - innerHeight * share, behavior: "instant" });
+    }, share);
+    await p.waitForTimeout(500);
+    return p.evaluate(() => Number(/** @type {HTMLElement} */ (document.querySelector("[data-edge=cut]")).dataset.cut));
+  };
+  const early = await cutAt(0.9),
+    half = await cutAt(0.62),
+    late = await cutAt(0.2);
+  ok("the scissors follow the scroll", early < half && half < late && late === 1, [early, half, late].join());
+  ok("and back", (await cutAt(0.9)) < half);
   await p.evaluate(async () => {
     for (const img of document.querySelectorAll("img")) {
       img.scrollIntoView({ behavior: "instant" });
@@ -295,6 +312,7 @@ const ok = (n, v, x = "") => {
       () =>
         !document.documentElement.classList.contains("trip") &&
         !document.querySelector(".place.empty") &&
+        /** @type {HTMLElement} */ (document.querySelector("[data-edge=cut]")).dataset.cut === "1" &&
         document.getElementById("term").textContent.includes("review") &&
         document.getElementById("review").checkVisibility({ opacityProperty: true, visibilityProperty: true }),
     ),

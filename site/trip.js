@@ -263,7 +263,7 @@
     Object.assign(traveler.style, {
       width: `${w}px`,
       height: `${h}px`,
-      fontSize: `${mix(a ? 17 : 13, 17, x)}px`,
+      fontSize: `${a >= MARK ? 0 : mix(a ? 17 : 13, b === MARK ? 0 : 17, x)}px`,
       transform: `translate(${mix(from.left, to.left, x)}px, ${mix(from.top, to.top, t)}px)`,
     });
     const half = t < 0.5 ? a : b;
@@ -276,6 +276,8 @@
       side.style.borderRadius = `${round}px`;
     }
     blank.style.opacity = String(b < MARK ? 0 : a >= MARK ? 1 : clamp(t * 2.4 - 0.9, 0, 1));
+    // In front of whichever side faces the visitor.
+    blank.style.transform = `translateZ(${turn > 90 ? -2 : 2}px)`;
     blank.style.setProperty("--blank", a >= MARK ? `color-mix(in srgb, var(--main) ${Math.round(t * 100)}%, #fff)` : "#fff");
   }
   function show(where) {
