@@ -331,6 +331,18 @@ pub(crate) fn apply_line(conn: &Connection, line: &Line, summary: &mut Summary) 
             let Value::Object(fields) = &line.new else { return Err(CoreError::invalid("The change has no item.")) };
             let mut any_newer = false;
             let here = row_map(conn, &line.entity, &line.entity_id)?;
+            // Two offline completions made this same occurrence. Its birth is
+            // the earlier of the two times, so ordering also agrees on both boards.
+            if line.entity == "task"
+                && fields.get("repeat_source").is_some_and(Value::is_string)
+                && fields.get("repeat_source") == here.get("repeat_source")
+                && let Some(at) = fields.get("created_at").and_then(Value::as_i64)
+            {
+                conn.execute(
+                    "UPDATE task SET created_at=MIN(created_at,?1) WHERE id=?2",
+                    rusqlite::params![at, line.entity_id],
+                )?;
+            }
             for (field, new) in fields {
                 // A task's status is its lane's, and the lane here can be a newer one than the copy's.
                 if NOT_SET.contains(&field.as_str()) || (line.shared && line.entity == "task" && field == "status") {
@@ -1106,6 +1118,7 @@ pub(crate) fn shown(conn: &Connection, line: &Line) -> Result<Shown, CoreError> 
         "lane_id" => "status",
         "kind" => "type",
         "due_date" => "due date",
+        "repeat_rule" => "repeat",
         "module_id" => "module",
         "cycle_id" => "cycle",
         "parent_id" => "parent",

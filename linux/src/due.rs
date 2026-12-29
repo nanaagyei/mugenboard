@@ -133,6 +133,40 @@ impl DueField {
     }
 }
 
+pub fn repeat(
+    initial: Option<String>,
+    save: impl Fn(Option<String>) + 'static,
+) -> (gtk::MenuButton, Rc<RefCell<Option<String>>>) {
+    let value = Rc::new(RefCell::new(initial));
+    let button = gtk::MenuButton::new();
+    let label = gtk::Label::new(Some(value.borrow().as_deref().unwrap_or("Never")));
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_max_width_chars(18);
+    button.set_child(Some(&label));
+    let pop = gtk::Popover::new();
+    button.set_popover(Some(&pop));
+    let current = value.clone();
+    let save = Rc::new(save);
+    pop.connect_show(move |pop| {
+        let list = ui::vbox(0);
+        for item in openboard_core::repeat::repeat_choices(current.borrow().clone()) {
+            let (weak, label, save, current) = (pop.downgrade(), label.clone(), save.clone(), current.clone());
+            list.append(&ui::text_button(&item.title, "bare menu-item", move || {
+                if let Some(p) = weak.upgrade() {
+                    p.popdown();
+                }
+                label.set_text(item.rule.as_deref().unwrap_or("Never"));
+                current.replace(item.rule.clone());
+                save(item.rule.clone());
+            }));
+        }
+        pop.set_child(Some(
+            &gtk::ScrolledWindow::builder().min_content_width(198).min_content_height(300).child(&list).build(),
+        ));
+    });
+    (button, value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;

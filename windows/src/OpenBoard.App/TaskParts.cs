@@ -126,6 +126,9 @@ public static class Parts
         return chip;
     }
 
+    public static MenuFlyout RepeatMenu(ProjectStore store, string? rule, Action<string?> save) =>
+        Ui.Menu(store.RepeatChoices(rule).Select(choice => (MenuFlyoutItemBase)Ui.Item(choice.Title, () => save(choice.Rule), id: $"repeat-{choice.Rule ?? "none"}")).ToArray());
+
     public static Border DueChip(string dueDate, bool isDone)
     {
         var overdue = !isDone && Day.IsOverdue(dueDate);

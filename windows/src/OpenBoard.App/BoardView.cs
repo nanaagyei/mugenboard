@@ -433,7 +433,7 @@ public sealed class BoardView
         foreach (var task in tasks)
         {
             sb.Append(task.Id).Append(':').Append(task.Title).Append(':').Append(task.Kind).Append(':')
-                .Append(task.Priority).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
+                .Append(task.Priority).Append(':').Append(task.RepeatRule).Append(':').Append(task.DueDate).Append(':').Append(task.ModuleId).Append(':')
                 .Append(Model.GitHubOf(task)?.Chip).Append(Model.GitHubOf(task)?.Pull?.Title).Append(':')
                 .Append(Model.Agents.Current(task)?.Chip(DateTimeOffset.Now)).Append(Model.Agents.Current(task)?.Gist).Append(':')
                 .Append(Model.AssigneeOf(task)).Append(':')
@@ -1230,7 +1230,7 @@ public sealed class BoardView
         var gitHub = GitHubParts.Chip(Model.GitHubOf(task));
         var current = Model.Agents.Current(task);
         var agentRun = AgentParts.Chip(current);
-        if (isBlocked || showsSubtasks || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
+        if (isBlocked || showsSubtasks || task.RepeatRule is not null || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
         {
             var chips = new FlowPanel { Spacing = 4 };
             if (isBlocked) chips.Children.Add(Parts.BlockedChip());
@@ -1250,6 +1250,7 @@ public sealed class BoardView
                 }
             }
             if (showsModule && module is not null) chips.Children.Add(Parts.Chip(Ui.Icon("", 10.5, Ui.TextSecondary), module.Name, tip: $"Module: {module.Name}", maxTextWidth: 140));
+            if (task.RepeatRule is { } rule) chips.Children.Add(Parts.Chip(null, "↻", tip: $"Repeat · {rule}"));
             if (showsDue && task.DueDate is { } due) chips.Children.Add(Parts.DueChip(due, isDone));
             if (gitHub is not null) chips.Children.Add(gitHub);
             if (agentRun is not null) chips.Children.Add(agentRun);

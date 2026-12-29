@@ -163,6 +163,7 @@ foreach ($theme in @('light', 'dark')) {
         Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
         Wait 'panel-title'
         Wait 'panel-remind-at'
+        Wait 'panel-repeat'
         Shot 'task-panel'
         Agent remind WEB-7 --off | Out-Null
         Invoke-Ui 'panel-tab-history'
@@ -188,6 +189,10 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'task-sheet'
         Set-UiValue 'sheet-title' 'Made by the UI test'
         Shot 'new-task-sheet' -Screen
+        Invoke-Ui 'sheet-repeat'
+        Wait 'repeat-daily'
+        Shot 'repeat-choices' -Screen
+        Invoke-Ui 'repeat-daily'
         Keys 'ctrl+enter'
         Gone 'task-sheet'
         $found = Agent search 'Made by the UI test'

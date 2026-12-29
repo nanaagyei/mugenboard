@@ -964,3 +964,33 @@ fn every_kind_and_field_is_decided_on() {
     // The kinds that stay home are still what they were when that was decided.
     let _: (Option<Pin>, Option<OutsideLink>) = (None, None);
 }
+
+#[test]
+fn late_repeat_does_not_reopen_or_overwrite_an_edited_occurrence() {
+    let (a, b, p) = pair();
+    let mut first = task(&a, &p.id, "Repeat");
+    first.repeat_rule = Some("daily".into());
+    a.update_task(first.clone()).unwrap();
+    send(&a, &b, &p.id, 1000);
+    let occurrence =
+        |s: &ProjectStore| s.tasks(p.id.clone()).unwrap().into_iter().find(|t| t.repeat_rule.is_some()).unwrap();
+    a.set_task_status(first.id.clone(), TaskStatus::Done).unwrap();
+    let mut second = occurrence(&a);
+    second.notes = "changed before the late copy".into();
+    a.update_task(second.clone()).unwrap();
+    a.set_task_status(second.id.clone(), TaskStatus::Done).unwrap();
+    b.set_task_status(first.id.clone(), TaskStatus::Done).unwrap();
+    assert_eq!(occurrence(&b).id, second.id);
+    assert_eq!(send(&b, &a, &p.id, 1000).1.refusals, []);
+    assert_eq!(send(&a, &b, &p.id, 1000).1.refusals, []);
+    for s in [&a, &b] {
+        let saved = s.task(second.id.clone()).unwrap().unwrap();
+        assert_eq!(saved.notes, second.notes);
+        assert_eq!(saved.status, TaskStatus::Done);
+        assert_eq!(saved.repeat_rule, None);
+        assert_eq!(s.tasks(p.id.clone()).unwrap().len(), 4);
+    }
+    assert_eq!(occurrence(&a).id, occurrence(&b).id);
+    assert_eq!(a.task(second.id.clone()).unwrap().unwrap().created_at, b.task(second.id).unwrap().unwrap().created_at);
+    assert_eq!(board(&a, &p.id), board(&b, &p.id));
+}

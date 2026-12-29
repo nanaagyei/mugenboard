@@ -138,6 +138,8 @@ pub const TOOLS: &[Tool] = &[
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                     "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                     "due": { "type": "string", "description": "YYYY-MM-DD" },
+                    "repeat": {"type":"string","description":"daily, weekdays, weekly, weekly:mon,thu, monthly or after:N. Empty clears."},
+                    "no_repeat":{"type":"boolean","description":"Stop repeating"},
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
@@ -151,7 +153,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_tasks",
-        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, status, priority, type, due, labels, module, top).",
+        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, status, priority, type, due, repeat, labels, module, top).",
         schema: || {
             json!({
                 "type": "object",
@@ -168,6 +170,7 @@ pub const TOOLS: &[Tool] = &[
                                 "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                                 "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                                 "due": { "type": "string" },
+                                "repeat":{"type":"string"},
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
                                 "assignee": { "type": "string" },
@@ -230,6 +233,8 @@ pub const TOOLS: &[Tool] = &[
                     "priority": { "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] },
                     "type": { "type": "string", "enum": ["task", "bug", "feature", "improvement"] },
                     "due": { "type": "string", "description": "YYYY-MM-DD, or empty to clear" },
+                    "repeat": {"type":"string","description":"daily, weekdays, weekly, weekly:mon,thu, monthly or after:N. Empty clears."},
+                    "no_repeat":{"type":"boolean","description":"Stop repeating"},
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "add_labels": { "type": "array", "items": { "type": "string" } },
@@ -789,6 +794,7 @@ impl Context {
             "type": task.kind.as_str(),
             "priority": task.priority.as_str(),
             "due": task.due_date,
+            "repeat": task.repeat_rule,
             "commit_id": task.commit_id,
             "commit_date": task.commit_date,
             "labels": task.label_ids.iter()
@@ -1780,6 +1786,7 @@ struct PreparedTask {
     priority: Option<Priority>,
     kind: Option<TaskKind>,
     due_date: Option<String>,
+    repeat_rule: Option<String>,
     commit_id: Option<String>,
     commit_date: Option<String>,
     module_id: Option<String>,
@@ -1826,6 +1833,15 @@ fn assignee_id(store: &ProjectStore, context: &Context, name: &str) -> Result<Op
     crate::people::named(&store.connection(), &context.project.id, name).map(|member| Some(member.id))
 }
 
+fn repeat_option(args: &Args) -> Result<Option<String>, CoreError> {
+    if args.flag("no_repeat") {
+        return Ok(None);
+    }
+    let rule = args.text("repeat").filter(|s| !s.is_empty());
+    crate::repeat::validate(rule.as_deref())?;
+    Ok(rule)
+}
+
 fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<PreparedTask, CoreError> {
     let title = crate::model::required_text(&args.required("title")?, "Task title")?;
     let lane = match args.text("status").filter(|s| !s.is_empty()) {
@@ -1860,7 +1876,12 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
     let resolved = commit_id.map(|id| store.resolve_commit(context.project.id.clone(), id)).transpose()?;
     let commit_id = resolved.as_ref().map(|c| c.id.clone());
     let commit_date = resolved.map(|c| c.timestamp);
+    let repeat_rule = repeat_option(args)?;
+    if repeat_rule.is_some() && lane.status == TaskStatus::Done {
+        return Err(CoreError::invalid("Choose an open task to repeat."));
+    }
     Ok(PreparedTask {
+        repeat_rule,
         lane_id: lane.id,
         title,
         notes: args.text("notes").unwrap_or_default(),
@@ -1884,6 +1905,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
         priority: prepared.priority.unwrap_or(created.priority),
         kind: prepared.kind.unwrap_or(created.kind),
         due_date: prepared.due_date,
+        repeat_rule: prepared.repeat_rule,
         commit_id: prepared.commit_id,
         commit_date: prepared.commit_date,
         module_id: prepared.module_id,
@@ -1911,6 +1933,18 @@ fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 }
 
 fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    // Edits and a move in one command must roll back together, for example
+    // when trying to reopen an earlier occurrence of a repeating task.
+    store.connection().execute_batch("SAVEPOINT edit_item")?;
+    let result = edit_item(store, args);
+    if result.is_err() {
+        store.connection().execute_batch("ROLLBACK TO edit_item")?;
+    }
+    store.connection().execute_batch("RELEASE edit_item")?;
+    result
+}
+
+fn edit_item(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, saved) = find_task(store, &args.required("id")?)?;
     let mut task = saved.clone();
     if let Some(title) = args.text("title") {
@@ -1930,6 +1964,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(due) = args.text("due") {
         task.due_date = if due.trim().is_empty() { None } else { Some(due.trim().to_string()) };
+    }
+    if args.0.contains_key("repeat") || args.flag("no_repeat") {
+        task.repeat_rule = repeat_option(args)?;
     }
     if let Some(value) = args.text("commit_id") {
         task.commit_id = Some(value.trim().to_string()).filter(|v| !v.is_empty());
@@ -1981,6 +2018,13 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         ));
     }
 
+    if saved.status == TaskStatus::Done
+        && task.repeat_rule.is_some()
+        && let Some(target) = lane.as_ref().filter(|l| l.status != TaskStatus::Done)
+    {
+        store.move_task(task.id.clone(), target.id.clone(), 0)?;
+        task.lane_id = target.id.clone();
+    }
     if task != saved {
         task = store.update_task(task)?;
     }
@@ -2122,6 +2166,7 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         _ => 4,
     };
 
+    let today = crate::quick::today();
     type RankKey = (u8, u8, String, i64, i64);
     let mut best: Option<(RankKey, Value)> = None;
     for project in projects {
@@ -2158,7 +2203,10 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         let blocked_ids: HashSet<String> =
             store.blocked_task_ids(Some(context.project.id.clone()))?.into_iter().collect();
         for task in store.tasks(context.project.id.clone())? {
-            if task.archived_at.is_some() || !todo_lane_ids.contains(&task.lane_id.as_str()) {
+            if crate::repeat::future(&task, &today)
+                || task.archived_at.is_some()
+                || !todo_lane_ids.contains(&task.lane_id.as_str())
+            {
                 continue;
             }
             if blocked_ids.contains(&task.id) {
@@ -2690,6 +2738,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 }
                 "no_due" => {
                     options.insert("due".into(), json!(""));
+                }
+                "no_repeat" => {
+                    options.insert("repeat".into(), json!(""));
                 }
                 "no_commit_id" => {
                     options.insert("commit_id".into(), json!(""));

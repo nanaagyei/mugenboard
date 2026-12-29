@@ -25,6 +25,7 @@ pub mod picture;
 mod process;
 pub mod quick;
 pub mod reminders;
+pub mod repeat;
 mod restore;
 mod search;
 pub mod share;

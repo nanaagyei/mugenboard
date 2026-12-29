@@ -82,7 +82,7 @@ public static class TaskSheet
             var statusMenu = Ui.Menu();
             foreach (var item in lanes)
             {
-                statusMenu.Items.Add(Ui.Radio(item.Name, "status", item.Id == draft.LaneId, () => { draft.LaneId = item.Id; RenderProperties(); }));
+                statusMenu.Items.Add(Ui.Radio(item.Name, "status", item.Id == draft.LaneId, () => { draft.LaneId = item.Id; if (draft.Base is null && item.Status == TaskStatus.Done) draft.RepeatRule = null; RenderProperties(); }));
             }
             properties.Children.Add(Property(lane?.Status.Glyph() ?? TaskStatus.Todo.Glyph(), lane?.Name ?? "Status", statusMenu, "sheet-status"));
 
@@ -126,6 +126,8 @@ public static class TaskSheet
                 Due("No due date", null);
             }
             properties.Children.Add(Property("", draft.DueDate is { } dueDate ? Day.Label(dueDate) : "Due date", dueMenu, "sheet-due"));
+            if (draft.Base?.Status != TaskStatus.Done && (draft.Base is not null || lane?.Status != TaskStatus.Done))
+                properties.Children.Add(Property("", draft.RepeatRule ?? "Repeat", Parts.RepeatMenu(model.Store, draft.RepeatRule, rule => { draft.RepeatRule = rule; RenderProperties(); }), "sheet-repeat"));
 
             var people = model.PeopleIn(draft.ProjectId);
             if (people.Count > 1 || draft.AssigneeId is not null)
@@ -238,6 +240,7 @@ public static class TaskSheet
             draft.Kind == saved.Kind &&
             draft.Priority == saved.Priority &&
             draft.DueDate == saved.DueDate &&
+            draft.RepeatRule == saved.RepeatRule &&
             draft.ModuleId == saved.ModuleId &&
             draft.AssigneeId == saved.AssigneeId &&
             draft.LabelIds.SetEquals(saved.LabelIds);

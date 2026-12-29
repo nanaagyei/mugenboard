@@ -6,6 +6,22 @@ namespace OpenBoard.Core.Tests;
 public class StoreTests
 {
     [Fact]
+    public void FinishingMovesRepeatToTheNextTask()
+    {
+        using var temp = new TempStore();
+        var store = temp.Store;
+        var project = store.CreateProject("Garden");
+        var lane = store.Lanes(project.Id).First(l => l.Status == TaskStatus.Todo);
+        var task = store.CreateTask(lane.Id, "Water", false);
+        var choice = store.RepeatChoices(null).First(item => item.Title == "Daily");
+        store.UpdateTask(task with { RepeatRule = choice.Rule });
+        Assert.Null(store.SetTaskStatus(task.Id, TaskStatus.Done).RepeatRule);
+        var next = Assert.Single(store.Tasks(project.Id), item => item.Status == TaskStatus.Todo);
+        Assert.Equal("daily", next.RepeatRule);
+        Assert.NotNull(next.DueDate);
+    }
+
+    [Fact]
     public void CreatesProjectWithDefaultLanes()
     {
         using var temp = new TempStore();

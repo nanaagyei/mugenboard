@@ -54,6 +54,7 @@ public sealed record TaskDraft
     public Priority Priority { get; set; } = Priority.None;
     public HashSet<string> LabelIds { get; set; } = new();
     public string? DueDate { get; set; }
+    public string? RepeatRule { get; set; }
     public string? ModuleId { get; set; }
     public string? AssigneeId { get; set; }
     public string? EditingTaskId { get; set; }
@@ -63,7 +64,7 @@ public sealed record TaskDraft
     public static TaskDraft Editing(TaskItem task) => new()
     {
         ProjectId = task.ProjectId, LaneId = task.LaneId, Title = task.Title, Notes = task.Notes, Kind = task.Kind,
-        Priority = task.Priority, LabelIds = task.LabelIds.ToHashSet(), DueDate = task.DueDate, ModuleId = task.ModuleId,
+        Priority = task.Priority, LabelIds = task.LabelIds.ToHashSet(), RepeatRule = task.RepeatRule, DueDate = task.DueDate, ModuleId = task.ModuleId,
         AssigneeId = task.AssigneeId, EditingTaskId = task.Id, Base = task,
     };
 }
@@ -1500,6 +1501,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             Kind = draft.Kind,
             Priority = draft.Priority,
             DueDate = draft.DueDate,
+            RepeatRule = draft.RepeatRule,
             ModuleId = draft.ModuleId,
         };
         Attempt(() => Store.UpdateTask(edited));
@@ -1524,6 +1526,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             Kind = draft.Kind,
             Priority = draft.Priority,
             DueDate = draft.DueDate,
+            RepeatRule = draft.RepeatRule,
             ModuleId = draft.ModuleId,
         }, baseTask);
         if (!baseTask.LabelIds.ToHashSet().SetEquals(draft.LabelIds))
@@ -1673,7 +1676,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         var previousStatus = Tasks.FirstOrDefault(item => item.Id == taskId)?.Status;
         if (Attempt(() => Store.MoveTask(taskId, lane.Id, targetIndex)) is not { } moved) return false;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
-        if (lane.ProjectId != SelectedProject?.Id || !MoveLocally(moved, targetIndex, doneChanged)) ReloadTasks();
+        if (moved.Status == TaskStatus.Done || lane.ProjectId != SelectedProject?.Id || !MoveLocally(moved, targetIndex, doneChanged)) ReloadTasks();
         if (doneChanged) ReloadParents();
         OfferAgent(moved, previousStatus);
         return true;
@@ -1705,7 +1708,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         var previousStatus = task.Status;
         if (Attempt(() => Store.SetTaskStatus(task.Id, status)) is not { } moved) return false;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
-        if (task.ProjectId != SelectedProject?.Id || !MoveLocally(moved, int.MaxValue, doneChanged)) ReloadTasks();
+        if (moved.Status == TaskStatus.Done || task.ProjectId != SelectedProject?.Id || !MoveLocally(moved, int.MaxValue, doneChanged)) ReloadTasks();
         if (doneChanged) ReloadParents();
         OfferAgent(moved, previousStatus);
         return true;

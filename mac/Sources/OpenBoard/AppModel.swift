@@ -63,6 +63,7 @@ struct TaskDraft: Identifiable {
     var priority: Priority = .noPriority
     var labelIDs: Set<String> = []
     var dueDate: String?
+    var repeatRule: String?
     var commitID: String?
     var commitDate: String?
     var moduleID: String?
@@ -77,7 +78,7 @@ extension TaskDraft {
     init(editing task: TaskItem) {
         self.init(
             projectID: task.projectId, laneID: task.laneId, title: task.title, notes: task.notes, kind: task.kind,
-            priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, commitID: task.commitId, commitDate: task.commitDate,
+            priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, repeatRule: task.repeatRule, commitID: task.commitId, commitDate: task.commitDate,
             moduleID: task.moduleId, assigneeID: task.assigneeId, editingTaskID: task.id, base: task
         )
     }
@@ -809,6 +810,7 @@ final class AppModel {
         guard let taskIndex = tasks.firstIndex(where: { $0.id == saved.id }) else { return }
         taskRevision &+= 1
         var moved = tasks[taskIndex]
+        if saved.status == .done, moved.repeatRule != nil { reloadTasks(); return }
         let statusChanged = moved.status != saved.status
         moved.laneId = saved.laneId
         moved.status = saved.status

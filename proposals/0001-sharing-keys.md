@@ -284,3 +284,12 @@ Private keys and links have no `Debug` output, so they can't end up in a log, an
 2. **Any owner can remove any other owner,** the person who started the project included. Only make someone an owner if you'd trust them with the whole project.
 3. **No recovery code at first.** Every member's copy is a backup.
 4. **Built before it's reviewed.** The app says so where people share a project, until a review is done. The format has a version number, so a review can still change it.
+
+## Repeating work
+
+A task shares its repeat rule, the day to return to after a short month, and a token derived
+from the previous task. The token carries no title or project name. The finishing computer
+creates the next task with an id derived from the old id and the next date. Two offline
+completions for that date name the same task. Initial values, including labels and assignment,
+use clocks ordered below ordinary edits. A later delivery cannot reset an edited or finished
+occurrence. Receiving a move does not itself create another task.
