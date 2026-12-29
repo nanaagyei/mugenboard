@@ -79,7 +79,7 @@ pub struct Reminder {
 }
 
 /// "2026-12-24" as days since 1970.
-fn day_of(date: &str) -> Option<i64> {
+pub(crate) fn day_of(date: &str) -> Option<i64> {
     let mut parts = date.split('-').map(|part| part.parse::<i64>().ok());
     Some(days_from_civil(parts.next()??, parts.next()?? as u32, parts.next()?? as u32))
 }
@@ -280,7 +280,7 @@ fn to_tell(conn: &Connection, now: i64, local: impl Fn(i64) -> i64) -> Result<Ve
     Ok(all)
 }
 
-fn local_now() -> i64 {
+pub(crate) fn local_now() -> i64 {
     local_minutes(db::now_millis())
 }
 
