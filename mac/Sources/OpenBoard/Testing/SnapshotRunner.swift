@@ -1717,6 +1717,18 @@ enum SnapshotRunner {
             NSApp.appearance = NSAppearance(named: .aqua)
         }
         await shoot("subtasks")
+        // One part is open: finishing the parent asks, and finishing the part offers the parent.
+        await captureSheets(window: window, output: output) {
+            model.setStatus(.done, of: parent)
+        } dismiss: {
+            model.subtasksAsking = nil
+        } name: { "open-subtasks-\($0)" }
+        let isStillOpen = model.tasks.first { $0.id == parent.id }?.status == parent.status
+        if let last = added.last { model.setStatus(.done, of: last) }
+        check(isStillOpen && model.partsDone?.id == parent.id,
+              "SUBTASKS cancelled -> parent still open \(isStillOpen), last one done -> offered \(model.partsDone != nil)")
+        await shoot("parts-done")
+        model.partsDone = nil
         if let last = added.last {
             model.selectedTaskID = last.id
             await shoot("subtask")

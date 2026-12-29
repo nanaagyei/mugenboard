@@ -755,13 +755,7 @@ impl ProjectStore {
         if task.archived_at.is_some() {
             return Ok(task);
         }
-        let archived = TaskItem { archived_at: Some(db::now_millis()), ..task };
-        db::upsert_task(&transaction, &archived)?;
-        let actor = self.current_actor();
-        end_claim_if_finished(&transaction, &archived, &actor)?;
-        let archived = db::task(&transaction, &id)?;
-        db::delete_pin_for_item(&transaction, PinKind::Task, &id)?;
-        record(&transaction, &id, "archived", "", "", &actor)?;
+        let archived = archive(&transaction, task, &self.current_actor())?;
         transaction.commit()?;
         Ok(archived)
     }
@@ -1300,6 +1294,61 @@ impl ProjectStore {
             db::delete_row(&connection, "outside", &link.id)?;
             record(&connection, &task_id, "outside link", &format!("{connector} {}", link.outside_id), "", &actor)
         })
+    }
+
+    /// What is still open below `task_id`, at any depth: what a person is asked about before they finish or
+    /// archive it.
+    pub fn open_subtasks(&self, task_id: String) -> Result<Vec<TaskItem>, CoreError> {
+        db::open_below(&self.connection(), &task_id)
+    }
+
+    /// Does to everything open below a task what was just done to it: archives it, or moves it to Done.
+    /// Returns how many there were.
+    pub fn close_subtasks(&self, task_id: String) -> Result<u32, CoreError> {
+        let mut connection = self.connection();
+        let transaction = db::write(&mut connection)?;
+        let task = db::task(&transaction, &task_id)?;
+        if !is_finished(&task) {
+            return Err(CoreError::invalid("Finish or archive the item itself first."));
+        }
+        let actor = self.current_actor();
+        let open = db::open_below(&transaction, &task_id)?;
+        let count = open.len() as u32;
+        // Each one goes to the top of its lane: the last first, so they keep their order.
+        for part in open.into_iter().rev() {
+            if task.archived_at.is_some() {
+                archive(&transaction, part, &actor)?;
+            } else {
+                move_task(&transaction, &part.id, &task.lane_id, 0, &actor)?;
+            }
+        }
+        transaction.commit()?;
+        Ok(count)
+    }
+
+    /// Open tasks that wait for an open subtask, for `parts_finished` after the next change.
+    pub fn waiting_parents(&self) -> Result<Vec<String>, CoreError> {
+        db::waiting_parents(&self.connection())
+    }
+
+    /// Those that waited before and whose subtasks are all done now, while they're still open themselves:
+    /// the apps offer to finish them. Never done by itself.
+    pub fn parts_finished(&self, waiting_before: Vec<String>) -> Result<Vec<TaskItem>, CoreError> {
+        if waiting_before.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connection = self.connection();
+        let still = db::waiting_parents(&connection)?;
+        let mut finished = Vec::new();
+        for id in waiting_before.iter().filter(|id| !still.contains(id)) {
+            // It may have been deleted since.
+            let Ok(task) = db::task(&connection, id) else { continue };
+            // Without a finished one the subtasks were only taken away.
+            if !is_finished(&task) && db::subtasks_of(&connection, id)?.iter().any(is_finished) {
+                finished.push(task);
+            }
+        }
+        Ok(finished)
     }
 
     /// Direct non-archived child tasks of `task_id`, in board order.
@@ -2058,6 +2107,17 @@ fn check_holder(
 
 fn is_finished(task: &TaskItem) -> bool {
     task.status == TaskStatus::Done || task.archived_at.is_some()
+}
+
+/// Hides an open task from the board, unpinned.
+fn archive(connection: &Connection, task: TaskItem, actor: &str) -> Result<TaskItem, CoreError> {
+    let id = task.id.clone();
+    let archived = TaskItem { archived_at: Some(db::now_millis()), ..task };
+    db::upsert_task(connection, &archived)?;
+    end_claim_if_finished(connection, &archived, actor)?;
+    db::delete_pin_for_item(connection, PinKind::Task, &id)?;
+    record(connection, &id, "archived", "", "", actor)?;
+    db::task(connection, &id)
 }
 
 /// A done or archived task has no one working on it: its timer stops, its claim ends, and the agent
@@ -4139,5 +4199,82 @@ mod tests {
             history.iter().any(|h| h.field == "parent" && !h.old_value.is_empty() && h.new_value.is_empty()),
             "expected parent-clear history entry, got: {history:?}"
         );
+    }
+
+    #[test]
+    fn finishing_and_archiving_a_parent_with_open_subtasks() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let lanes = store.lanes(project.id.clone()).unwrap();
+        let lane = |status| lanes.iter().find(|lane| lane.status == status).unwrap().id.clone();
+        let add = |title: &str, parent: Option<&TaskItem>| {
+            store
+                .create_task_with_parent(lane(TaskStatus::Todo), title.into(), false, parent.map(|p| p.id.clone()))
+                .unwrap()
+        };
+        let titles = |tasks: Vec<TaskItem>| tasks.into_iter().map(|task| task.title).collect::<Vec<_>>();
+        let top = add("Top", None);
+        let one = add("One", Some(&top));
+        let two = add("Two", Some(&top));
+        // Under a finished part, and still open.
+        let deep = add("Deep", Some(&one));
+        store.set_task_status(one.id.clone(), TaskStatus::Done).unwrap();
+        assert_eq!(titles(store.open_subtasks(top.id.clone()).unwrap()), ["Two", "Deep"]);
+
+        assert!(store.close_subtasks(top.id.clone()).is_err(), "the parent is still open");
+        store.set_task_status(top.id.clone(), TaskStatus::Done).unwrap();
+        assert_eq!(titles(store.open_subtasks(top.id.clone()).unwrap()), ["Two", "Deep"], "nothing closes by itself");
+        assert_eq!(store.close_subtasks(top.id.clone()).unwrap(), 2);
+        let done = store.tasks(project.id.clone()).unwrap();
+        assert!(done.iter().all(|task| task.status == TaskStatus::Done));
+        let in_order: Vec<_> = titles(done).into_iter().filter(|title| title == "Two" || title == "Deep").collect();
+        assert_eq!(in_order, ["Two", "Deep"]);
+        assert_eq!(store.close_subtasks(top.id.clone()).unwrap(), 0);
+
+        store.set_task_status(two.id.clone(), TaskStatus::Todo).unwrap();
+        store.pin_item(PinKind::Task, two.id.clone()).unwrap();
+        store.archive_task(top.id.clone()).unwrap();
+        assert_eq!(store.close_subtasks(top.id.clone()).unwrap(), 1);
+        assert!(store.task(two.id).unwrap().unwrap().archived_at.is_some());
+        assert!(store.task(deep.id).unwrap().unwrap().archived_at.is_none(), "it was done already");
+        assert!(store.pins(project.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_parent_is_offered_once_when_its_last_subtask_is_done() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo =
+            store.lanes(project.id).unwrap().into_iter().find(|lane| lane.status == TaskStatus::Todo).unwrap().id;
+        let add = |title: &str, parent: Option<String>| {
+            store.create_task_with_parent(todo.clone(), title.into(), false, parent).unwrap().id
+        };
+        let top = add("Top", None);
+        let (one, two) = (add("One", Some(top.clone())), add("Two", Some(top.clone())));
+        let offered = |before: &[String]| {
+            store.parts_finished(before.to_vec()).unwrap().into_iter().map(|task| task.id).collect::<Vec<_>>()
+        };
+        let before = store.waiting_parents().unwrap();
+        assert_eq!(before, std::slice::from_ref(&top));
+        store.set_task_status(one.clone(), TaskStatus::Done).unwrap();
+        assert!(offered(&before).is_empty());
+        store.set_task_status(two.clone(), TaskStatus::Done).unwrap();
+        assert_eq!(offered(&before), std::slice::from_ref(&top));
+        assert_eq!(store.task(top.clone()).unwrap().unwrap().status, TaskStatus::Todo);
+        assert!(offered(&store.waiting_parents().unwrap()).is_empty(), "said once");
+
+        // The rest was archived: nothing was finished.
+        store.archive_task(one).unwrap();
+        store.set_task_status(two.clone(), TaskStatus::Todo).unwrap();
+        let before = store.waiting_parents().unwrap();
+        store.archive_task(two.clone()).unwrap();
+        assert!(offered(&before).is_empty());
+
+        // Finished together with its parent.
+        store.restore_task(two.clone()).unwrap();
+        let before = store.waiting_parents().unwrap();
+        store.set_task_status(top.clone(), TaskStatus::Done).unwrap();
+        store.close_subtasks(top).unwrap();
+        assert!(offered(&before).is_empty());
     }
 }

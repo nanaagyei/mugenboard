@@ -51,6 +51,7 @@ public sealed class Presenter
         Presentation.ModuleDeletion => $"delete-module:{Model.ModulePendingDeletion?.Id}",
         Presentation.LabelDeletion => $"delete-label:{Model.LabelPendingDeletion?.Id}",
         Presentation.TaskDeletion => $"delete-task:{Model.TaskPendingDeletion?.Id}",
+        Presentation.OpenSubtasks => $"open-subtasks:{Model.SubtasksAsking?.Task.Id}",
         Presentation.AddLink => $"add-link:{Model.TaskAddingLink?.Id}",
         Presentation.ModuleEditor => $"module:{Model.ModuleBeingEdited?.Id}",
         Presentation.NewModule => "new-module",
@@ -103,6 +104,7 @@ public sealed class Presenter
         Presentation.ModuleDeletion when Model.ModulePendingDeletion is { } module => Dialogs.DeleteModule(shell, module),
         Presentation.LabelDeletion when Model.LabelPendingDeletion is { } label => Dialogs.DeleteLabel(shell, label),
         Presentation.TaskDeletion when Model.TaskPendingDeletion is { } task => Dialogs.DeleteTask(shell, task),
+        Presentation.OpenSubtasks when Model.SubtasksAsking is { } question => Dialogs.OpenSubtasks(shell, question),
         Presentation.AddLink when Model.TaskAddingLink is { } task => Dialogs.AddLink(shell, task),
         Presentation.ModuleEditor when Model.ModuleBeingEdited is { } module => Dialogs.ModuleEditor(shell, module, isNew: false),
         Presentation.SaveView when Model.ViewBeingSaved is { } draft => ViewParts.Save(Model, draft),
@@ -181,6 +183,7 @@ public sealed class Presenter
             case "delete-module": Model.ModulePendingDeletion = null; break;
             case "delete-label": Model.LabelPendingDeletion = null; break;
             case "delete-task": Model.TaskPendingDeletion = null; break;
+            case "open-subtasks": Model.SubtasksAsking = null; break;
             case "add-link": Model.TaskAddingLink = null; break;
             case "module": Model.ModuleBeingEdited = null; break;
             case "save-view": Model.ViewBeingSaved = null; break;

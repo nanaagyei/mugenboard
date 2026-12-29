@@ -76,7 +76,7 @@ public enum Presentation
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, LabelDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
     StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits,
-    AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
+    OpenSubtasks, AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
 }
 
 public interface IPager
@@ -617,6 +617,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         tasksByLane = Tasks.GroupBy(task => task.LaneId).ToDictionary(group => group.Key, group => group.ToList());
         blockedTaskIds = (Attempt(() => Store.BlockedTaskIds(destination.ProjectId)) ?? new List<string>()).ToHashSet();
         if (selectedTaskId is { } selected && Tasks.All(task => task.Id != selected)) SelectedTaskId = null;
+        ReloadParents();
         ReloadGitHub();
         Agents.ReloadRuns();
         Sharing.Reload();
@@ -912,6 +913,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : ModulePendingDeletion is not null ? Presentation.ModuleDeletion
         : LabelPendingDeletion is not null ? Presentation.LabelDeletion
         : TaskPendingDeletion is not null ? Presentation.TaskDeletion
+        : SubtasksAsking is not null ? Presentation.OpenSubtasks
         : TaskAddingLink is not null ? Presentation.AddLink
         : ModuleBeingEdited is not null ? Presentation.ModuleEditor
         : IsCreatingModule ? Presentation.NewModule
@@ -955,6 +957,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.ModuleDeletion) ModulePendingDeletion = null;
             if (kept != Presentation.LabelDeletion) LabelPendingDeletion = null;
             if (kept != Presentation.TaskDeletion) TaskPendingDeletion = null;
+            if (kept != Presentation.OpenSubtasks) SubtasksAsking = null;
             if (kept != Presentation.AddLink) TaskAddingLink = null;
             if (kept != Presentation.ModuleEditor) ModuleBeingEdited = null;
             if (kept != Presentation.NewModule) IsCreatingModule = false;
@@ -998,6 +1001,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         ModulePendingDeletion = null;
         LabelPendingDeletion = null;
         TaskPendingDeletion = null;
+        SubtasksAsking = null;
         TaskAddingLink = null;
         ModuleBeingEdited = null;
         IsCreatingModule = false;
@@ -1583,7 +1587,20 @@ public sealed partial class AppModel : INotifyPropertyChanged
         Priority? targetPriority,
         string? sourceValueId,
         string? targetValueId,
-        bool collapsedTarget = false)
+        bool collapsedTarget = false) =>
+        Moving(task, targetLane, () => MoveInSwimlane(
+            task, targetLane, cellIds, slot, mode, targetPriority, sourceValueId, targetValueId, collapsedTarget));
+
+    private bool MoveInSwimlane(
+        TaskItem task,
+        Lane targetLane,
+        IReadOnlyList<string> cellIds,
+        int slot,
+        SwimlaneGroup mode,
+        Priority? targetPriority,
+        string? sourceValueId,
+        string? targetValueId,
+        bool collapsedTarget)
     {
         var laneIds = TasksIn(targetLane).Select(item => item.Id).ToList();
         var originalIndex = laneIds.IndexOf(task.Id);
@@ -1633,7 +1650,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
         return true;
     }
 
-    public void MoveTask(string taskId, Lane lane, int index) => TryMoveTask(taskId, lane, index);
+    /// Returns whether it moved now: not while it asks about open subtasks.
+    public bool MoveTask(string taskId, Lane lane, int index) =>
+        Moving(TasksFor(lane.ProjectId).FirstOrDefault(task => task.Id == taskId), lane, () => TryMoveTask(taskId, lane, index));
 
     private bool TryMoveTask(string taskId, Lane lane, int index)
     {
@@ -1642,6 +1661,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.MoveTask(taskId, lane.Id, targetIndex)) is not { } moved) return false;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
         if (lane.ProjectId != SelectedProject?.Id || !MoveLocally(moved, targetIndex, doneChanged)) ReloadTasks();
+        if (doneChanged) ReloadParents();
         OfferAgent(moved, previousStatus);
         return true;
     }
@@ -1663,11 +1683,19 @@ public sealed partial class AppModel : INotifyPropertyChanged
 
     public void SetTaskStatus(TaskStatus status, TaskItem task)
     {
+        if (status == TaskStatus.Done && task.Status != TaskStatus.Done) Closing(task, false, () => TrySetStatus(status, task));
+        else TrySetStatus(status, task);
+    }
+
+    private bool TrySetStatus(TaskStatus status, TaskItem task)
+    {
         var previousStatus = task.Status;
-        if (Attempt(() => Store.SetTaskStatus(task.Id, status)) is not { } moved) return;
+        if (Attempt(() => Store.SetTaskStatus(task.Id, status)) is not { } moved) return false;
         var doneChanged = previousStatus == TaskStatus.Done || moved.Status == TaskStatus.Done;
         if (task.ProjectId != SelectedProject?.Id || !MoveLocally(moved, int.MaxValue, doneChanged)) ReloadTasks();
+        if (doneChanged) ReloadParents();
         OfferAgent(moved, previousStatus);
+        return true;
     }
 
     public void SetPriority(Priority priority, TaskItem task) => Save(task with { Priority = priority }, task);
@@ -1717,13 +1745,14 @@ public sealed partial class AppModel : INotifyPropertyChanged
         else DeleteTask(task);
     }
 
-    public void ArchiveTask(TaskItem task)
+    public void ArchiveTask(TaskItem task) => Closing(task, true, () =>
     {
         if (SelectedTaskId == task.Id) SelectedTaskId = null;
-        Attempt(() => Store.ArchiveTask(task.Id));
+        var archived = Attempt(() => Store.ArchiveTask(task.Id));
         ReloadTasks();
         ReloadPins();
-    }
+        return archived is not null;
+    });
 
     /// Hands a work item an agent holds back, so another agent can claim it. The app never claims.
     public void ReleaseTask(TaskItem task)

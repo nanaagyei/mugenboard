@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -1849,6 +1849,42 @@ pub(crate) fn subtasks_of(conn: &Connection, parent_id: &str) -> Result<Vec<Task
     );
     let mut statement = conn.prepare_cached(&sql)?;
     let rows = statement.query_map([parent_id], task_from_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Everything open below `id`, at any depth, nearest first. What hangs under a finished or archived part counts too.
+pub(crate) fn open_below(conn: &Connection, id: &str) -> Result<Vec<TaskItem>, CoreError> {
+    let mut open = Vec::new();
+    let mut seen = HashSet::from([id.to_string()]);
+    let mut next = VecDeque::from([id.to_string()]);
+    while let Some(parent) = next.pop_front() {
+        let mut children = children_of(conn, &parent)?;
+        children.sort_by_key(|child| (child.sort_order, child.created_at));
+        for child in children {
+            if !seen.insert(child.id.clone()) {
+                continue;
+            }
+            next.push_back(child.id.clone());
+            if child.status != TaskStatus::Done && child.archived_at.is_none() {
+                open.push(child);
+            }
+        }
+    }
+    Ok(open)
+}
+
+/// Open tasks with a direct subtask that is open too.
+pub(crate) fn waiting_parents(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT DISTINCT parent.id
+           FROM task child
+           JOIN task parent ON parent.id = child.parent_id
+          WHERE child.status != 'done'
+            AND child.archived_at IS NULL
+            AND parent.status != 'done'
+            AND parent.archived_at IS NULL",
+    )?;
+    let rows = statement.query_map([], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

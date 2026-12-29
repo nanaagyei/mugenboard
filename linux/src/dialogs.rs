@@ -108,6 +108,63 @@ fn ask(window: &impl IsA<gtk::Window>, message: &str, detail: &str, action: &str
     });
 }
 
+/// Asks what happens to the open subtasks of an item before `go` finishes or archives it.
+pub fn open_subtasks(app: &A, id: &str, count: usize, archives: bool, go: impl Fn(&A) -> bool + 'static) {
+    let Some(task) = app.store.task(id.into()).ok().flatten() else { return };
+    let (message, detail, all) = subtasks_question(&task.title, count, archives);
+    let dialog = gtk::AlertDialog::builder()
+        .message(message)
+        .detail(detail)
+        .buttons(["Cancel", "Leave Open", all])
+        .cancel_button(0)
+        .default_button(0)
+        .modal(true)
+        .build();
+    let app = app.clone();
+    dialog.choose(Some(&app.win.clone()), gio::Cancellable::NONE, move |choice| {
+        match choice {
+            Ok(1) => {
+                go(&app);
+            }
+            Ok(2) if go(&app) => {
+                app.act(app.store.close_subtasks(task.id.clone()));
+            }
+            Ok(2) => {}
+            // A menu in the panel may show the lane that wasn't taken.
+            _ => crate::panel::redraw(&app),
+        }
+    });
+}
+
+fn subtasks_question(title: &str, count: usize, archives: bool) -> (String, String, &'static str) {
+    let verb = if archives { "Archive" } else { "Finish" };
+    let detail = match count {
+        1 => "It has 1 subtask that isn’t done.".to_string(),
+        _ => format!("It has {count} subtasks that aren’t done."),
+    };
+    let all = match (archives, count) {
+        (true, 1) => "Archive It Too",
+        (true, _) => "Archive Them Too",
+        (false, 1) => "Finish It Too",
+        (false, _) => "Finish Them Too",
+    };
+    (format!("{verb} “{title}”?"), detail, all)
+}
+
+#[test]
+fn the_question_about_open_subtasks_counts_them() {
+    let (message, detail, all) = subtasks_question("Checkout", 1, false);
+    assert_eq!(
+        (message.as_str(), detail.as_str(), all),
+        ("Finish “Checkout”?", "It has 1 subtask that isn’t done.", "Finish It Too")
+    );
+    let (message, detail, all) = subtasks_question("Checkout", 3, true);
+    assert_eq!(
+        (message.as_str(), detail.as_str(), all),
+        ("Archive “Checkout”?", "It has 3 subtasks that aren’t done.", "Archive Them Too")
+    );
+}
+
 /// Asks for one line of text; empty answers are dropped.
 pub fn prompt(app: &A, title: &str, initial: &str, f: impl Fn(String) + 'static) {
     prompt_over(app, &app.win, title, "", initial, f);

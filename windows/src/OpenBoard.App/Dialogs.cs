@@ -346,6 +346,16 @@ public static class Dialogs
         return dialog;
     }
 
+    public static ContentDialog OpenSubtasks(MainWindow shell, SubtasksQuestion question)
+    {
+        var dialog = Confirmation(question.Title, question.Message, question.AllButton, false).Id("open-subtasks");
+        dialog.SecondaryButtonText = "Leave Open";
+        dialog.DefaultButton = ContentDialogButton.Close;
+        dialog.PrimaryButtonClick += (_, _) => shell.Model.AnswerSubtasks(question, true);
+        dialog.SecondaryButtonClick += (_, _) => shell.Model.AnswerSubtasks(question, false);
+        return dialog;
+    }
+
     public static ContentDialog DeleteTask(MainWindow shell, TaskItem task)
     {
         var dialog = Confirmation($"Delete “{task.Title}”?", "You can’t undo this. Turn off this question in Settings › General.", "Delete Task", true);

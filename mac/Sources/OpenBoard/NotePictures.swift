@@ -364,7 +364,8 @@ struct ReadyBar: View {
     let model: AppModel
 
     var body: some View {
-        if let first = model.readyTasks.first {
+        // One bar at a time: the parent to finish comes first.
+        if model.partsDone == nil, let first = model.readyTasks.first {
             HStack(spacing: 14) {
                 Image(systemName: "flag.checkered").foregroundStyle(.tint)
                 Text(model.readyTasks.count == 1

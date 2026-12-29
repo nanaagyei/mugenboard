@@ -140,10 +140,17 @@ extension AppModel {
 
     /// `index` counts the lane's tasks without the moved one.
     func moveTask(_ taskID: String, to lane: Lane, at index: Int) {
-        let was = (try? store.task(id: taskID))?.status
+        let task = try? store.task(id: taskID)
+        if let task, lane.status == .done, task.status != .done,
+           asksAboutSubtasks(of: task, archives: false, go: { self.placeTask(taskID, in: lane, at: index, was: task.status) }) { return }
+        _ = placeTask(taskID, in: lane, at: index, was: task?.status)
+    }
+
+    private func placeTask(_ taskID: String, in lane: Lane, at index: Int, was: TaskStatus?) -> Bool {
         let moved = attempt { try store.moveTask(id: taskID, laneId: lane.id, index: UInt32(max(index, 0))) }
         reloadTasks()
         if let moved { offerAgent(on: moved, was: was) }
+        return moved != nil
     }
 
     func canMove(_ task: TaskItem, byLanes offset: Int) -> Bool {
@@ -161,9 +168,16 @@ extension AppModel {
     }
 
     func setStatus(_ status: TaskStatus, of task: TaskItem) {
+        if status == .done, task.status != .done,
+           asksAboutSubtasks(of: task, archives: false, go: { self.changeStatus(status, of: task) }) { return }
+        _ = changeStatus(status, of: task)
+    }
+
+    private func changeStatus(_ status: TaskStatus, of task: TaskItem) -> Bool {
         let moved = attempt { try store.setTaskStatus(id: task.id, status: status) }
         reloadTasks()
         if let moved { offerAgent(on: moved, was: task.status) }
+        return moved != nil
     }
 
     func setPriority(_ priority: Priority, of task: TaskItem) {
@@ -251,10 +265,16 @@ extension AppModel {
 
     /// Hides the task from the board; it waits in the project's archive until restored.
     func archiveTask(_ task: TaskItem) {
+        if asksAboutSubtasks(of: task, archives: true, go: { self.putAway(task) }) { return }
+        _ = putAway(task)
+    }
+
+    private func putAway(_ task: TaskItem) -> Bool {
         if selectedTaskID == task.id { selectedTaskID = nil }
-        attempt { try store.archiveTask(id: task.id) }
+        let archived = attempt { try store.archiveTask(id: task.id) }
         reloadTasks()
         reloadPins()
+        return archived != nil
     }
 
     /// Hands a task an agent holds back, so another agent can claim it. The app never claims.

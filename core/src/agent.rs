@@ -1999,8 +1999,27 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
         task = store.move_task(task.id.clone(), lane.id, 0)?;
+        if task.status == TaskStatus::Done && saved.status != TaskStatus::Done {
+            return with_open_subtasks(store, &context, &task, shown_task(store, &context, &task)?);
+        }
     }
     shown_task(store, &context, &task)
+}
+
+/// Says what is still open below an item that was just finished or archived. The apps ask a person; here
+/// nobody can answer, so the subtasks stay as they are.
+fn with_open_subtasks(
+    store: &ProjectStore,
+    context: &Context,
+    task: &TaskItem,
+    mut value: Value,
+) -> Result<Value, CoreError> {
+    let open = store.open_subtasks(task.id.clone())?;
+    if !open.is_empty() {
+        let ids: Vec<_> = open.iter().map(|part| format!("{}-{}", context.project.key, part.number)).collect();
+        value["open_subtasks"] = json!(ids);
+    }
+    Ok(value)
 }
 
 fn claim_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -2175,7 +2194,8 @@ fn projects_single(args: &Args) -> bool {
 
 fn archive_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
-    Ok(context.task_json(&store.archive_task(task.id)?, true))
+    let archived = store.archive_task(task.id)?;
+    with_open_subtasks(store, &context, &archived, context.task_json(&archived, true))
 }
 
 fn restore_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
@@ -2620,7 +2640,8 @@ fn looks_like_option(value: &str) -> bool {
 pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     let Some((command, rest)) = args.split_first() else { return Ok(Command::Help) };
     if command == "quick" {
-        if rest.is_empty() {
+        // Asking for help must not become a work item.
+        if rest.is_empty() || matches!(rest, [word] if word == "--help" || word == "-h") {
             return Err(CoreError::invalid("Usage: quick <LINE>"));
         }
         return Ok(Command::Tool("quick_add", json!({"line":rest.join(" ")})));
@@ -4809,5 +4830,23 @@ mod tests {
         let listed = call(&store, "list_time", &json!({ "id": "WEB-1" })).unwrap();
         assert_eq!(listed["entries"].as_array().unwrap().len(), 2);
         assert!(listed["total_seconds"].as_i64().unwrap() >= 5401);
+    }
+
+    #[test]
+    fn finishing_a_parent_says_which_subtasks_stay_open() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Checkout" })).unwrap();
+        let parent = run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap();
+        let parent = parent.as_array().unwrap().iter().find(|task| task["title"] == "Checkout").unwrap()["id"].clone();
+        let part = run(&store, "create_task", json!({ "project": "WEB", "title": "Form", "parent": parent })).unwrap();
+        let done = run(&store, "update_task", json!({ "id": parent, "status": "done" })).unwrap();
+        assert_eq!(done["open_subtasks"], json!([part["id"]]));
+        // Only when it's finished, not with every later edit.
+        let edited = run(&store, "update_task", json!({ "id": parent, "priority": "high" })).unwrap();
+        assert!(edited.get("open_subtasks").is_none());
+        assert_eq!(run(&store, "archive_task", json!({ "id": parent })).unwrap()["open_subtasks"], json!([part["id"]]));
+        run(&store, "update_task", json!({ "id": part["id"], "status": "done" })).unwrap();
+        run(&store, "restore_task", json!({ "id": parent })).unwrap();
+        assert!(run(&store, "archive_task", json!({ "id": parent })).unwrap().get("open_subtasks").is_none());
     }
 }

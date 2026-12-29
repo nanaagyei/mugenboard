@@ -460,6 +460,11 @@ public sealed class MainWindow : Window
         Root.Children.Add(welcome.Element);
         Grid.SetRowSpan(Overlay, 2);
         Root.Children.Add(Overlay);
+        partsDone.Closed += (_, _) => Model.PartsDone = null;
+        finishParent.Click += (_, _) => { if (Model.PartsDone is { } task) Model.SetTaskStatus(TaskStatus.Done, task); };
+        partsDone.ActionButton = finishParent;
+        Grid.SetRow(partsDone, 1);
+        Root.Children.Add(partsDone);
         SyncShortcuts();
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
@@ -680,6 +685,7 @@ public sealed class MainWindow : Window
         body.Visibility = Visibility.Visible;
         Sidebar.Render();
         SyncQueueLine();
+        SyncPartsDone();
         if (Model.Destination.IsAgents)
         {
             agentsView ??= new AgentsView(this);
@@ -720,6 +726,29 @@ public sealed class MainWindow : Window
         if (Model.OpenPresentation is not null || presenter is not null) EnsurePresenter().Sync();
         palette.Sync();
         UpdateProjectScrollSurface(ShiftIsDown());
+    }
+
+    private readonly Button finishParent = new Button { Content = "Finish It Too" }.Id("parts-done-finish");
+    /// Offers to finish an item when its last subtask was just done.
+    private readonly InfoBar partsDone = new InfoBar
+    {
+        Severity = InfoBarSeverity.Success,
+        IsClosable = true,
+        IsOpen = false,
+        MaxWidth = 560,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(0, 0, 0, 24),
+    }.Id("parts-done");
+
+    private void SyncPartsDone()
+    {
+        if (Model.PartsDone is { } task)
+        {
+            partsDone.Title = $"All subtasks of {Model.Identifier(task)} are done";
+            partsDone.Message = task.Title;
+        }
+        partsDone.IsOpen = Model.PartsDone is not null;
     }
 
     /// With the sidebar away, Stop All still has to be in sight.

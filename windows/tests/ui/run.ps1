@@ -434,6 +434,30 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'card-WEB-6'
     }
 
+    Step 'finish an item with open subtasks' {
+        $parent = Agent add WEB 'Ship the checkout' --status todo --top
+        $part = Agent add WEB 'Write its texts' --status todo --parent $parent.id
+        Wait "card-$($parent.id)"
+        Invoke-Ui "card-$($parent.id)"
+        Ui wait-for 'panel-id' --value $parent.id --timeout 10000 | Out-Null
+        Keys 'ctrl+enter'
+        Wait 'open-subtasks'
+        Shot 'open-subtasks'
+        Invoke-Ui 'Cancel' --type Button
+        Gone 'open-subtasks'
+        if ((Agent show $parent.id).status -ne 'todo') { throw 'Cancel finished the item' }
+        # The last part, finished elsewhere: the bar offers the item, and it's done only after a click.
+        Agent done $part.id | Out-Null
+        Wait 'parts-done-finish'
+        Shot 'parts-done'
+        if ((Agent show $parent.id).status -ne 'todo') { throw 'The item finished by itself' }
+        Invoke-Ui 'parts-done-finish'
+        Gone 'parts-done-finish'
+        Until 'the item is done' { (Agent show $parent.id).status -eq 'done' }
+        Agent archive $parent.id | Out-Null
+        Agent archive $part.id | Out-Null
+    }
+
     Step 'rename a lane' {
         Invoke-Ui 'lane-menu-Review'
         Invoke-Ui 'lane-rename'
