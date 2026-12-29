@@ -280,6 +280,7 @@ impl ProjectStore {
         for task_id in db::task_ids_in_lane(&transaction, &lane.id)? {
             let task = db::task(&transaction, &task_id)?.with_status(status);
             db::upsert_task(&transaction, &task)?;
+            crate::repeat::finish(&transaction, &task, &actor, &crate::quick::today(), None)?;
             end_claim_if_finished(&transaction, &task, &actor)?;
         }
         transaction.commit()?;
@@ -331,6 +332,7 @@ impl ProjectStore {
             let actor = self.current_actor();
             let (from, to) = ((lane.name.as_str(), json!(lane.id)), (target.name.as_str(), json!(target.id)));
             record_raw(&transaction, task_id, "status", from, to, &actor)?;
+            crate::repeat::finish(&transaction, &moved, &actor, &crate::quick::today(), Some(&id))?;
             end_claim_if_finished(&transaction, &moved, &actor)?;
         }
         db::set_task_order(&transaction, &order)?;
@@ -407,7 +409,7 @@ impl ProjectStore {
     /// Saves title, notes, type, priority, due date, commit metadata, cycle, module, and parent. Lanes change through `move_task`,
     /// labels through `set_task_labels`.
     pub fn update_task(&self, task: TaskItem) -> Result<TaskItem, CoreError> {
-        self.update_task_fields(task, true)
+        self.update_task_fields(task, true, true)
     }
 
     /// Like `update_task`, for an editor that started from `base`: only the fields that differ from
@@ -429,6 +431,11 @@ impl ProjectStore {
             notes: if edited.notes != base.notes { edited.notes } else { saved.notes.clone() },
             kind: if edited.kind != base.kind { edited.kind } else { saved.kind },
             priority: if edited.priority != base.priority { edited.priority } else { saved.priority },
+            repeat_rule: if edited.repeat_rule != base.repeat_rule {
+                edited.repeat_rule
+            } else {
+                saved.repeat_rule.clone()
+            },
             due_date: if edited.due_date != base.due_date { edited.due_date } else { saved.due_date.clone() },
             commit_id,
             commit_date,
@@ -580,7 +587,7 @@ impl ProjectStore {
         let mut connection = self.connection();
         let transaction = db::write(&mut connection)?;
         let actor = self.current_actor();
-        let mut current = move_task(&transaction, &id, &lane_id, index, &actor)?;
+        let mut current = db::task(&transaction, &id)?;
         if let Some(swimlane) = swimlane {
             match swimlane {
                 SwimlaneMove::Module { module_id } => {
@@ -617,8 +624,9 @@ impl ProjectStore {
                 }
             }
         }
+        let moved = move_task(&transaction, &current.id, &lane_id, index, &actor)?;
         transaction.commit()?;
-        Ok(current)
+        Ok(moved)
     }
 
     /// Moves the task to the top of the first lane with `status` in its project.
@@ -732,6 +740,8 @@ impl ProjectStore {
         let restored = TaskItem { archived_at: None, ..task };
         db::upsert_task(&transaction, &restored)?;
         record(&transaction, &id, "restored", "", "", &self.current_actor())?;
+        crate::repeat::finish(&transaction, &restored, &self.current_actor(), &crate::quick::today(), None)?;
+        let restored = db::task(&transaction, &id)?;
         transaction.commit()?;
         Ok(restored)
     }
@@ -1670,10 +1680,18 @@ impl ProjectStore {
         db::device_id(&self.connection())
     }
 
-    pub(crate) fn update_task_fields(&self, task: TaskItem, update_commit: bool) -> Result<TaskItem, CoreError> {
+    pub(crate) fn update_task_fields(
+        &self,
+        mut task: TaskItem,
+        update_commit: bool,
+        update_repeat: bool,
+    ) -> Result<TaskItem, CoreError> {
         let mut handle = self.connection();
         let transaction = db::write(&mut handle)?;
         let saved = db::task(&transaction, &task.id)?;
+        if !update_repeat {
+            task.repeat_rule = saved.repeat_rule.clone();
+        }
         let edited = write_task_edit(&transaction, &saved, task, update_commit, &self.current_actor())?;
         transaction.commit()?;
         Ok(edited)
@@ -1722,6 +1740,9 @@ pub(crate) fn insert_task(
         completed_at: None,
         commit_id: None,
         commit_date: None,
+        repeat_rule: None,
+        repeat_source: None,
+        repeat_anchor: None,
         label_ids: Vec::new(),
         kind: TaskKind::Task,
         cycle_id: None,
@@ -1806,7 +1827,7 @@ fn creates_blocks_cycle(connection: &Connection, source: &str, target: &str) -> 
     Ok(false)
 }
 
-fn record(
+pub(crate) fn record(
     connection: &Connection,
     task_id: &str,
     field: &str,
@@ -1940,7 +1961,16 @@ pub(crate) fn write_task_edit(
     {
         validate_parent(connection, &saved.id, &saved.project_id, parent_id)?;
     }
+    if task.repeat_rule != saved.repeat_rule && task.repeat_rule.is_some() && saved.status == TaskStatus::Done {
+        return Err(CoreError::invalid("Choose an open task to repeat."));
+    }
     let edited = TaskItem {
+        repeat_anchor: if task.due_date == saved.due_date && task.repeat_rule == saved.repeat_rule {
+            saved.repeat_anchor
+        } else {
+            None
+        },
+        repeat_rule: task.repeat_rule,
         title,
         notes: task.notes,
         kind: task.kind,
@@ -1971,6 +2001,16 @@ fn record_edits(connection: &Connection, saved: &TaskItem, edited: &TaskItem, ac
     }
     if saved.priority != edited.priority {
         record(connection, id, "priority", saved.priority.display(), edited.priority.display(), actor)?;
+    }
+    if saved.repeat_rule != edited.repeat_rule {
+        record(
+            connection,
+            id,
+            "repeat",
+            saved.repeat_rule.as_deref().unwrap_or(""),
+            edited.repeat_rule.as_deref().unwrap_or(""),
+            actor,
+        )?;
     }
     if saved.due_date != edited.due_date {
         record(
@@ -2213,6 +2253,7 @@ fn move_task(connection: &Connection, id: &str, lane_id: &str, index: u32, actor
         let old = db::lane(connection, &from).map(|lane| lane.name).unwrap_or_default();
         record_raw(connection, id, "status", (&old, json!(from)), (&lane.name, json!(lane.id)), actor)?;
     }
+    crate::repeat::finish(connection, &moved, actor, &crate::quick::today(), None)?;
     end_claim_if_finished(connection, &moved, actor)?;
     db::task(connection, id)
 }

@@ -78,6 +78,10 @@ public sealed class ProjectStore : IDisposable
     public bool DeleteView(string id) => Call<bool>("delete_view", new { id });
     public bool MoveView(string id, int index) => Call<bool>("move_view", new { id, index });
 
+    /// `literal` are the UTF-8 offsets of words that stay in the title.
+    public QuickDraft QuickRead(string line, int[] literal) => Call<QuickDraft>("quick_read", new { line, literal });
+    public void QuickAdd(string line, string day, int[] literal, bool top) => Run("quick_add", new { line, day, literal, top });
+
     public UpdateState UpdateState() => Call<UpdateState>("update_state", null);
     public bool AllowUpdateChecks(bool allowed) => Call<bool>("allow_update_checks", new { allowed });
     public bool UpdateCheckIsDue() => Call<bool>("update_check_is_due", null);
@@ -157,6 +161,7 @@ public sealed class ProjectStore : IDisposable
     public void DeleteLane(string id, string moveTasksTo) => Run("delete_lane", new { id, move_tasks_to = moveTasksTo });
 
 
+    public List<RepeatChoice> RepeatChoices(string? current) => Call<List<RepeatChoice>>("repeat_choices", new { current });
     public List<TaskItem> Tasks(string projectId) => Call<List<TaskItem>>("tasks", new { project_id = projectId });
     public TaskItem CreateTask(string laneId, string title, bool atTop, string? parentId = null) => Call<TaskItem>("create_task", new { lane_id = laneId, title, at_top = atTop, parent_id = parentId });
     public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task_preserving_commit", new { task });

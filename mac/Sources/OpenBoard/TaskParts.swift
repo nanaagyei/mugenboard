@@ -108,6 +108,7 @@ struct TaskCard: View {
         isBlocked
             || subtasks != nil
             || priorityShown
+            || task.repeatRule != nil
             || (showsDueDate && task.dueDate != nil)
             || (showsLabels && !labels.isEmpty)
             || (showsModule && module != nil)
@@ -185,6 +186,9 @@ struct TaskCard: View {
                             Text(module.name).lineLimit(1).foregroundStyle(.secondary)
                         }
                         .help("Module: \(module.name)")
+                    }
+                    if let rule = task.repeatRule {
+                        Image(systemName: "repeat").help("Repeat · \(rule)")
                     }
                     if showsDueDate, let dueDate = task.dueDate {
                         DueChip(dueDate: dueDate, isDone: isDone)
@@ -426,5 +430,20 @@ struct TitleField: View {
         guard !isDone else { return }
         isDone = true
         commit(value)
+    }
+}
+
+struct RepeatMenu: View {
+    @Binding var rule: String?
+
+    var body: some View {
+        Menu {
+            ForEach(repeatChoices(current: rule), id: \.title) { choice in
+                Button(choice.title) { rule = choice.rule }
+            }
+        } label: {
+            Label(rule ?? "Repeat", systemImage: "repeat").lineLimit(1)
+        }
+        .glassMenu()
     }
 }

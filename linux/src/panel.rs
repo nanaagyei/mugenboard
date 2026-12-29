@@ -882,6 +882,12 @@ pub fn build(app: &A) {
             a.edit_task(&tid, |t| t.due_date = date);
         });
         body.append(&prop("calendar", "Due date", &due.row));
+        if task.status != TaskStatus::Done {
+            let (a, tid) = (app.clone(), id.clone());
+            let (repeat, _) =
+                crate::due::repeat(task.repeat_rule.clone(), move |rule| a.edit_task(&tid, |t| t.repeat_rule = rule));
+            body.append(&prop("clock", "Repeat", &repeat));
+        }
         if task.due_date.is_some() && task.status != TaskStatus::Done {
             body.append(&prop("clock", "Remind me", &crate::reminders::choice(app, &id, what.reminder.as_ref())));
         }

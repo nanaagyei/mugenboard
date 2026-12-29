@@ -163,6 +163,7 @@ foreach ($theme in @('light', 'dark')) {
         Ui wait-for 'panel-id' --value 'WEB-7' --timeout 10000 | Out-Null
         Wait 'panel-title'
         Wait 'panel-remind-at'
+        Wait 'panel-repeat'
         Shot 'task-panel'
         Agent remind WEB-7 --off | Out-Null
         Invoke-Ui 'panel-tab-history'
@@ -188,10 +189,48 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'task-sheet'
         Set-UiValue 'sheet-title' 'Made by the UI test'
         Shot 'new-task-sheet' -Screen
+        Invoke-Ui 'sheet-repeat'
+        Wait 'repeat-daily'
+        Shot 'repeat-choices' -Screen
+        Invoke-Ui 'repeat-daily'
         Keys 'ctrl+enter'
         Gone 'task-sheet'
         $found = Agent search 'Made by the UI test'
         if (@($found).Count -lt 1) { throw 'the new work item is not in the store' }
+    }
+
+    Step 'quick add reads a line and adds it' {
+        $script:main = $script:appId
+        # With a button in focus, which would take Space for itself.
+        Ui focus 'titlebar-sidebar-toggle' | Out-Null
+        Press 0x11, 0x10, 0x20
+        Until 'the Quick Add window' { Test-Window 'Quick Add' } | Out-Null
+        $script:appId = 'Quick Add'
+        try {
+            Wait 'quick-add-line'
+            Set-UiValue 'quick-add-line' 'Cafe menu today #WEB !high tomorrow *Bug *nothing'
+            Wait 'quick-add-chip-due'
+            Wait 'quick-add-chip-label'
+            Wait 'quick-add-unrecognized'
+            Shot 'quick-add'
+            $edges = [int[]]::new(4)
+            [OpenBoardTests.Window]::GetWindowRect([OpenBoardTests.Window]::FindWindow([NullString]::Value, 'Quick Add'), $edges) | Out-Null
+            if ($edges[3] - $edges[1] -lt 130) { throw "Quick Add is cut off: $($edges[3] - $edges[1]) high" }
+            Invoke-Ui 'quick-add-chip-priority'
+            Gone 'quick-add-chip-priority'
+            Shot 'quick-add-kept'
+            Ui focus 'quick-add-line' | Out-Null
+            Press 0x0D
+        } finally {
+            $script:appId = $script:main
+        }
+        Until 'the Quick Add window to close' { -not (Test-Window 'Quick Add') } | Out-Null
+        Wait 'spacebar-project-WEB'
+        $found = @(Agent search 'Cafe menu')
+        if ($found.Count -ne 1) { throw "expected one new item, found $($found.Count)" }
+        $task = Agent show $found[0].id
+        if ($task.title -ne 'Cafe menu today !high *nothing') { throw "title is '$($task.title)'" }
+        if ($task.priority -ne 'none' -or @($task.labels) -notcontains 'Bug' -or -not $task.due) { throw "read wrong: $($task | ConvertTo-Json -Depth 3)" }
     }
 
     Step 'shift-click lane add opens full work item sheet' {
@@ -487,7 +526,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'rename a lane' {
-        Invoke-Ui 'lane-menu-Review'
+        Open-Menu 'lane-menu-Review' 'lane-rename'
         Invoke-Ui 'lane-rename'
         Wait 'rename-lane-name'
         Set-UiValue 'rename-lane-name' 'QA'
@@ -793,6 +832,48 @@ foreach ($theme in @('light', 'dark')) {
             Wait 'connector-add'
         } finally {
             $script:appId = $script:main
+        }
+    }
+
+    Step 'quick add from any app' {
+        $script:main = $script:appId
+        # This script takes the first shortcut, as another program would.
+        if (-not [OpenBoardTests.Window]::RegisterHotKey([IntPtr]::Zero, 7, 6, 0x20)) { throw 'Ctrl+Shift+Space is taken already' }
+        try {
+            $script:appId = 'Mugen Settings'
+            Invoke-Ui 'settings-tab-general'
+            Wait 'setting-quick-add-shortcut'
+            Ui scroll-into-view 'setting-quick-add-shortcut' | Out-Null
+            Ui focus 'setting-quick-add-shortcut' | Out-Null
+            Press 0x28
+            Wait 'setting-quick-add-taken'
+            Shot 'quick-add-shortcut-taken'
+            Ui focus 'setting-quick-add-shortcut' | Out-Null
+            Press 0x28
+            Gone 'setting-quick-add-taken'
+        } finally {
+            [OpenBoardTests.Window]::UnregisterHotKey([IntPtr]::Zero, 7) | Out-Null
+            $script:appId = $script:main
+        }
+        $window = [IntPtr][long]$script:window
+        [OpenBoardTests.Window]::ShowWindowAsync($window, 6) | Out-Null
+        Until 'Mugen to be minimized' { [OpenBoardTests.Window]::IsIconic($window) } | Out-Null
+        try {
+            Press 0x11, 0x12, 0x20
+            Until 'the Quick Add window' { Test-Window 'Quick Add' } | Out-Null
+            $script:appId = 'Quick Add'
+            Wait 'quick-add-line'
+            Set-UiValue 'quick-add-line' 'Noted elsewhere #WEB'
+            Wait 'quick-add-chip-project'
+            Shot 'quick-add-any-app'
+            Ui focus 'quick-add-line' | Out-Null
+            Press 0x0D
+            Until 'the Quick Add window to close' { -not (Test-Window 'Quick Add') } | Out-Null
+            if (@(Agent search 'Noted elsewhere').Count -ne 1) { throw 'the item is not in the store' }
+            if (-not [OpenBoardTests.Window]::IsIconic($window)) { throw 'Mugen came forward' }
+        } finally {
+            $script:appId = $script:main
+            [OpenBoardTests.Window]::ShowWindowAsync($window, 3) | Out-Null
         }
     }
 

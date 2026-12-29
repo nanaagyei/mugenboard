@@ -50,6 +50,7 @@ extension AppModel {
         task.kind = draft.kind
         task.priority = draft.priority
         task.dueDate = draft.dueDate
+        task.repeatRule = task.status == .done ? nil : draft.repeatRule
         task.commitId = draft.commitID
         task.commitDate = draft.commitDate
         task.moduleId = draft.moduleID
@@ -100,6 +101,7 @@ extension AppModel {
         edited.kind = draft.kind
         edited.priority = draft.priority
         edited.dueDate = draft.dueDate
+        edited.repeatRule = draft.repeatRule
         edited.commitId = draft.commitID
         edited.commitDate = draft.commitDate
         edited.moduleId = draft.moduleID

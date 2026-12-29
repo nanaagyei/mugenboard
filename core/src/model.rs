@@ -323,6 +323,12 @@ pub struct TaskItem {
     /// Calendar date as `YYYY-MM-DD`, with no time zone.
     #[serde(default)]
     pub due_date: Option<String>,
+    #[serde(default)]
+    pub repeat_rule: Option<String>,
+    #[serde(default)]
+    pub repeat_anchor: Option<u8>,
+    #[serde(default)]
+    pub repeat_source: Option<String>,
     pub sort_order: i64,
     pub created_at: i64,
     #[serde(default)]

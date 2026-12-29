@@ -45,6 +45,7 @@ public sealed class TaskPanel
     private readonly ComboBox parent = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
+    private readonly DropDownButton repeat = new();
     private readonly ComboBox remind = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TimePicker remindAt = new TimePicker { Width = 180, HorizontalAlignment = HorizontalAlignment.Left }.Narrow();
     private readonly FrameworkElement remindRow;
@@ -247,6 +248,7 @@ public sealed class TaskPanel
         // An icon, like the clear button beside it: the date keeps its room in a narrow panel.
         var today = Ui.IconButton("\uE8D1", "Due today", () => due.Date = Day.TodayOffset(), 14)
             .Id("panel-today", "Set due date to today");
+        repeat.Id("panel-repeat");
         clearDue = Ui.IconButton("", "No due date", () => due.Date = null, 10).Id("panel-clear-due");
         var copy = Ui.IconButton("", "Copy ID", () =>
         {
@@ -265,6 +267,7 @@ public sealed class TaskPanel
             Property("Priority", "", priority),
             Property("Labels", "", labels),
             Property("Due date", "", Ui.Columns("*,auto,auto", due, today, clearDue)),
+            Property("Repeat", "", repeat),
             remindRow,
             Property("Module", "", module),
             assigneeRow = Property("Assignee", "\uE77B", assignee),
@@ -548,6 +551,9 @@ public sealed class TaskPanel
                 parent.Items.Add(item);
                 parent.SelectedItem = item;
             }
+            repeat.Content = task.RepeatRule ?? "Never";
+            repeat.IsEnabled = task.Status != TaskStatus.Done;
+            repeat.Flyout = Parts.RepeatMenu(Model.Store, task.RepeatRule, rule => Model.Save(task with { RepeatRule = rule }, task));
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
             remindRow.Visibility = task.DueDate is null || task.Status == TaskStatus.Done ? Visibility.Collapsed : Visibility.Visible;

@@ -16,7 +16,8 @@
 //! method or argument the bridge doesn't know.
 //!
 //! Methods starting with `hub_` are the connector hub's, those with `github_` the GitHub hub's, and
-//! those with `agent_` the agent hub's, and those with `share_` the sharing hub's. Any call that can take a while goes through `job_start` with
+//! those with `agent_` the agent hub's, those with `share_` the sharing hub's, and those with `quick_`
+//! Quick Add's. Any call that can take a while goes through `job_start` with
 //! `{"method", "args"}` instead, which answers at once ([`jobs`]).
 
 use std::ffi::{CStr, CString, c_char};
@@ -35,6 +36,7 @@ use crate::model::{
 };
 use crate::people::{Member, Profile};
 use crate::picture::note_gist;
+use crate::quick;
 use crate::share::app::{SharingHub, read_sharing_link, sharing_warning};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
@@ -112,6 +114,8 @@ impl Core {
             answer(agent_call(&self.agents, op, args))
         } else if let Some(op) = method.strip_prefix("share_") {
             answer(share_call(&self.sharing, op, args))
+        } else if let Some(op) = method.strip_prefix("quick_") {
+            answer(quick_call(&self.store, op, args))
         } else {
             call(&self.store, method, args)
         }
@@ -409,6 +413,29 @@ fn agent_call(h: &AgentHub, op: &str, args: &Value) -> Result<Result<Value, Core
     })
 }
 
+/// Quick Add. `read` says what a line means and on which `day`; `add` takes the same line, day, and
+/// `literal` (the byte offsets of the words kept as text) and saves exactly that, after midnight too.
+fn quick_call(store: &Arc<ProjectStore>, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
+    let a = Args(args);
+    let line: String = a.get("line")?;
+    let literal: Vec<usize> = a.get("literal")?;
+    Ok(match op {
+        "read" => {
+            let day = quick::today();
+            quick::parse(store, &line, &day, &literal).map(|draft| {
+                let mut read = json!(draft);
+                read["day"] = json!(day);
+                read
+            })
+        }
+        "add" => {
+            let (day, top): (String, bool) = (a.get("day")?, a.get("top")?);
+            quick::parse(store, &line, &day, &literal).and_then(|draft| quick::create_at(store, draft, top))
+        }
+        _ => return Err(format!("Unknown quick add operation '{op}'.")),
+    })
+}
+
 fn answer(result: Result<Result<Value, CoreError>, String>) -> Value {
     match result {
         Ok(Ok(value)) => json!({ "ok": value }),
@@ -433,7 +460,9 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "project_repository" => to_json(store.project_repository(a.get("project_id")?).map(Option::unwrap_or_default)),
         "set_project_repository" => to_json(store.set_project_repository(a.get("project_id")?, a.get("path")?)),
         "commit_details" => to_json(store.commit_details(a.get("project_id")?, a.get("id")?)),
-        "update_task_preserving_commit" => to_json(store.update_task_fields(a.get("task")?, false)),
+        "update_task_preserving_commit" => {
+            to_json(store.update_task_fields(a.get("task")?, false, args["task"].get("repeat_rule").is_some()))
+        }
         "set_task_commit" => {
             let base: TaskItem = a.get("task")?;
             let mut edited = base.clone();
@@ -551,7 +580,11 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
             // Older clients (including the Windows UI) do not serialize commit fields.
             // Omission preserves the stored reference; explicit null still unlinks it.
             let update_commit = args.get("task").and_then(|task| task.get("commit_id")).is_some();
-            to_json(store.update_task_fields(a.get::<TaskItem>("task")?, update_commit))
+            to_json(store.update_task_fields(
+                a.get::<TaskItem>("task")?,
+                update_commit,
+                args["task"].get("repeat_rule").is_some(),
+            ))
         }
         "update_task_from" => to_json(store.update_task_from(a.get::<TaskItem>("base")?, a.get::<TaskItem>("task")?)),
         "move_task" => to_json(store.move_task(a.get("id")?, a.get("lane_id")?, a.get("index")?)),
@@ -578,6 +611,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
         "open_subtasks" => to_json(store.open_subtasks(a.get("task_id")?)),
         "close_subtasks" => to_json(store.close_subtasks(a.get("task_id")?)),
+        "repeat_choices" => to_json(Ok(crate::repeat::repeat_choices(a.optional("current")?))),
         "open_steps" => to_json(Ok(crate::checklist::open_steps(a.get("notes")?))),
         "subtask_from_step" => to_json(store.subtask_from_step(
             a.get("task_id")?,
@@ -730,6 +764,59 @@ mod tests {
     fn ok(answer: Value) -> Value {
         assert!(answer.get("error").is_none(), "unexpected error: {answer}");
         answer["ok"].clone()
+    }
+    #[test]
+    fn repeat_menu_and_old_editors() {
+        let s = ProjectStore::open(":memory:".into()).unwrap();
+        let p = s.create_project("Web".into()).unwrap();
+        let lane = s.lanes(p.id).unwrap().remove(1);
+        let mut task = s.create_task(lane.id, "Water".into(), false).unwrap();
+        let choices = ok(call(&s, "repeat_choices", &json!({"current":"weekly:mon"})));
+        assert!(choices.as_array().unwrap().iter().any(|c| c["rule"] == "weekly:mon,thu"));
+        task.repeat_rule = Some("daily".into());
+        let mut saved = ok(call(&s, "update_task_preserving_commit", &json!({"task":task})));
+        saved.as_object_mut().unwrap().remove("repeat_rule");
+        let kept = ok(call(&s, "update_task", &json!({"task":saved})));
+        assert_eq!(kept["repeat_rule"], "daily");
+        saved["repeat_rule"] = Value::Null;
+        assert!(ok(call(&s, "update_task", &json!({"task":saved})))["repeat_rule"].is_null());
+    }
+
+    #[test]
+    fn quick_add_saves_what_it_showed_as_the_app() {
+        let handle = StoreHandle::open(IN_MEMORY.to_string()).unwrap();
+        let project = ok(handle.call("create_project", &json!({ "name": "Website" })));
+        let id = &project["id"];
+        ok(handle.call("create_label", &json!({ "project_id": id, "name": "Bug", "color": "red" })));
+        let key = project["key"].as_str().unwrap();
+        let line = format!("🧑‍💻 Fix today tomorrow !high *bug #{key}");
+        let kept = [line.find("tomorrow").unwrap()];
+
+        let read = ok(handle.call("quick_read", &json!({ "line": line, "literal": kept })));
+        assert_eq!((&read["title"], &read["project"]), (&json!("🧑‍💻 Fix tomorrow"), &json!(key)));
+        assert_eq!((&read["due"], &read["day"]), (&json!(quick::today()), &json!(quick::today())));
+
+        // The day it was read counts, not the one it's saved on.
+        let add = |line: &str, top: bool| {
+            handle.call("quick_add", &json!({ "line": line, "day": "2027-01-04", "literal": kept, "top": top }))
+        };
+        let task = ok(add(&line, false))["task"].clone();
+        assert_eq!((&task["title"], &task["due"]), (&json!("🧑‍💻 Fix tomorrow"), &json!("2027-01-04")));
+        assert_eq!((&task["priority"], &task["labels"]), (&json!("high"), &json!(["Bug"])));
+        ok(add("First", true));
+        let store = &handle.core.store;
+        let mut tasks = store.tasks(id.as_str().unwrap().into()).unwrap();
+        tasks.sort_by_key(|task| task.sort_order);
+        assert_eq!(tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(), ["First", "🧑‍💻 Fix tomorrow"]);
+        for task in tasks {
+            let history = store.task_history(task.id).unwrap();
+            assert!(!history.is_empty() && history.iter().all(|change| change.actor.is_empty()));
+        }
+
+        assert_eq!(add("#NO", false)["error"]["kind"], Value::Null, "an unknown key is a title");
+        assert_eq!(add("today", false)["error"]["kind"], "invalid_input");
+        assert_eq!(handle.call("quick_read", &json!({ "line": "a" }))["error"]["kind"], "bad_call");
+        assert_eq!(handle.call("quick_look", &json!({ "line": "a", "literal": [] }))["error"]["kind"], "bad_call");
     }
 
     #[test]

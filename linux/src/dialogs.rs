@@ -360,6 +360,17 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     }
     let due = DueField::new(editing.as_ref().and_then(|t| t.due_date.as_deref()), Leaving::Keep, |_| {});
     body.append(&field("Due date", &due.row));
+    let (repeat, rule) = crate::due::repeat(editing.as_ref().and_then(|t| t.repeat_rule.clone()), |_| {});
+    if editing.as_ref().is_none_or(|t| t.status != TaskStatus::Done) {
+        body.append(&field("Repeat", &repeat));
+    }
+    if editing.is_none() {
+        let open = lanes.iter().map(|l| l.status != TaskStatus::Done).collect::<Vec<_>>();
+        let update =
+            move |menu: &gtk::DropDown| repeat.set_sensitive(open.get(menu.selected() as usize) == Some(&true));
+        update(&lane_menu);
+        lane_menu.connect_selected_notify(update);
+    }
     if let Some(task) = &editing {
         title.set_text(&task.title);
         notes.buffer().set_text(&task.notes);
@@ -392,6 +403,11 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
                 at => (at as usize).checked_sub(1).and_then(|i| modules.get(i)).map(|m| m.id.clone()),
             },
             due_date,
+            repeat_rule: if editing.is_none() && lane.status == TaskStatus::Done {
+                None
+            } else {
+                rule.borrow().clone()
+            },
             ..base.clone()
         };
         let mut task = base.clone();
@@ -402,11 +418,6 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
                 None if editing.is_some() => return,
                 None => {}
             }
-        }
-        if lane.id != base.lane_id
-            && let Some(moved) = a.act(a.store.move_task(task.id.clone(), lane.id.clone(), 0))
-        {
-            task = moved;
         }
         let chosen: Vec<String> =
             label_checks.iter().filter(|(_, check)| check.is_active()).map(|(id, _)| id.clone()).collect();
@@ -422,6 +433,11 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
             && let Some(assigned) = a.act(a.store.set_assignee(task.id.clone(), person))
         {
             task = assigned;
+        }
+        if lane.id != base.lane_id
+            && let Some(moved) = a.act(a.store.move_task(task.id.clone(), lane.id.clone(), 0))
+        {
+            task = moved;
         }
         let keep_filter = {
             let s = a.st.borrow();
