@@ -10,7 +10,8 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::git::{self, GitRoute};
 use super::invite::Link;
-use super::sync::{Engine, Report};
+use super::relay::{self, RelayRoute};
+use super::sync::{Engine, Report, Route};
 use super::{Asking, StorageKey};
 use crate::connector::{Connectors, Secrets};
 use crate::error::CoreError;
@@ -19,10 +20,51 @@ use crate::store::ProjectStore;
 
 /// Said wherever people share, until a specialist has reviewed it (`proposals/0001-sharing-keys.md`).
 pub const NOT_REVIEWED: &str = "The encryption hasn't been reviewed by a specialist yet. Don't share anything that \
-                                would do harm if someone who can open the repository could read it.";
+                                would do harm if someone who can open the repository or relay could read it.";
 
-/// Says which way an address is for: there will be others than Git.
+/// Says which way an address is for.
 const GIT: &str = "git:";
+const RELAY: &str = "relay:";
+
+/// Where a project is to be stored.
+#[derive(Clone, Copy)]
+pub enum Place<'a> {
+    /// The address of a repository.
+    Git(&'a str),
+    /// The address of a relay, and its password for new projects, which isn't kept.
+    Relay(&'a str, &'a str),
+}
+
+/// The way a project travels.
+enum Way {
+    Git(GitRoute),
+    Relay(Box<RelayRoute>),
+}
+
+impl Way {
+    fn route(&self) -> &dyn Route {
+        match self {
+            Self::Git(route) => route,
+            Self::Relay(route) => &**route,
+        }
+    }
+
+    /// The address with the way in front, as it's kept here.
+    fn address(&self) -> String {
+        match self {
+            Self::Git(route) => format!("{GIT}{}", route.address()),
+            Self::Relay(route) => format!("{RELAY}{}", route.address()),
+        }
+    }
+
+    /// The same for an invitation. A relay has many projects, so it says which.
+    fn address_for(&self, number: &str) -> String {
+        match self {
+            Self::Git(_) => self.address(),
+            Self::Relay(_) => relay::with_number(&self.address(), number),
+        }
+    }
+}
 
 pub(crate) fn create_table(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
@@ -69,24 +111,52 @@ impl ShareHub {
         StorageKey::load(&self.secrets)
     }
 
-    fn route(&self, store: &ProjectStore, number: &str) -> Result<GitRoute, CoreError> {
-        let saved: Option<String> = store
-            .connection()
-            .query_row("SELECT address FROM share_route WHERE number = ?1", [number], |row| row.get(0))
-            .optional()?;
+    fn way(&self, store: &ProjectStore, number: &str, storage: &StorageKey) -> Result<Way, CoreError> {
+        let saved = store.share_address_of(number)?;
         let saved = saved.ok_or_else(|| CoreError::invalid("Mugen doesn't know where this project is stored."))?;
-        GitRoute::open(&self.folder, git_address(&saved)?)
+        if let Some(address) = saved.strip_prefix(RELAY) {
+            let request = store.share_request(number)?;
+            let route = RelayRoute::open(address, store.share_keys(number, storage)?, request)?;
+            return Ok(Way::Relay(Box::new(route)));
+        }
+        Ok(Way::Git(GitRoute::open(&self.folder, git_address(&saved)?)?))
+    }
+
+    /// Something that waits for news of a project, when it's on a relay.
+    pub(super) fn listener(
+        &self,
+        store: &ProjectStore,
+        number: &str,
+        storage: &StorageKey,
+    ) -> Result<Option<RelayRoute>, CoreError> {
+        let is_relay = store.share_address_of(number)?.is_some_and(|address| address.starts_with(RELAY));
+        if !is_relay {
+            return Ok(None);
+        }
+        Ok(match self.way(store, number, storage)? {
+            Way::Relay(route) => Some(*route),
+            Way::Git(_) => None,
+        })
+    }
+
+    /// Removes what the way keeps here. What's stored for the others stays.
+    fn forget(&self, address: Option<String>) -> Result<(), CoreError> {
+        match address.as_deref().and_then(|address| address.strip_prefix(GIT)) {
+            Some(address) => GitRoute::open(&self.folder, address)?.forget(),
+            None => Ok(()),
+        }
     }
 
     fn engine<T>(
         &self,
         store: &ProjectStore,
         project_id: &str,
-        work: impl FnOnce(&Engine, &GitRoute) -> Result<T, CoreError>,
+        work: impl FnOnce(&Engine, &Way) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let shared = store.sharing(project_id)?.ok_or_else(|| CoreError::invalid("This project isn't shared."))?;
-        let (route, storage) = (self.route(store, &shared.number)?, self.storage()?);
-        work(&Engine { store, storage: &storage, route: &route, number: shared.number }, &route)
+        let storage = self.storage()?;
+        let way = self.way(store, &shared.number, &storage)?;
+        work(&Engine { store, storage: &storage, route: way.route(), number: shared.number }, &way)
     }
 
     /// Refuses a repository on GitHub that everyone can see. Not being able to tell is no reason to
@@ -101,26 +171,55 @@ impl ShareHub {
         Ok(())
     }
 
-    /// Shares a project through an empty repository.
-    pub fn start(&self, store: &ProjectStore, project_id: &str, address: &str) -> Result<Report, CoreError> {
-        let address = git::checked_address(address)?;
-        self.refuse_public(&address)?;
-        let route = GitRoute::open_empty(&self.folder, &address)?;
+    /// Shares a project through an empty repository, or a relay.
+    pub fn start(&self, store: &ProjectStore, project_id: &str, place: Place) -> Result<Report, CoreError> {
+        // Whatever can be known to fail does before there are any keys.
+        enum Checked<'a> {
+            Git(GitRoute),
+            Relay(&'a str, &'a str),
+        }
+        let checked = match place {
+            Place::Git(address) => {
+                let address = git::checked_address(address)?;
+                self.refuse_public(&address)?;
+                Checked::Git(GitRoute::open_empty(&self.folder, &address)?)
+            }
+            Place::Relay(address, password) => {
+                relay::try_out(&relay::checked_address(address)?, password)?;
+                Checked::Relay(address, password)
+            }
+        };
         let storage = self.storage()?;
         let number = store.share_start(project_id, &storage)?.number;
-        remember(store, &number, &address)?;
-        let done = Engine { store, storage: &storage, route: &route, number }.round();
+        let way = match checked {
+            Checked::Git(route) => Ok(Way::Git(route)),
+            Checked::Relay(address, password) => {
+                let keys = store.share_keys(&number, &storage);
+                keys.and_then(|keys| RelayRoute::create(address, keys, password))
+                    .map(|route| Way::Relay(Box::new(route)))
+            }
+        };
+        let way = way.or_else(|error| store.share_stop(project_id).and(Err(error)))?;
+        remember(store, &number, &way.address())?;
+        let done = Engine { store, storage: &storage, route: way.route(), number: number.clone() }.round();
         if done.is_err() {
             // Nobody else is in yet, so it can start again from nothing.
             store.share_stop(project_id)?;
-            route.forget()?;
+            match way {
+                Way::Git(route) => route.forget()?,
+                // It may never have been made, or can't be reached right now.
+                Way::Relay(route) => drop(route.remove(&number)),
+            }
         }
         done
     }
 
-    /// Whether a project can be shared through this repository. Nothing is written there.
-    pub fn check(&self, store: &ProjectStore, address: &str) -> Result<(), CoreError> {
-        let address = git::checked_address(address)?;
+    /// Whether a project can be shared there. Nothing is written.
+    pub fn check(&self, store: &ProjectStore, place: Place) -> Result<(), CoreError> {
+        let address = match place {
+            Place::Git(address) => git::checked_address(address)?,
+            Place::Relay(address, password) => return relay::try_out(&relay::checked_address(address)?, password),
+        };
         // Its copy here is the one that project uses.
         let sql = "SELECT EXISTS (SELECT 1 FROM share_route WHERE address = ?1)";
         if store.connection().query_row(sql, [format!("{GIT}{address}")], |row| row.get(0))? {
@@ -132,22 +231,35 @@ impl ShareHub {
 
     /// Makes a link that lets one person ask to join.
     pub fn invite(&self, store: &ProjectStore, project_id: &str, person: Option<String>) -> Result<String, CoreError> {
-        self.engine(store, project_id, |engine, route| {
-            self.refuse_public(route.address())?;
-            engine.invite(&format!("{GIT}{}", route.address()), person)
+        self.engine(store, project_id, |engine, way| {
+            if let Way::Git(route) = way {
+                self.refuse_public(route.address())?;
+            }
+            engine.invite(&way.address_for(&engine.number), person)
         })
     }
 
     /// Asks to join with a link. The project arrives with a sync after someone let this computer in.
     pub fn join(&self, store: &ProjectStore, link: &str) -> Result<Asked, CoreError> {
         let about = Link::read(link)?;
-        let address = git::checked_address(git_address(&about.address)?)?;
-        let (route, storage) = (GitRoute::open(&self.folder, &address)?, self.storage()?);
+        let (address, number) = match about.address.strip_prefix(RELAY) {
+            Some(address) => relay::without_number(address),
+            None => (git_address(&about.address)?, ""),
+        };
+        let way = if about.address.starts_with(RELAY) {
+            Way::Relay(Box::new(RelayRoute::invited(address, about.signer())?))
+        } else {
+            Way::Git(GitRoute::open(&self.folder, &git::checked_address(address)?)?)
+        };
+        let storage = self.storage()?;
         // Remembered before anything is sent, so the project can still arrive if this stops halfway.
-        let (engine, code) = Engine::join(store, &storage, &route, "", link, |number| {
-            remember(store, number, &address)?;
+        let (engine, code) = Engine::join(store, &storage, way.route(), number, link, |number| {
+            remember(store, number, &way.address())?;
             let sql = "INSERT OR REPLACE INTO share_asked (number, project, inviter) VALUES (?1, ?2, ?3)";
             store.connection().execute(sql, [number, &about.project, &about.from])?;
+            if let Way::Relay(route) = &way {
+                route.becomes(store.share_keys(number, &storage)?, store.share_request(number)?);
+            }
             Ok(())
         })?;
         Ok(Asked { number: engine.number, code })
@@ -165,8 +277,8 @@ impl ShareHub {
         storage: &StorageKey,
         number: &str,
     ) -> Result<Vec<Asking>, CoreError> {
-        let route = self.route(store, number)?;
-        Engine { store, storage, route: &route, number: number.into() }.asking()
+        let way = self.way(store, number, storage)?;
+        Engine { store, storage, route: way.route(), number: number.into() }.asking()
     }
 
     pub fn asking(&self, store: &ProjectStore, project_id: &str) -> Result<Vec<Asking>, CoreError> {
@@ -211,11 +323,16 @@ impl ShareHub {
 
     /// Leaves the project: the others hear of it, and the copy here is this person's own from now on.
     pub fn leave(&self, store: &ProjectStore, project_id: &str) -> Result<(), CoreError> {
-        self.engine(store, project_id, |engine, _| {
+        self.engine(store, project_id, |engine, way| {
             let shared = store.sharing(project_id)?;
-            match shared.and_then(|shared| shared.me.filter(|_| shared.people.len() > 1)) {
-                Some(me) => engine.remove_person(&me),
-                None => Ok(()),
+            match (shared.and_then(|shared| shared.me.filter(|_| shared.people.len() > 1)), way) {
+                (Some(me), _) => engine.remove_person(&me),
+                // Nobody is left to read it. If it can't be reached, whoever runs it can remove it.
+                (None, Way::Relay(route)) => {
+                    let _ = route.remove(&engine.number);
+                    Ok(())
+                }
+                (None, Way::Git(_)) => Ok(()),
             }
         })?;
         self.stop_here(store, project_id)
@@ -225,29 +342,41 @@ impl ShareHub {
     /// gone, they were removed, or something doesn't add up.
     pub fn stop_here(&self, store: &ProjectStore, project_id: &str) -> Result<(), CoreError> {
         let shared = store.sharing(project_id)?.ok_or_else(|| CoreError::invalid("This project isn't shared."))?;
-        let route = self.route(store, &shared.number);
+        let address = store.share_address_of(&shared.number)?;
         store.share_stop(project_id)?;
-        route.map_or(Ok(()), GitRoute::forget)
+        self.forget(address)
     }
 
     /// Takes back a request to join.
     pub fn forget_request(&self, store: &ProjectStore, number: &str) -> Result<(), CoreError> {
-        let route = self.route(store, number);
+        let address = store.share_address_of(number)?;
         store.share_forget_request(number)?;
-        route.map_or(Ok(()), GitRoute::forget)
+        self.forget(address)
     }
 
     /// Sends and gets everything for one project, by its number.
     pub fn sync(&self, store: &ProjectStore, storage: &StorageKey, number: &str) -> Result<Report, CoreError> {
-        let route = self.route(store, number).inspect_err(|error| {
+        let way = self.way(store, number, storage).inspect_err(|error| {
             // A round keeps what stopped it; this one never began.
             let _ = store.share_trouble(number, &error.to_string());
         })?;
-        Engine { store, storage, route: &route, number: number.into() }.round()
+        Engine { store, storage, route: way.route(), number: number.into() }.round()
     }
 }
 
 impl ProjectStore {
+    /// Where a shared project is stored, with the way in front.
+    fn share_address_of(&self, number: &str) -> Result<Option<String>, CoreError> {
+        let conn = self.connection();
+        let mut saved = conn.prepare_cached("SELECT address FROM share_route WHERE number = ?1")?;
+        Ok(saved.query_row([number], |row| row.get(0)).optional()?)
+    }
+
+    /// The address for people, and whether it's a relay.
+    pub(super) fn share_stored_at(&self, number: &str) -> Result<Option<(String, bool)>, CoreError> {
+        Ok(self.share_address_of(number)?.map(|address| shown_address(&address)))
+    }
+
     /// Every shared project here by its number, those that haven't arrived yet included.
     pub fn shared_numbers(&self) -> Result<Vec<String>, CoreError> {
         let conn = self.connection();
@@ -256,9 +385,18 @@ impl ProjectStore {
     }
 }
 
+/// Without the way in front, and whether that is a relay.
+pub(super) fn shown_address(address: &str) -> (String, bool) {
+    match address.strip_prefix(RELAY) {
+        Some(address) => (relay::without_number(address).0.into(), true),
+        None => (address.split_once(':').map_or(address, |(_, address)| address).into(), false),
+    }
+}
+
+/// `address` with the way in front.
 fn remember(store: &ProjectStore, number: &str, address: &str) -> Result<(), CoreError> {
     let sql = "INSERT OR REPLACE INTO share_route (number, address) VALUES (?1, ?2)";
-    store.connection().execute(sql, [number, &format!("{GIT}{address}")])?;
+    store.connection().execute(sql, [number, address])?;
     Ok(())
 }
 

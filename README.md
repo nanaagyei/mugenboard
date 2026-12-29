@@ -61,6 +61,8 @@ is a file you own.
 
 - **Share a project** through a private Git repository of yours. Its changes are encrypted before they leave
   your computer, and only the people you let in can read them. Attached files up to 10 MB go along. **new**
+- **Or through a relay**, [a small server you run yourself](relay/README.md). People then need only your
+  invitation, and changes arrive within seconds. It can't read them either. **new**
 - **Assign items, comment, and mention** people with `@`. The Inbox shows what is for you, and the Activity
   page what changed since you last looked. **new**
 - A board you use alone shows none of this.
@@ -156,7 +158,7 @@ online only for what you turn on:
 | When you | It talks to |
 | --- | --- |
 | connect GitHub | GitHub, about the repositories you link |
-| share a project | the Git repository you chose, with encrypted changes |
+| share a project | the Git repository or relay you chose, with encrypted changes |
 | allow update checks | GitHub, once a day, with nothing about you |
 | turn on a connector | whatever that connector is for |
 

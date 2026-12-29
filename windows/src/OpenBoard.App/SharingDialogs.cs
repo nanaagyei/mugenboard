@@ -153,7 +153,7 @@ internal sealed class SharingFrame
     }
 }
 
-/// Sharing a project: its repository, inviting, letting in, joining, leaving, and what two people both
+/// Sharing a project: where it's stored, inviting, letting in, joining, leaving, and what two people both
 /// changed. Opening a link never joins by itself.
 internal static class SharingDialogs
 {
@@ -187,53 +187,88 @@ internal static class SharingDialogs
         return field;
     }
 
-    /// Your name and the repository, the check, what everyone will see, and the first invitation.
+    /// Where a project is to be stored, as typed. Only a relay has a password.
+    private sealed record Place(string Address, string? Password = null);
+
+    /// Your name and where it's stored, the check, what everyone will see, and the first invitation.
     private static ContentDialog Share(AppModel model, Project project)
     {
         var frame = new SharingFrame(model, "share-dialog");
-        Choose("");
+        Choose(new(""));
         return frame.Dialog;
 
         FrameworkElement Step(int number, params UIElement?[] rest) =>
             Ui.Column(12, rest.Prepend(Ui.Caption($"Step {number} of 4").Id($"share-step-{number}")).ToArray());
 
-        void Choose(string typed)
+        void Choose(Place typed)
         {
+            var isRelay = typed.Password is not null;
             TextBox? name = null;
             TextBox address = null!;
+            PasswordBox password = null!;
             if (model.Profile.Name.Length == 0) name = Field("share-name", "Your name", "", "What others see", Go);
-            address = Field("share-address", "Repository", typed, "https://… or git@example.org:team/board.git", Go);
+            address = isRelay ? Field("share-relay", "Relay", typed.Address, "https://relay.example.org", Go)
+                : Field("share-address", "Repository", typed.Address, "https://… or git@example.org:team/board.git", Go);
+            password = new PasswordBox { Header = "Password", Password = typed.Password ?? "", PlaceholderText = "Whoever runs the relay has it" }
+                .Id("share-password", "Password");
+            password.KeyDown += (_, e) =>
+            {
+                if (e.Key != VirtualKey.Enter) return;
+                e.Handled = true;
+                Go();
+            };
+            // Neither address is of use to the other, so nothing typed is kept.
+            var ways = new SelectorBar();
+            ways.Items.Add(new SelectorBarItem { Text = "Git repository" }.Id("share-way-git"));
+            ways.Items.Add(new SelectorBarItem { Text = "Relay" }.Id("share-way-relay"));
+            ways.SelectedItem = ways.Items[isRelay ? 1 : 0];
+            ways.SelectionChanged += (_, _) =>
+            {
+                var wantsRelay = ways.SelectedItem == ways.Items[1];
+                if (wantsRelay != isRelay) Choose(new("", wantsRelay ? "" : null));
+            };
             frame.Show($"Share {project.Name}", Step(1,
-                Ui.BodyStrong("Choose a private repository"),
-                Ui.Text("The project travels through a Git repository that you and the people you invite can write to. Make a new, empty, private one for it. What’s stored there is encrypted.", wrap: true),
+                Ui.BodyStrong("Choose where it’s stored"),
+                ways,
+                Ui.Text(isRelay
+                    ? "The project travels through a relay, a small server that you or someone you know runs. It passes everything on and can read none of it."
+                    : "The project travels through a Git repository that you and the people you invite can write to. Make a new, empty, private one for it. What’s stored there is encrypted.", wrap: true),
                 name, address,
-                Ui.Button("New Repository on GitHub…", () => GitHubParts.OpenPage(SharingParts.NewRepository)).Id("share-new-repository")),
+                isRelay ? password : null,
+                isRelay ? SharingParts.Aside("People you invite don’t need the password.")
+                    : Ui.Button("New Repository on GitHub…", () => GitHubParts.OpenPage(SharingParts.NewRepository)).Id("share-new-repository")),
                 "Continue", Go);
 
             void Go()
             {
-                var wanted = address.Text.Trim();
+                var wanted = new Place(address.Text.Trim(), isRelay ? password.Password.Trim() : null);
                 if (name is not null && model.ProblemSavingName(name.Text) is { } wrong) frame.Say(wrong);
-                else if (wanted.Length == 0) frame.Say("Enter the repository’s address.");
+                else if (wanted.Address.Length == 0) frame.Say(isRelay ? "Enter the relay’s address." : "Enter the repository’s address.");
+                else if (wanted.Password is "") frame.Say("Enter the relay’s password for new projects.");
                 else _ = Check(wanted);
             }
         }
 
-        async Task Check(string address)
+        async Task Check(Place place)
         {
-            if (await frame.Run("Asking the repository, with your own Git sign-in…", () => model.Sharing.Check(address))) Explain(address);
+            var isFine = place.Password is { } password
+                ? await frame.Run("Asking the relay…", () => model.Sharing.CheckRelay(place.Address, password))
+                : await frame.Run("Asking the repository, with your own Git sign-in…", () => model.Sharing.Check(place.Address));
+            if (isFine) Explain(place);
         }
 
-        void Explain(string address) => frame.Show($"Share {project.Name}", Step(3,
+        void Explain(Place place) => frame.Show($"Share {project.Name}", Step(3,
             Ui.BodyStrong("What will be shared"),
             Ui.Text(model.Sharing.WhatIsShared(project.Id), wrap: true).Id("share-what"),
-            SharingParts.Aside($"Stored in {address}"),
+            SharingParts.Aside($"Stored in {place.Address}"),
             SharingParts.Warning(model)),
-            "Share Project", () => _ = Send(address), "Back", () => Choose(address));
+            "Share Project", () => _ = Send(place), "Back", () => Choose(place));
 
-        async Task Send(string address)
+        async Task Send(Place place)
         {
-            if (await frame.Run("Encrypting and sending the project…", () => model.Sharing.Share(project.Id, address))) Done();
+            var isDone = await frame.Run("Encrypting and sending the project…", () => place.Password is { } password
+                ? model.Sharing.ShareRelay(project.Id, place.Address, password) : model.Sharing.Share(project.Id, place.Address));
+            if (isDone) Done();
         }
 
         void Done() => frame.Show($"{project.Name} Is Shared", Step(4,
@@ -258,7 +293,8 @@ internal static class SharingDialogs
             shown.GotFocus += (_, _) => shown.SelectAll();
             frame.Show(title, Ui.Column(12,
                 Ui.Text(forMe ? "Open this link in Mugen on your other computer. It works once, within 7 days."
-                    : "Send this link to one person. It works once, within 7 days. They also need access to the repository: add them there.", wrap: true),
+                    : "Send this link to one person. It works once, within 7 days."
+                        + (model.Sharing.IsOnRelay(project.Id) ? "" : " They also need access to the repository: add them there."), wrap: true),
                 shown,
                 SharingParts.Aside(forMe
                     ? "When you open it there, you get a code. Compare it with the one here, then let that computer in under People. The link isn’t shown again."
@@ -425,7 +461,7 @@ internal static class SharingDialogs
     private static ContentDialog Leave(AppModel model, Project project)
     {
         var frame = new SharingFrame(model, "leave-dialog", 560);
-        if (model.Sharing.People(project.Id) is { } people) Ask(LeaveQuestion.Of(project.Name, people, model.Sharing.Of(project.Id)?.IsOut ?? false));
+        if (model.Sharing.People(project.Id) is { } people) Ask(LeaveQuestion.Of(project.Name, people, model.Sharing.Of(project.Id)?.IsOut ?? false, model.Sharing.IsOnRelay(project.Id)));
         else frame.Show("This Project Isn’t Shared", new Grid(), close: "OK");
         return frame.Dialog;
 

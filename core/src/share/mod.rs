@@ -8,7 +8,7 @@
 //! - `chain` is the member list, `batch` a batch of changes on its way, `invite` how people join.
 //! - `keys` keeps this computer's keys, and `circle` puts all of it together for `ProjectStore`.
 //!
-//! - `sync` sends and gets, over any `Route`; `git` is the first one.
+//! - `sync` sends and gets, over any `Route`: `git`, or `relay` with `wire` for how its requests are signed.
 //! - `files` carries attachments, beside the changes that name them.
 //! - `clash` remembers that two people changed the same thing, until someone has looked at both.
 //! - `hub` is what a person does, `watch` syncs by itself, and `app` is what the screens call.
@@ -27,9 +27,11 @@ mod git;
 pub mod hub;
 mod invite;
 mod keys;
+mod relay;
 mod scope;
 mod sync;
 mod watch;
+mod wire;
 
 pub use circle::{Asked, Asking, Invitation, OpenInvitation, Received, SharedPerson, Sharing, Started};
 pub(crate) use circle::{check_typed_in, create_tables as create_circle_tables, is_shared};

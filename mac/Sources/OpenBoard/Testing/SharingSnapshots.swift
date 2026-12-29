@@ -54,10 +54,11 @@ extension SnapshotRunner {
         let request = SharingRequest(name: "Esi Boateng", code: "R4TB-9WQC", person: nil, contested: false, expired: false)
         let clash = SharingClash(field: "title", who: "Ben Osei", mine: task.title, theirs: "\(task.title), on every page",
                                  mineCounts: true)
-        let address = "git@example.org:ama/board.git"
+        let address = SharePlace(address: "git@example.org:ama/board.git")
 
         let sheets: [(String, SharingSheet)] = [
             ("choose", .share(project)),
+            ("choose-relay", .share(project, place: SharePlace(address: "https://relay.example.org", password: ""))),
             ("checking", .share(project, at: .checking(address))),
             ("explain", .share(project, at: .explain(address))),
             ("shared", .share(project, at: .shared)),

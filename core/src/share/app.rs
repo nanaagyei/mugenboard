@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::hub::{NOT_REVIEWED, ShareHub};
+use super::hub::{NOT_REVIEWED, Place, ShareHub, shown_address};
 use super::invite;
 use super::sync::{Status, is_offline};
 use super::watch::{Requests, ShareWatcher};
@@ -98,8 +98,16 @@ pub struct SharingLink {
     /// Both can be empty.
     pub project: String,
     pub from: String,
-    /// The repository.
+    /// The repository or relay.
     pub address: String,
+}
+
+/// Where a shared project is stored.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+pub struct SharingPlace {
+    pub address: String,
+    /// A relay asks nobody for access of their own; a repository does.
+    pub is_relay: bool,
 }
 
 /// Something two people changed at the same time.
@@ -124,8 +132,8 @@ pub fn sharing_warning() -> String {
 #[uniffi::export]
 pub fn read_sharing_link(link: &str) -> Result<SharingLink, CoreError> {
     let link = invite::Link::read(link)?;
-    let address = link.address.split_once(':').map_or(link.address.as_str(), |(_, address)| address);
-    Ok(SharingLink { address: address.into(), project: link.project, from: link.from })
+    let (address, _) = shown_address(&link.address);
+    Ok(SharingLink { address, project: link.project, from: link.from })
 }
 
 #[derive(uniffi::Object)]
@@ -264,8 +272,16 @@ impl SharingHub {
         };
         Ok(format!(
             "Everyone you invite sees this whole project: {what}. They see none of your other projects. Attached files \
-             go along, up to 10 MB each, and stay in the repository even after someone removes them."
+             go along, up to 10 MB each, and stay where the project is stored even after someone removes \
+             them."
         ))
+    }
+
+    /// Where a project is stored. Nothing when it isn't shared.
+    pub fn place(&self, project_id: String) -> Result<Option<SharingPlace>, CoreError> {
+        let Some(shared) = self.store.sharing(&project_id)? else { return Ok(None) };
+        let place = self.store.share_stored_at(&shared.number)?;
+        Ok(place.map(|(address, is_relay)| SharingPlace { address, is_relay }))
     }
 
     pub fn clashes(&self, task_id: String) -> Result<Vec<SharingClash>, CoreError> {
@@ -286,16 +302,26 @@ impl SharingHub {
         self.store.share_settle(&task_id, &field, swap)
     }
 
-    // Off the main thread from here: these run Git, and read the password store.
+    // Off the main thread from here: these run Git or ask a relay, and read the password store.
 
     /// Whether a project can be shared through this repository: it's there, private, empty, and this
     /// computer may write to it.
     pub fn check(&self, address: String) -> Result<(), CoreError> {
-        self.hub.check(&*self.own_store()?, &address)
+        self.hub.check(&*self.own_store()?, Place::Git(&address))
+    }
+
+    /// The same for a relay: it's there, the password is right, and there is room.
+    pub fn check_relay(&self, address: String, password: String) -> Result<(), CoreError> {
+        self.hub.check(&*self.own_store()?, Place::Relay(&address, &password))
     }
 
     pub fn share(&self, project_id: String, address: String) -> Result<(), CoreError> {
-        self.hub.start(&*self.own_store()?, &project_id, &address).map(|_| ())
+        self.hub.start(&*self.own_store()?, &project_id, Place::Git(&address)).map(|_| ())
+    }
+
+    /// Through a relay. The password is only for making the project there, and isn't kept.
+    pub fn share_relay(&self, project_id: String, address: String, password: String) -> Result<(), CoreError> {
+        self.hub.start(&*self.own_store()?, &project_id, Place::Relay(&address, &password)).map(|_| ())
     }
 
     /// A link for one person, or for another computer of the person here.

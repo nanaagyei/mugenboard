@@ -413,5 +413,20 @@ public class SharingTests
         Assert.Equal("Leave and Remove", Asked(false, me, other with { IsOwner = true }).Remove);
         Assert.True(Asked(true, me, other).OnlyHere);
         Assert.Throws<CoreException>(() => { using var temp = new TempStore(); temp.Model().Sharing.ReadLink("mugen://nothing"); });
+        Assert.Contains("repository", Asked(false, me).Detail);
+        Assert.EndsWith("removed from the relay.", LeaveQuestion.Of("Launch", new() { People = new() { me } }, isOut: false, isOnRelay: true).Detail);
+    }
+
+    [Fact]
+    public async Task ARelayIsAskedOnlyInPrivate()
+    {
+        using TempStore here = new();
+        var ama = Person(here, "Ama");
+        var project = here.Store.CreateProject("Launch");
+        var error = await Assert.ThrowsAsync<CoreException>(() => ama.Sharing.CheckRelay("http://relay.example.invalid", "a password"));
+        Assert.Contains("https://", error.UserMessage);
+        await Assert.ThrowsAsync<CoreException>(() => ama.Sharing.ShareRelay(project.Id, "http://relay.example.invalid", "a password"));
+        Assert.False(ama.Sharing.IsOnRelay(project.Id));
+        Assert.Null(ama.Sharing.Of(project.Id));
     }
 }

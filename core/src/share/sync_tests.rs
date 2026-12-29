@@ -742,8 +742,14 @@ fn one_engine_at_a_time() {
     let first = engine(&ama, &key, &route, &number);
     let held = first.lock(false).unwrap();
     assert!(engine(&again, &key, &route, &number).round().is_err());
-    drop(held);
-    engine(&again, &key, &route, &number).round().unwrap();
+    // Someone presses Let In just as the app syncs by itself: it takes its turn.
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(PATIENCE / 4);
+            drop(held);
+        });
+        engine(&again, &key, &route, &number).round().unwrap();
+    });
 }
 
 #[test]
