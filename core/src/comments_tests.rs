@@ -304,7 +304,7 @@ fn comments_are_in_the_export_and_what_was_read_is_not() {
     say(&ben, &task, "@Ama hello");
     get(&ama, &ben);
     let file = ama.export_json().unwrap();
-    assert!(file.contains("\"version\": 18"));
+    assert!(file.contains("\"version\": 19"));
     let other = person("Ama");
     other.import_json(file, ImportMode::Replace).unwrap();
     assert_eq!(texts(&other, &task), ["Ben: @Ama hello"]);

@@ -49,6 +49,27 @@ final class BoardMoveWriterTests: XCTestCase {
         XCTAssertEqual(try store.tasks(projectId: project.id), before)
     }
 
+    @MainActor func testRepeatAfterBoardDrop() async throws {
+        let store = try ProjectStore.open(path: ":memory:")
+        let project = try store.createProject(name: "Regression")
+        let lanes = try store.lanes(projectId: project.id)
+        let source = try XCTUnwrap(lanes.first { $0.status == .todo })
+        let target = try XCTUnwrap(lanes.first { $0.status == .done })
+        var task = try store.createTask(laneId: source.id, title: "Check", atTop: false)
+        task.repeatRule = "daily"
+        _ = try store.updateTask(task: task)
+        let suite = "Mugen-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(store: store, storePath: ":memory:", defaults: defaults)
+        model.destination = .project(project.id)
+        let revision = model.taskRevision
+        let result = try await BoardMoveWriter(store: store).move(task.id, to: target.id, at: 0).get()
+        model.acceptBoardMove(result, ifUnchangedSince: revision)
+        XCTAssertEqual(model.tasks(in: source).first?.repeatRule, "daily")
+        XCTAssertNil(model.tasks(in: target).first?.repeatRule)
+    }
+
     @MainActor func testPublishingMovePreservesOtherEdits() async throws {
         let store = try ProjectStore.open(path: ":memory:")
         let project = try store.createProject(name: "Regression")

@@ -78,13 +78,57 @@ fn insert(
     old: &Value,
     new: &Value,
 ) -> Result<(), CoreError> {
+    insert_with_clock(conn, target, op, field, old, new, false)
+}
+
+// An occurrence can be created independently by two devices. Its initial values
+// are defaults, below every ordinary edit, even one made before the other
+// device finished. Shift only these field clocks back 50 years. This keeps
+// their order and uniqueness without exposing the feed's sequence numbers.
+// The feed's real timestamp, author and the device's edit clock are unchanged.
+pub(crate) fn record_occurrence(conn: &Connection, task: &crate::TaskItem) -> Result<(), CoreError> {
+    let target = Target { entity: "task", id: &task.id, project_id: &task.project_id };
+    let mut row = fields(task)?;
+    row.remove("label_ids");
+    insert_with_clock(conn, &target, "create", "", &Value::Null, &Value::Object(row), true)?;
+    if !task.label_ids.is_empty() {
+        insert_with_clock(conn, &target, "set", "label_ids", &json!([]), &json!(task.label_ids), true)?;
+    }
+    if let Some(id) = &task.assignee_id {
+        insert_with_clock(
+            conn,
+            &Target { entity: "assignee", ..target },
+            "set",
+            "member_id",
+            &Value::Null,
+            &json!(id),
+            true,
+        )?;
+    }
+    Ok(())
+}
+
+fn insert_with_clock(
+    conn: &Connection,
+    target: &Target,
+    op: &str,
+    field: &str,
+    old: &Value,
+    new: &Value,
+    initial: bool,
+) -> Result<(), CoreError> {
     let Some(actor) = actor(conn) else { return Ok(()) };
     // A person can join the project with this change, which comes first then. A new project is the
     // exception: elsewhere nobody can be in it before it's there.
     let is_new_project = target.entity == "project" && op == "create";
     let author = if is_new_project { None } else { people::author(conn, target.project_id, &actor)? };
     let device = db::device_id(conn)?;
-    let clock = db::next_clock(conn)?;
+    let mut clock = db::next_clock(conn)?;
+    if initial {
+        let mut seed = crate::clock::Clock::parse(&clock).ok_or_else(|| CoreError::invalid("Invalid edit clock."))?;
+        seed.wall = (seed.wall - 50 * 365 * 86_400_000).max(0);
+        clock = seed.to_string();
+    }
     conn.prepare_cached(
         "INSERT INTO change_feed (clock, at, device, actor, entity, entity_id, project_id, op, field, old, new)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",

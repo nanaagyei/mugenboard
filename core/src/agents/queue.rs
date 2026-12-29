@@ -524,6 +524,9 @@ fn opened(
 
 /// Whether nothing stands in the way of this task, and where its branch starts.
 fn ready(store: &ProjectStore, desk: &impl Desk, task: &TaskItem, run: Option<&AgentRun>) -> Result<Base, CoreError> {
+    if crate::repeat::future(task, &crate::quick::today()) {
+        return Ok(Base::Wait("Waits for its due date.".into()));
+    }
     if task.agent_session.holds() {
         return Ok(Base::Wait(format!("{} holds it.", task.agent)));
     }

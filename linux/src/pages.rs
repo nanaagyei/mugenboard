@@ -214,6 +214,11 @@ fn chips(app: &A, s: &State, task: &TaskItem, on_card: bool) -> Vec<(gtk::Box, i
     if task.project_id == s.pid {
         chips.extend(github_chip(s.issues.get(&task.id), s.pulls.get(&task.id)));
     }
+    if let Some(rule) = &task.repeat_rule {
+        let chip = ui::chip(None, "↻", "");
+        chip.0.set_tooltip_text(Some(&format!("Repeat · {rule}")));
+        chips.push(chip);
+    }
     if let Some(due) = task.due_date.as_ref().filter(|_| s.show[2]) {
         let class = if is_overdue(task, &ui::today()) { "overdue" } else { "" };
         chips.push(ui::chip(Some(ui::glyph(Glyph::Icon("calendar"), 12)), &ui::due_text(due), class));

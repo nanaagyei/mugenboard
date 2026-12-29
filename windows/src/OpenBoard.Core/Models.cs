@@ -181,6 +181,7 @@ public sealed record TaskItem
     public TaskStatus Status { get; set; }
     public Priority Priority { get; set; }
     public string? DueDate { get; set; }
+    public string? RepeatRule { get; set; }
     public long SortOrder { get; set; }
     public long CreatedAt { get; set; }
     public long? CompletedAt { get; set; }
@@ -212,6 +213,7 @@ public sealed record TaskItem
         && Status == other.Status
         && Priority == other.Priority
         && DueDate == other.DueDate
+        && RepeatRule == other.RepeatRule
         && SortOrder == other.SortOrder
         && CreatedAt == other.CreatedAt
         && CompletedAt == other.CompletedAt
@@ -325,3 +327,5 @@ public static class Json
 
     public static T Copy<T>(T value) => Read<T>(Write(value));
 }
+
+public sealed record RepeatChoice(string Title, string? Rule);

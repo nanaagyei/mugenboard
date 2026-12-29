@@ -500,3 +500,15 @@ fn dies_and_ends_the_same(at: usize, after: bool) {
     let starts = log.iter().filter(|line| line.starts_with("start")).count();
     assert!((11..=12).contains(&starts), "({at}, {after}): {log:?}");
 }
+
+#[test]
+fn a_future_repeat_waits_even_when_already_queued() {
+    let board = Board::new(&["future", "ready"]);
+    let mut t = board.store().task(board.id("future")).unwrap().unwrap();
+    t.due_date = Some("9999-01-01".into());
+    t.repeat_rule = Some("daily".into());
+    board.store().update_task(t).unwrap();
+    go(&board.store()).unwrap();
+    board.steps(1);
+    assert_eq!(board.log(), ["start ready"]);
+}

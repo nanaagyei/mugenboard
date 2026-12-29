@@ -234,6 +234,9 @@ struct TaskDetailView: View {
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
                         }
+                        if task.status != .done {
+                            PropertyRow("Repeat", symbol: "repeat") { RepeatMenu(rule: $draft.repeatRule) }
+                        }
                         if model.canBeReminded(of: task) {
                             PropertyRow("Remind me", symbol: "bell") { ReminderControl(model: model, task: task) }
                         }
