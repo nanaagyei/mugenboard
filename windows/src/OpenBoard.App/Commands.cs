@@ -92,6 +92,7 @@ public static class Commands
         var file = new List<AppCommand?>
         {
             C("new-task", "New Work Item…", "", VirtualKey.N, Ctrl, Always, () => model.BeginNewTask()),
+            C("quick-add", "Quick Add…", "\uE765", VirtualKey.Space, CtrlShift, Always, model.BeginQuickAdd),
             C("new-project", "New Project…", "", VirtualKey.N, CtrlShift, Always, model.BeginNewProject),
             null,
             C("join", "Join a Shared Project…", PersonParts.Glyph, VirtualKey.J, CtrlAlt, Always, () => model.SharingSheet = new SharingSheet.Join("")),
