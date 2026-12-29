@@ -938,7 +938,7 @@ enum MarkdownStyler {
         for match in link.matches(in: raw, range: content) where outsideCode(match.range) {
             let label = match.range(at: 1)
             let target = (raw as NSString).substring(with: match.range(at: 2))
-            if let url = URL(string: target) {
+            if let url = WebLink.inNotes(target) {
                 storage.addAttribute(.link, value: url, range: absolute(label))
             }
             storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: absolute(label))
