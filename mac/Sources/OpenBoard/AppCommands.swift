@@ -281,6 +281,14 @@ struct AppCommands: Commands {
             Button("Add Link…") { if let model, let selectedTask { model.taskAddingLink = selectedTask } }
                 .keyboardShortcut("l")
                 .disabled(selectedTask == nil)
+            Button("Add Subtask…") { if let model, let selectedTask { model.beginSubtask(of: selectedTask) } }
+                .keyboardShortcut("j")
+                .disabled(selectedTask == nil)
+            Button(selectedTask?.parentId == nil ? "Set Parent…" : "Change Parent…") {
+                if let model, let selectedTask { model.chooseParent(of: selectedTask) }
+            }
+            .keyboardShortcut("p", modifiers: [.command, .control])
+            .disabled(selectedTask == nil)
             Button("Attach File…") { if let model, let selectedTask { model.chooseAttachments(for: selectedTask) } }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(selectedTask == nil)

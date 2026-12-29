@@ -134,6 +134,7 @@ enum SnapshotRunner {
         await checkSavedLongNotes(model: model, window: window)
         await checkPanelNotesFill(model: model, window: window, output: output)
         await checkItemLinks(model: model, window: window, output: output)
+        await checkSubtasks(model: model, window: window, output: output)
 
         await setUpConnectors(model: model, window: window, output: output)
         await captureGitHub(model: model, window: window, output: output)
@@ -1681,6 +1682,53 @@ enum SnapshotRunner {
         let cleaned = model.links(for: blocked.id).isEmpty && !model.isBlocked(blocked.id)
         if !cleaned { failures += 1 }
         log("LINKS blocked=true unblockedAfterDone=\(unblockedAfterDone) cleaned=\(cleaned)")
+    }
+
+    /// ⌘J opens the panel at its subtask field, and the parent's card counts them. Logs a `SUBTASKS` line and
+    /// saves `subtasks-*.png` (the parent), `subtask-*.png` (one of its parts), and `set-parent-*.png`.
+    private static func checkSubtasks(model: AppModel, window: NSWindow, output: URL) async {
+        guard let project = model.projects.first else { return }
+        model.destination = .project(project.id)
+        model.projectTab = .workItems
+        guard let parent = firstInProgressTask(in: model) else { return fail("SUBTASKS missing a sample task") }
+        model.selectedTaskID = parent.id
+        try? await Task.sleep(for: .milliseconds(600))
+        press("j", [.command])
+        try? await Task.sleep(for: .milliseconds(1200))
+        let field = window.firstResponder as? NSTextView
+        let isInField = field?.isFieldEditor == true
+        if isInField, let field {
+            field.insertText("Draw the first sketch", replacementRange: field.selectedRange())
+            field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        model.addSubtask(to: parent, title: "Ask two people to try it")
+        let added = model.subtasks(of: parent)
+        if let first = added.first { model.setStatus(.done, of: first) }
+        let count = model.subtaskCounts[parent.id]
+        check(isInField && added.count == 2 && count == SubtaskCount(done: 1, total: 2),
+              "SUBTASKS ⌘J -> caret in the field \(isInField), \(added.count) subtasks, \(count?.done ?? 0) done")
+        func shoot(_ name: String) async {
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(800))
+                capture(window, to: output.appending(path: "\(name)-\(mode).png"))
+            }
+            NSApp.appearance = NSAppearance(named: .aqua)
+        }
+        await shoot("subtasks")
+        if let last = added.last {
+            model.selectedTaskID = last.id
+            await shoot("subtask")
+            await captureSheets(window: window, output: output) {
+                model.chooseParent(of: last)
+            } dismiss: {
+                model.taskAddingLink = nil
+            } name: { "set-parent-\($0)" }
+        }
+        model.selectedTaskID = nil
+        for subtask in added { model.deleteTask(subtask) }
+        try? await Task.sleep(for: .milliseconds(300))
     }
 
     private static func captureHistoryActor(model: AppModel, window: NSWindow, output: URL) async {

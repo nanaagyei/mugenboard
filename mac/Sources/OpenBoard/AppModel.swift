@@ -119,7 +119,14 @@ final class AppModel {
     private(set) var profile = Profile(name: "", color: "blue", icon: "")
     /// Tasks of the selected project, or of every active project on Home.
     private(set) var tasks: [TaskItem] = []
-    private var tasksByLane: [String: [TaskItem]] = [:]
+    private var tasksByLane: [String: [TaskItem]] = [:] {
+        didSet {
+            let counts = SubtaskCount.byParent(tasks)
+            if counts != subtaskCounts { subtaskCounts = counts }
+        }
+    }
+    /// Subtasks of the loaded tasks, by parent. Every card asks, so they're counted once per change.
+    private(set) var subtaskCounts: [String: SubtaskCount] = [:]
     @ObservationIgnored private(set) var taskRevision: UInt64 = 0
     /// Bumped by every reload. Lookups for a project that isn't open read the store directly, which
     /// SwiftUI can't watch, so they read this too and their views redraw when the data changes.
@@ -266,8 +273,12 @@ final class AppModel {
         didSet { if taskDraft != nil { opened(.newTask) } }
     }
     var taskAddingLink: TaskItem? {
-        didSet { if taskAddingLink != nil { opened(.addLink) } }
+        didSet { if taskAddingLink != nil { opened(.addLink) } else { isChoosingParent = false } }
     }
+    /// The link sheet opens at "Part of".
+    var isChoosingParent = false
+    /// The task panel should put the caret in its subtask field.
+    var isAskedForSubtask = false
     /// The project being set up on the sidebar's New Project page. Saved only by Create.
     var projectDraft: Project?
     /// Whether the key on the New Project page was typed rather than suggested from the name.

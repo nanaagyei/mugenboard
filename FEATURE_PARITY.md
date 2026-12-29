@@ -27,14 +27,14 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 140 | 11 | 15 | 166 |
+| macOS | 141 | 11 | 14 | 166 |
 | Windows | 137 | 22 | 7 | 166 |
 | Linux | 77 | 55 | 34 | 166 |
 
 Headline gaps:
 
 - **macOS** is the most complete GUI (connectors, GitHub, agents, and sharing all have screens;
-  notes with drawn diagrams and tables like Linux). It has no subtasks or first-run welcome yet. Board
+  notes with drawn diagrams and tables like Linux). It has no first-run welcome yet. Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
@@ -185,7 +185,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Parent and child work items | ❌ | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ❌ |
+| Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ❌ |
 | Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
