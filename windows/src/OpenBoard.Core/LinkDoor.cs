@@ -36,23 +36,43 @@ public sealed class LinkDoor : IDisposable
             {
                 await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync(stop.Token);
-                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                patience.CancelAfter(Patience);
-                if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) continue;
-                opened(link);
-                await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
+                // One pipe for every caller: Windows refuses a new one until the last caller has let go
+                // of the old one, and whoever calls meanwhile would find nobody.
+                while (true)
+                {
+                    await pipe.WaitForConnectionAsync(stop.Token);
+                    await Answer(pipe, opened);
+                    pipe.Disconnect();
+                }
             }
             catch (OperationCanceledException)
             {
-                // Someone who said nothing in time, or the window is closing.
+                // The window is closing.
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                // Another window of the same board listens, or whoever called has gone.
+                // Another window of the same board listens.
                 try { await Task.Delay(TimeSpan.FromSeconds(1), stop.Token); }
                 catch (OperationCanceledException) { }
             }
+        }
+    }
+
+    private async Task Answer(NamedPipeServerStream pipe, Action<string> opened)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        patience.CancelAfter(Patience);
+        try
+        {
+            if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) return;
+            opened(link);
+            await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
+            // The answer is lost if the pipe closes before it's read. The caller hangs up once it has it.
+            _ = await pipe.ReadAsync(new byte[1], patience.Token);
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException)
+        {
+            // Whoever called has gone, or said nothing in time.
         }
     }
 
