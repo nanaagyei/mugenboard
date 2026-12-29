@@ -207,7 +207,8 @@ internal sealed class PeopleDialog
         Ui.Item(person.IsOwner ? "No Longer an Owner" : "Make an Owner",
             () => _ = Tell("Telling the others…", () => model.Sharing.SetOwner(project.Id, member.Id, !person.IsOwner)), id: "person-owner"),
         Ui.Item("Remove…", () => Later(() => Dialogs.ConfirmInline(at, $"Remove {member.Name}?",
-            $"{member.Name} keeps what’s already on their computer, but gets nothing new. Their open work items become unassigned. Take away their access to the repository too.",
+            $"{member.Name} keeps what’s already on their computer, but gets nothing new. Their open work items become unassigned."
+                + (model.Sharing.IsOnRelay(project.Id) ? "" : " Take away their access to the repository too."),
             "Remove", () => _ = Tell("Removing them and changing the key…", () => model.Sharing.Remove(project.Id, member.Id)))), id: "person-remove"),
     };
 

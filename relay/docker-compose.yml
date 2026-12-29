@@ -1,0 +1,35 @@
+# See README.md. Settings come from a file named `.env` beside this one.
+name: mugen-relay
+
+services:
+  relay:
+    image: mugen-relay
+    build:
+      context: ..
+      dockerfile: relay/Dockerfile
+    environment:
+      MUGEN_RELAY_PASSWORD: ${MUGEN_RELAY_PASSWORD:?Set it in .env, see README.md}
+      MUGEN_RELAY_PROJECTS: ${MUGEN_RELAY_PROJECTS:-}
+      MUGEN_RELAY_PROJECT_MB: ${MUGEN_RELAY_PROJECT_MB:-}
+      MUGEN_RELAY_TOTAL_MB: ${MUGEN_RELAY_TOTAL_MB:-}
+    # Only this computer reaches it. The rest of the world comes through HTTPS.
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["data:/data"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # `docker compose --profile https up -d` starts this too: it gets a certificate by itself.
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    command: caddy reverse-proxy --from ${RELAY_DOMAIN:-localhost} --to relay:8787
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    restart: unless-stopped
+
+volumes:
+  data:
+  certificates:

@@ -307,7 +307,7 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
 }
 
 /// Runs `op` (a method without its `share_`) on the sharing hub the Mac app uses through UniFFI. From
-/// `check` on they run Git and read the password store: `job_start` is for those. No key comes out; the
+/// `check` on they run Git or ask a relay, and read the password store: `job_start` is for those. No key comes out; the
 /// link of an invitation does, since a person passes it on.
 fn share_call(h: &SharingHub, op: &str, args: &Value) -> Result<Result<Value, CoreError>, String> {
     let a = Args(args);
@@ -324,10 +324,13 @@ fn share_call(h: &SharingHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "people" => to_json(h.people(project()?)),
         "requests" => to_json(h.requests(project()?)),
         "what_is_shared" => to_json(h.what_is_shared(project()?)),
+        "place" => to_json(h.place(project()?)),
         "clashes" => to_json(h.clashes(a.get("task_id")?)),
         "settle_clash" => h.settle_clash(a.get("task_id")?, a.get("field")?, a.get("swap")?).map(|_| json!(true)),
         "check" => h.check(a.get("address")?).map(|_| json!(true)),
         "share" => h.share(project()?, a.get("address")?).map(|_| json!(true)),
+        "check_relay" => h.check_relay(a.get("address")?, a.get("password")?).map(|_| json!(true)),
+        "share_relay" => h.share_relay(project()?, a.get("address")?, a.get("password")?).map(|_| json!(true)),
         "invite" => to_json(h.invite(project()?, a.get("for_me")?)),
         "cancel_invitation" => h.cancel_invitation(project()?, a.get("invitation")?).map(|_| json!(true)),
         "join" => to_json(h.join(a.get("link")?)),

@@ -1,5 +1,5 @@
-//! Sharing a project: choosing its repository, inviting, letting in, joining, and leaving. The core's
-//! `SharingHub` does the work; what needs Git runs on another thread, and the window it was asked
+//! Sharing a project: choosing its repository or relay, inviting, letting in, joining, and leaving. The core's
+//! `SharingHub` does the work; what needs Git or the network runs on another thread, and the window it was asked
 //! from shows the progress and what went wrong. Opening a link never joins by itself.
 
 use std::cell::Cell;
@@ -102,7 +102,15 @@ fn save_name(app: &A, name: &str) -> Result<(), String> {
 
 // ---- sharing ----
 
-/// Share Project: your name and the repository, the check, what everyone will see, and the first
+/// Where a project is to be stored, as typed.
+#[derive(Clone, Default)]
+struct Place {
+    address: String,
+    /// The relay's, for new projects. A repository has none.
+    password: Option<String>,
+}
+
+/// Share Project: your name and where it's stored, the check, what everyone will see, and the first
 /// invitation.
 struct Share {
     app: A,
@@ -123,7 +131,7 @@ pub fn share(app: &A, parent: Option<&gtk::Window>, project: &Project) {
     body.append(&slot);
     clear_on_close(&window, &slot);
     let this = Rc::new(Share { app: app.clone(), project: project.clone(), window: window.clone(), slot });
-    this.choose("", None);
+    this.choose(Place::default(), None);
     window.present();
 }
 
@@ -134,14 +142,42 @@ impl Share {
         self.slot.append(&ui::lbl(title, "strong"));
     }
 
-    fn choose(self: &Rc<Self>, address: &str, problem: Option<&str>) {
-        self.step(1, "Choose a private repository");
-        self.slot.append(&ui::wrapped(
+    /// Git repository or relay, on top of the first step. Changing it keeps nothing typed: neither
+    /// address is of use to the other.
+    fn ways(self: &Rc<Self>, is_relay: bool) -> gtk::Box {
+        let tabs = ui::hbox(0);
+        tabs.add_css_class("ob-tabs");
+        tabs.set_homogeneous(true);
+        for (title, relay) in [("Git Repository", false), ("Relay", true)] {
+            let this = self.clone();
+            let password = relay.then(String::new);
+            let tab = gtk::Button::with_label(title);
+            tab.set_hexpand(true);
+            if relay == is_relay {
+                tab.add_css_class("ob-on");
+            }
+            tab.connect_clicked(move |_| {
+                if relay != is_relay {
+                    this.choose(Place { address: String::new(), password: password.clone() }, None);
+                }
+            });
+            tabs.append(&tab);
+        }
+        tabs
+    }
+
+    fn choose(self: &Rc<Self>, place: Place, problem: Option<&str>) {
+        let is_relay = place.password.is_some();
+        self.step(1, "Choose where it’s stored");
+        self.slot.append(&self.ways(is_relay));
+        let text = if is_relay {
+            "The project travels through a relay, a small server that you or someone you know runs. It passes \
+             everything on and can read none of it."
+        } else {
             "The project travels through a Git repository that you and the people you invite can write to. Make a \
-             new, empty, private one for it. What’s stored there is encrypted.",
-            "",
-            WIDE,
-        ));
+             new, empty, private one for it. What’s stored there is encrypted."
+        };
+        self.slot.append(&ui::wrapped(text, "", WIDE));
         let name = gtk::Entry::new();
         name.set_placeholder_text(Some("What others see"));
         let has_name = !self.app.st.borrow().profile.name.is_empty();
@@ -151,79 +187,104 @@ impl Share {
             self.slot.append(&field("Your name", &name));
         }
         let entry = gtk::Entry::new();
-        entry.set_text(address);
-        entry.set_placeholder_text(Some("https://… or git@example.org:team/board.git"));
-        self.slot.append(&field("Repository", &entry));
+        entry.set_text(&place.address);
+        let password = gtk::PasswordEntry::builder()
+            .placeholder_text("Whoever runs the relay has it")
+            .show_peek_icon(true)
+            .build();
+        if let Some(typed) = &place.password {
+            entry.set_placeholder_text(Some("https://relay.example.org"));
+            password.set_text(typed);
+            self.slot.append(&field("Relay", &entry));
+            self.slot.append(&field("Password", &password));
+            self.slot.append(&ui::wrapped("People you invite don’t need the password.", "dim small", WIDE));
+        } else {
+            entry.set_placeholder_text(Some("https://… or git@example.org:team/board.git"));
+            self.slot.append(&field("Repository", &entry));
+        }
         if let Some(problem) = problem {
             self.slot.append(&ui::wrapped(problem, "problem", WIDE));
         }
-        let weak = self.window.downgrade();
-        let new = ui::text_button("New Repository on GitHub…", "pill", move || {
-            if let Some(window) = weak.upgrade() {
-                open_page(&window, NEW_REPOSITORY);
-            }
-        });
-        let (this, field) = (self.clone(), entry.clone());
+        let (this, field, secret) = (self.clone(), entry.clone(), password.clone());
         let go = Rc::new(move || {
             let address = field.text().trim().to_string();
-            if address.is_empty() {
+            let place = Place { address, password: is_relay.then(|| secret.text().trim().to_string()) };
+            if place.address.is_empty() {
                 field.grab_focus();
+            } else if place.password.as_ref().is_some_and(String::is_empty) {
+                secret.grab_focus();
             } else if let Err(error) = save_name(&this.app, &name.text()) {
-                this.choose(&address, Some(&error));
+                this.choose(place, Some(&error));
             } else {
-                this.check(address);
+                this.check(place);
             }
         });
-        let on_enter = go.clone();
+        let (on_enter, also) = (go.clone(), go.clone());
         entry.connect_activate(move |_| on_enter());
-        self.slot.append(&actions(vec![
-            new,
-            close(&self.window),
-            ui::text_button("Continue", "pill primary", move || go()),
-        ]));
+        password.connect_activate(move |_| also());
+        let mut row = vec![close(&self.window), ui::text_button("Continue", "pill primary", move || go())];
+        if !is_relay {
+            let weak = self.window.downgrade();
+            let new = ui::text_button("New Repository on GitHub…", "pill", move || {
+                if let Some(window) = weak.upgrade() {
+                    open_page(&window, NEW_REPOSITORY);
+                }
+            });
+            row.insert(0, new);
+        }
+        self.slot.append(&actions(row));
         entry.grab_focus();
     }
 
-    fn check(self: &Rc<Self>, address: String) {
+    fn check(self: &Rc<Self>, place: Place) {
         self.step(2, "Checking that it works");
-        self.slot.append(&waiting("Asking the repository, with your own Git sign-in…"));
-        let (this, asked) = (self.clone(), address.clone());
+        self.slot.append(&waiting(match place.password {
+            Some(_) => "Asking the relay…",
+            None => "Asking the repository, with your own Git sign-in…",
+        }));
+        let (this, asked) = (self.clone(), place.clone());
         work(
             &self.app,
-            move |hub| hub.check(asked),
+            move |hub| match asked.password {
+                Some(password) => hub.check_relay(asked.address, password),
+                None => hub.check(asked.address),
+            },
             move |answer| match answer {
                 _ if !is_open(&this.window) => {}
-                Ok(()) => this.say(address),
-                Err(error) => this.choose(&address, Some(&error)),
+                Ok(()) => this.say(place),
+                Err(error) => this.choose(place, Some(&error)),
             },
         );
     }
 
-    fn say(self: &Rc<Self>, address: String) {
+    fn say(self: &Rc<Self>, place: Place) {
         self.step(3, "What will be shared");
         let what = self.app.sharing.what_is_shared(self.project.id.clone()).unwrap_or_default();
         self.slot.append(&ui::wrapped(&what, "", WIDE));
-        self.slot.append(&ui::wrapped(&format!("Stored in {address}"), "dim small", WIDE));
+        self.slot.append(&ui::wrapped(&format!("Stored in {}", place.address), "dim small", WIDE));
         self.slot.append(&warning());
-        let (back, next, at) = (self.clone(), self.clone(), address.clone());
+        let (back, next, at) = (self.clone(), self.clone(), place.clone());
         self.slot.append(&actions(vec![
-            ui::text_button("Back", "pill", move || back.choose(&at, None)),
+            ui::text_button("Back", "pill", move || back.choose(at.clone(), None)),
             close(&self.window),
-            ui::text_button("Share Project", "pill primary", move || next.start(address.clone())),
+            ui::text_button("Share Project", "pill primary", move || next.start(place.clone())),
         ]));
     }
 
-    fn start(self: &Rc<Self>, address: String) {
+    fn start(self: &Rc<Self>, place: Place) {
         self.step(3, "What will be shared");
         self.slot.append(&waiting("Encrypting and sending the project…"));
-        let (this, pid, at) = (self.clone(), self.project.id.clone(), address.clone());
+        let (this, pid, at) = (self.clone(), self.project.id.clone(), place.clone());
         work(
             &self.app,
-            move |hub| hub.share(pid, at),
+            move |hub| match at.password {
+                Some(password) => hub.share_relay(pid, at.address, password),
+                None => hub.share(pid, at.address),
+            },
             move |answer| match answer {
                 _ if !is_open(&this.window) => {}
                 Ok(()) => this.shared(),
-                Err(error) => this.choose(&address, Some(&error)),
+                Err(error) => this.choose(place, Some(&error)),
             },
         );
     }
@@ -252,6 +313,11 @@ impl Share {
     }
 }
 
+/// A relay needs nobody to be given access; a repository does.
+pub(super) fn on_relay(app: &A, project: &str) -> bool {
+    app.sharing.place(project.into()).ok().flatten().is_some_and(|place| place.is_relay)
+}
+
 // ---- inviting ----
 
 /// Makes a link and shows it, once: it isn't kept anywhere.
@@ -266,6 +332,8 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
     clear_on_close(&window, &slot);
     slot.append(&waiting("Making a link…"));
     let (shown, pid) = (window.clone(), project.id.clone());
+    let access =
+        if on_relay(app, &project.id) { "" } else { " They also need access to the repository: add them there." };
     work(
         app,
         move |hub| hub.invite(pid, for_me),
@@ -277,12 +345,11 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
             match answer {
                 Ok(link) => {
                     let text = if for_me {
-                        "Open this link in Mugen on your other computer. It works once, within 7 days."
+                        "Open this link in Mugen on your other computer. It works once, within 7 days.".into()
                     } else {
-                        "Send this link to one person. It works once, within 7 days. They also need access to the \
-                         repository: add them there."
+                        format!("Send this link to one person. It works once, within 7 days.{access}")
                     };
-                    slot.append(&ui::wrapped(text, "", WIDE));
+                    slot.append(&ui::wrapped(&text, "", WIDE));
                     slot.append(&to_copy(&shown, &link, "Copy Link"));
                     let next = if for_me {
                         "When you open it there, you get a code. Compare it with the one here, then let that computer \
@@ -587,6 +654,12 @@ pub fn leave(app: &A, parent: Option<&gtk::Window>, project: &Project) {
             "The others hear that you left, and nothing new arrives here. Keep a private copy, or remove the project \
              from this computer. Coming back takes a new invitation.",
             "Leave and Keep a Copy",
+        )
+    } else if on_relay(app, &project.id) {
+        (
+            format!("Stop sharing {}?", project.name),
+            "Nobody else is in it. The project stays on this computer as your own, and is removed from the relay.",
+            "Stop Sharing",
         )
     } else {
         (

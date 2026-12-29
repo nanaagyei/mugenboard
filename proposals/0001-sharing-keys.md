@@ -160,7 +160,7 @@ One entry does it all: it names who goes, the last batch we accept from each of 
 
 1. Mugen fetches everything first, then writes the entry. If something new was stored meanwhile, it starts over, so "the last batch" is the same for everyone.
 2. Everyone else sends with the new key from then on. A computer that was offline gets the entries in order, also after several removals, and encrypts its waiting changes with the newest key.
-3. On the relay, the person's requests are refused. On the Git route, Mugen reminds the owner to take away repository access too.
+3. On the relay, the person's requests are refused, except for the list up to that entry. On the Git route, Mugen reminds the owner to take away repository access too.
 
 Someone who leaves by themselves would know any key they made. So their entry has none, and the next owner's computer that sees it adds a `key` entry by itself. Until then the person could still read along if they get at the stored files, and the app says so.
 
@@ -240,9 +240,24 @@ The first way to travel is a private repository, on GitHub or anywhere else, wit
 - **History isn't tidied.** Measured with 25,000 changes of 1.5 KB, about a year for five busy people, the repository is 47 MB, and someone who joins gets 29 MB.
 - **A repository everyone can see on GitHub is refused** when a project is shared or someone is invited. If it's made public later, it shows only encrypted files, and how often each computer sends.
 
+## Through a relay
+
+The second way to travel is a small server that someone runs themselves (`relay/`). It stores the same entries, batches, starting copy, requests, and files, and tells whoever waits when something is new. It has no key. It uses the same code as the apps for the member list and signatures, so it can refuse what the others would refuse anyway.
+
+- **Every request is signed** by the computer's key for that project: the method, the path, the time, and the hash of what is sent. So a request can't be changed or sent somewhere else, and an old one is refused after five minutes. Sending one again within that time does nothing new: whatever is stored is recognized.
+- **The relay says what time it has** when a computer's clock is off, and Mugen signs with that. Only someone whose signature is right hears it.
+- **Whoever isn't in a project hears the same as for one that doesn't exist.** So nobody can try numbers to find projects. How long the answer takes is made alike too, by checking a signature either way, but not exactly the same: reading a project's list the first time takes longer.
+- **Someone with a link** can read the member list, signed with the invitation key, and ask to join. The list has only random numbers and public keys. Once the invitation is used or cancelled, that ends.
+- **Someone who was removed** can read the list up to the entry that removed them, so their Mugen can say so. Nothing after it.
+- **A batch or entry based on an old list is refused**, in the same step that would store it.
+- **The password** only lets someone make a project there. It isn't kept in Mugen, isn't in the invitation, and gives no access to any project.
+- **Whoever runs it can delete a project or hold it back**, as with a repository. The last person in a project takes it off the relay when they stop sharing.
+- **A relay set back to an older copy** of its data is noticed: a computer that sent more than the relay has stops sending, and says so. Sharing it again is the way out for now.
+- **HTTPS only**, except to the same computer. It hides from others on the way who asks for which project.
+
 ## The code
 
-All of this is built, with its tests. `mugen share` and the Mac and Linux apps use it:
+All of this is built, with its tests. `mugen share` and the three apps use it:
 
 1. `share/chain.rs`: the member list and its rules, as a pure function from entries to who is in.
 2. `share/keys.rs`: making, storing, and locking keys.
@@ -253,9 +268,10 @@ All of this is built, with its tests. `mugen share` and the Mac and Linux apps u
 7. `share/sync.rs`: the engine, and what a way to travel has to offer.
 8. `share/git.rs`: the Git repository. `share/hub.rs`: what a person does, for the command and the apps.
 9. `share/files.rs`: attached files.
-10. `share/watch.rs`: the sync while an app is open. `share/app.rs`: what the screens show. `share/clash.rs`: two edits that met.
+10. `share/relay.rs`: the relay, seen from a computer. `share/wire.rs`: how its requests are signed. `relay/`: the relay itself.
+11. `share/watch.rs`: the sync while an app is open. `share/app.rs`: what the screens show. `share/clash.rs`: two edits that met.
 
-Before a project is shared, the app tries the repository without leaving anything in it: whether it's there, empty, not public, and may be written to.
+Before a project is shared, the app tries the repository without leaving anything in it: whether it's there, empty, not public, and may be written to. It asks a relay whether the password is right and there is room.
 
 `share/crypto.rs` is the only file that calls the libraries. Start there.
 

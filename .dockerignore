@@ -1,0 +1,6 @@
+# Only relay/Dockerfile builds an image from here.
+*
+!relay/Cargo.toml
+!relay/Cargo.lock
+!relay/src
+!core/src/share
