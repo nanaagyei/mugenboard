@@ -12,16 +12,22 @@ public sealed class LinkDoor : IDisposable
     /// An invitation is far shorter.
     private const int Longest = 8 * 1024;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
+    /// How many callers find someone at once. Windows takes a call for a pipe that listens by itself, so
+    /// one that comes while Mugen is busy, or has another caller, isn't sent away.
+    private const int Doors = 4;
 
     private readonly CancellationTokenSource stop = new();
 
     /// `opened` is called on another thread.
-    public LinkDoor(string storePath, Action<string> opened) => _ = Listen(Name(storePath), opened);
+    public LinkDoor(string storePath, Action<string> opened)
+    {
+        for (var door = 0; door < Doors; door++) _ = Listen(Name(storePath), opened);
+    }
 
     public static bool IsLink(string text) => text.StartsWith("mugen:", StringComparison.OrdinalIgnoreCase);
 
     /// One for each store: a test run and the real board don't hear each other.
-    private static string Name(string storePath)
+    internal static string Name(string storePath)
     {
         var path = Path.GetFullPath(storePath);
         if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
@@ -34,10 +40,8 @@ public sealed class LinkDoor : IDisposable
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, Doors, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                // One pipe for every caller: Windows refuses a new one until the last caller has let go
-                // of the old one, and whoever calls meanwhile would find nobody.
                 while (true)
                 {
                     await pipe.WaitForConnectionAsync(stop.Token);
@@ -100,7 +104,8 @@ public sealed class LinkDoor : IDisposable
             using var patience = new CancellationTokenSource(Patience);
             await using var pipe = new NamedPipeClientStream(".", Name(storePath), PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.ConnectAsync(300, patience.Token);
+            // Only a Mugen that was started with a link waits here, and a busy window can take a moment.
+            await pipe.ConnectAsync(1000, patience.Token);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(link + "\n"), patience.Token);
             return await pipe.ReadAsync(new byte[1], patience.Token) == 1;
         }
