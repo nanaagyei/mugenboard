@@ -816,6 +816,22 @@ public class ModelTests
     }
 
     [Fact]
+    public void AskingToJoinEndsTheWelcome()
+    {
+        using var temp = new TempStore();
+        var settings = AppSettings.InMemory();
+        var fresh = new Onboarding.LaunchProfile(StoreExistedBeforeOpen: false, SettingsExistedBeforeLoad: false, IsSeededTest: false);
+        var model = new AppModel(temp.Store, temp.Path, settings, fresh);
+        // A link that was only opened joins nothing: closing it leads back to the welcome.
+        model.SharingSheet = new SharingSheet.Join("");
+        Assert.True(model.IsShowingWelcome);
+        model.SharingSheet = new SharingSheet.Joining("one");
+        Assert.False(model.IsShowingWelcome);
+        Assert.Equal(new SharingSheet.Joining("one"), model.SharingSheet);
+        Assert.Equal(Onboarding.CurrentVersion, settings.Double(SettingKey.OnboardingVersion));
+    }
+
+    [Fact]
     public void OnboardingClassifiesFreshVsExistingAndRoutesFlows()
     {
         var fresh = new Onboarding.LaunchProfile(StoreExistedBeforeOpen: false, SettingsExistedBeforeLoad: false, IsSeededTest: false);

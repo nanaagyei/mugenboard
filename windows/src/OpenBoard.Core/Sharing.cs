@@ -323,7 +323,12 @@ public sealed partial class AppModel
     public SharingSheet? SharingSheet
     {
         get => sharingSheet;
-        set { if (Set(ref sharingSheet, value) && value is not null) Opened(Presentation.Sharing); }
+        set
+        {
+            // Asking to join is a start too, and the way back to the code is in the sidebar, which the welcome hides.
+            if (value is SharingSheet.Joining && IsShowingWelcome) SkipWelcome();
+            if (Set(ref sharingSheet, value) && value is not null) Opened(Presentation.Sharing);
+        }
     }
 
     public bool IsShared(Project? project) => Sharing.Of(project?.Id) is not null;
