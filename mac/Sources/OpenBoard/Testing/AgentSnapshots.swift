@@ -28,8 +28,8 @@ extension SnapshotRunner {
         model.agents.stopPretending()
     }
 
-    /// Made-up runs on the board, the Agents page, and the task panel. Saves `agent-runs-*.png` and
-    /// logs an `AGENTS` line.
+    /// Made-up runs and a queue on the board, the Agents page, and the task panel. Saves `agent-runs-*.png`,
+    /// `agent-queue-*.png`, and `agent-review-*.png`, and logs `AGENTS` lines.
     static func captureAgentRuns(model: AppModel, window: NSWindow, output: URL) async {
         guard let project = model.projects.first else { return }
         model.destination = .project(project.id)
@@ -64,7 +64,10 @@ extension SnapshotRunner {
             ], checks: [
                 AgentCheck(command: "npm test", state: .passed, output: "12 tests passed", seconds: 9),
                 AgentCheck(command: "npm run lint", state: .failed, output: "index.html: unused class", seconds: 2),
-            ], changedChecks: ["package.json"], uncommitted: 2, taskChanges: [], message: "Move the colors"
+            ], changedChecks: ["package.json"], uncommitted: 2, taskChanges: [
+                AgentDiffLine(kind: .removed, number: 0, text: "Keep the old red for links."),
+                AgentDiffLine(kind: .added, number: 0, text: "Links are blue from now on."),
+            ], message: "Move the colors"
         ), lines: [
             AgentDiffLine(kind: .gap, number: 11, text: ""),
             AgentDiffLine(kind: .same, number: 11, text: "<head>"),
@@ -73,6 +76,17 @@ extension SnapshotRunner {
             AgentDiffLine(kind: .added, number: 13, text: "    <link rel=\"stylesheet\" href=\"css/page.css\">"),
             AgentDiffLine(kind: .same, number: 14, text: "</head>"),
         ])
+        func queued(_ index: Int, _ state: AgentQueueState, _ why: String = "", warning: String = "") -> AgentQueueItem {
+            AgentQueueItem(taskId: tasks[index].id, agent: "claude", state: state, why: why, warning: warning, tries: 0, since: now)
+        }
+        model.agents.pretend(queue: AgentQueue(
+            isGoing: true, paused: "", isServed: true, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1),
+            items: [
+                queued(3, .working),
+                queued(1, .review, warning: "Another run changes site/index.html too."),
+                queued(0, .needsYou, "Its time was up."),
+                queued(2, .waiting, "Waits for \(model.identifier(of: tasks[3]))."),
+            ]))
         press("j", [.command, .shift])
         try? await Task.sleep(for: .milliseconds(600))
         let opened = model.destination == .agents
@@ -83,6 +97,10 @@ extension SnapshotRunner {
             model.destination = .agents
             try? await Task.sleep(for: .milliseconds(600))
             capture(window, to: output.appending(path: "agent-runs-page-\(mode).png"))
+            model.isSidebarVisible = false
+            try? await Task.sleep(for: .milliseconds(700))
+            capture(window, to: output.appending(path: "agent-queue-no-sidebar-\(mode).png"))
+            model.isSidebarVisible = true
             model.open(tasks[1])
             model.agents.isAskedForRuns = true
             try? await Task.sleep(for: .milliseconds(800))
@@ -102,6 +120,17 @@ extension SnapshotRunner {
         } dismiss: {
             model.runBeingReviewed = nil
         } name: { "agent-review-\($0)" }
+        await captureSheets(window: window, output: output) {
+            model.isSettingQueueLimits = true
+        } dismiss: {
+            model.isSettingQueueLimits = false
+        } name: { "agent-queue-limits-\($0)" }
+        // The brief needs a real folder, so this shows what a missing one looks like.
+        await captureSheets(window: window, output: output) {
+            model.tasksBeingQueued = [tasks[2], tasks[3]]
+        } dismiss: {
+            model.tasksBeingQueued = nil
+        } name: { "agent-queue-add-\($0)" }
         model.selectedTaskID = nil
         model.agents.stopPretendingRuns()
     }

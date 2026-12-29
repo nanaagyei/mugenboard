@@ -22,6 +22,7 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             PagerPages(model: model)
+            AgentQueueLine(model: model)
             UpdateCard(model: model)
             SpaceBar(model: model)
         }

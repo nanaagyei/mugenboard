@@ -68,4 +68,68 @@ final class AgentTests: XCTestCase {
         task = try store.claimTask(id: task.id, agent: "codex", claim: nil, force: false)
         XCTAssertNil(AgentModel.current(in: runs, on: task))
     }
+
+    @MainActor func testTheQueueSaysHowItStands() {
+        func queue(_ isGoing: Bool, _ paused: String = "", _ states: [AgentQueueState]) -> AgentQueue {
+            AgentQueue(isGoing: isGoing, paused: paused, isServed: true, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1),
+                       items: states.map {
+                           AgentQueueItem(taskId: "", agent: "claude", state: $0, why: "", warning: "", tries: 0, since: 0)
+                       })
+        }
+        XCTAssertEqual(queue(true, [.working, .checking, .waiting]).status, "Going, 2 at work")
+        XCTAssertEqual(queue(true, [.waiting]).status, "Going")
+        XCTAssertEqual(queue(true, [.review, .needsYou]).status, "Nothing left to start")
+        XCTAssertEqual(queue(false, [.starting]).status, "Paused, 1 at work")
+        XCTAssertEqual(queue(false, "Mugen was closed.", [.waiting]).status, "Paused. Mugen was closed.")
+        XCTAssertEqual(queue(true, []).limits.text, "Up to 2 at once, 45 minutes each, one more try when checks fail.")
+    }
+
+    @MainActor func testWhatChangedInTheTaskStartsTheComment() {
+        func review(_ lines: [AgentDiffLine]) -> AgentReview {
+            AgentReview(runId: "", taskId: "", agent: "", branch: "", folder: "", summary: "", files: [], checks: [],
+                        changedChecks: [], uncommitted: 0, taskChanges: lines, message: "")
+        }
+        XCTAssertEqual(review([]).changesAsComment, "")
+        XCTAssertEqual(
+            review([AgentDiffLine(kind: .removed, number: 0, text: "Red tiles"),
+                    AgentDiffLine(kind: .added, number: 0, text: "Blue tiles")]).changesAsComment,
+            "The task changed while you worked:\n- Not any more: Red tiles\n- New: Blue tiles\n")
+    }
+
+    /// Against the real core and a Git folder. The queue isn't let go, so no agent starts.
+    @MainActor func testTasksAreLinedUpMovedAndTakenOut() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "mugen-queue-\(UUID().uuidString)")
+        let site = folder.appending(path: "site")
+        try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let git = Process()
+        git.executableURL = URL(filePath: "/usr/bin/git")
+        git.arguments = ["init", "--quiet", site.path]
+        try git.run()
+        git.waitUntilExit()
+        XCTAssertEqual(git.terminationStatus, 0)
+
+        let path = folder.appending(path: "Mugen.sqlite").path
+        let store = try ProjectStore.open(path: path)
+        let project = try store.createProject(name: "Website")
+        try store.setProjectRepository(projectId: project.id, path: site.path)
+        let lane = try store.lanes(projectId: project.id)[1]
+        let first = try store.createTask(laneId: lane.id, title: "Header", atTop: false)
+        let second = try store.createTask(laneId: lane.id, title: "Footer", atTop: false)
+        let agents = AgentModel(store: store, storePath: path)
+
+        try agents.hub.queueAdd(taskIds: [first.id, second.id], agent: "claude")
+        agents.reloadRuns()
+        XCTAssertEqual(agents.queue.items.map(\.taskId), [first.id, second.id])
+        XCTAssertFalse(agents.queue.isGoing)
+        XCTAssertEqual(agents.queued(second.id)?.state, .waiting)
+        try agents.hub.queueMove(taskId: second.id, index: 0)
+        agents.reloadQueue()
+        XCTAssertEqual(agents.queue.items.map(\.taskId), [second.id, first.id])
+        try agents.hub.queueRemove(taskId: second.id)
+        agents.serveQueue()
+        agents.reloadQueue()
+        XCTAssertEqual(agents.queue.items.map(\.taskId), [first.id])
+        XCTAssertTrue(agents.queue.isServed)
+    }
 }

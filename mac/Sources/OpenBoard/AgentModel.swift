@@ -20,6 +20,11 @@ final class AgentModel {
     var problem: String?
     /// Every start of an agent on this Mac, those that wait for the person first.
     private(set) var runs: [AgentRun] = []
+    /// The tasks lined up for agents, in the person's order. The core decides what runs next.
+    private(set) var queue = AgentQueue(
+        isGoing: false, paused: "", isServed: false, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1), items: [])
+    /// The queue's agents are being ended.
+    private(set) var isStoppingQueue = false
     /// Runs whose terminal is being opened again.
     private(set) var resuming: Set<String> = []
     /// Finished runs whose checks this window started, each once.
@@ -111,6 +116,7 @@ final class AgentModel {
 
     func reloadRuns() {
         if madeUpFiles != nil { return }
+        reloadQueue()
         let found = (try? hub.runs(taskId: nil)) ?? []
         if found != runs { runs = found }
         for run in found where run.checks == .due {
@@ -128,7 +134,34 @@ final class AgentModel {
         let changes = { (run: AgentRun) in
             run.isRunning || run.state == .starting || run.checks == .due || run.checks == .running
         }
-        if runs.contains(where: changes) { reloadRuns() }
+        if queue.isGoing || queue.atWork > 0 || runs.contains(where: changes) { reloadRuns() }
+    }
+
+    // MARK: Queue
+
+    func reloadQueue() {
+        if madeUpFiles != nil { return }
+        if let found = try? hub.queue(), found != queue { queue = found }
+    }
+
+    /// Works on the queue as long as Mugen is open, unless another Mugen does. Asked every few seconds:
+    /// one that can't now, in a store that is busy say, asks again.
+    func serveQueue() {
+        _ = try? hub.serveQueue()
+    }
+
+    func queued(_ taskID: String) -> AgentQueueItem? { queue.items.first { $0.taskId == taskID } }
+
+    /// Pauses the queue and ends its agents at work with everything they started, which can take a moment.
+    func stopQueue() async throws {
+        guard !isStoppingQueue else { return }
+        isStoppingQueue = true
+        defer {
+            isStoppingQueue = false
+            reloadQueue()
+        }
+        let hub = hub
+        try await offMain { try hub.queueStopAll() }
     }
 
     func runs(on taskID: String) -> [AgentRun] { Self.newestFirst(runs, on: taskID) }
@@ -222,6 +255,10 @@ final class AgentModel {
     func pretend(runs: [AgentRun], files: [AgentRunFile]) {
         madeUpFiles = files
         self.runs = runs
+    }
+
+    func pretend(queue: AgentQueue) {
+        self.queue = queue
     }
 
     func pretend(review: AgentReview, lines: [AgentDiffLine]) {

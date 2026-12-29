@@ -129,6 +129,7 @@ struct ContentView: View {
         }
         .modifier(PlanningEditors(model: model))
         .modifier(GitHubPrompts(model: model))
+        .modifier(QueuePrompts(model: model))
         .modifier(SharingSheets(model: model))
         .modifier(ProjectPrompts(model: model))
         .modifier(NamePrompt(model: model))
@@ -258,6 +259,10 @@ private struct PageCard: View {
                         Spacer()
                     }
                 }
+            }
+            // With the sidebar away, Stop All still has to be in sight.
+            .overlay(alignment: .bottomLeading) {
+                if !model.isSidebarVisible { AgentQueueLine(model: model, isOverPage: true) }
             }
             .shadow(color: .black.opacity(inset > 0 ? 0.12 : 0), radius: 2, y: 1)
             .padding(inset)

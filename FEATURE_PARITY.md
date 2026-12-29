@@ -27,7 +27,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 139 | 11 | 13 | 163 |
+| macOS | 140 | 11 | 12 | 163 |
 | Windows | 131 | 25 | 7 | 163 |
 | Linux | 77 | 55 | 31 | 163 |
 
@@ -36,8 +36,7 @@ Headline gaps:
 - **macOS** is the most complete GUI (connectors, GitHub, agents, and sharing all have screens;
   notes with drawn diagrams and tables like Linux). Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
-  are still one global setting; Windows keeps them per project. The agents' queue has no screen
-  yet.
+  are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
   projects. Its notes don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
@@ -210,7 +209,7 @@ Headline gaps:
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ✅ Ctrl+Shift+B, the task panel, card menu, Ctrl+K; Windows Terminal or a console window; optional offer on a move to In Progress; your own lines per project | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
 | Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ✅ Ctrl+Shift+J | ✅ Ctrl+Shift+J |
 | Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
-| A queue that works through tasks with agents (order, limits, pause, Stop All) | ❌ GUI · ✅ CLI `agents queue`, `agents serve` | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Go or Pause with Ctrl+Alt+Q; Stop All in the sidebar | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Stop All in the sidebar |
+| A queue that works through tasks with agents (order, limits, pause, Stop All) | ✅ ⌃⌘J, the Agents page, card and module menus, ⌘K; Go or Pause with ⌥⇧⌘J; Stop All in the sidebar | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Go or Pause with Ctrl+Alt+Q; Stop All in the sidebar | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Stop All in the sidebar |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
@@ -264,7 +263,7 @@ Headline gaps:
 |---|---|---|---|
 | Menu bar with the full command set | ✅ App/Edit/File/Project/View/Task menus | ✅ title-bar File/View/Project/Task/Help (no Swimlanes item: Display menu only) | ❌ no menu bar; popovers, context menus, tooltips only |
 | Keyboard Shortcuts help | ❌ | ✅ Ctrl+/ dialog renders the command table | ❌ |
-| Shortcut on every menu/context action | ◐ 5 menu items have none (Archived Work Items, Leave Project, Delete Project, Archive Task, Delete Task); context-menu actions have none | ◐ 8 menu commands have none (Exit, Archived Work Items, Delete Project, Archive Task, Delete Task, Stop All Agents of the Queue, Agents guide, About); context-menu actions have none | ◐ limited global set (Ctrl+0, Ctrl+,, Ctrl+Shift+I/E, Esc, …; no tab, lane-create, or module shortcuts) |
+| Shortcut on every menu/context action | ◐ 6 menu items have none (Archived Work Items, Leave Project, Delete Project, Archive Task, Delete Task, Stop All Agents of the Queue); context-menu actions have none | ◐ 8 menu commands have none (Exit, Archived Work Items, Delete Project, Archive Task, Delete Task, Stop All Agents of the Queue, Agents guide, About); context-menu actions have none | ◐ limited global set (Ctrl+0, Ctrl+,, Ctrl+Shift+I/E, Esc, …; no tab, lane-create, or module shortcuts) |
 | Live reload when CLI/agent writes externally | ✅ 1s `data_version` poll; skips during a drag, inline rename, or New Project form; panel merges edits | ✅ same poll, same skips; panel protects unsaved text | ◐ 1s poll, never pauses; each reload rebuilds page and sidebar, dropping half-typed inline entries, open popovers, and a drag in flight |
 | CLI available from shipped install | ✅ app binary itself, via `Contents/Helpers/mugen` symlink | ◐ separate `bin\mugen.exe`; GUI ignores its own argv | ✅ same binary: any argument runs the CLI |
 | MCP server (`mugen mcp`) | ✅ same binary | ✅ `bin\mugen.exe mcp`; Settings buttons copy Windows + WSL commands | ✅ same binary |

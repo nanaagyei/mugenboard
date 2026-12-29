@@ -350,6 +350,13 @@ final class AppModel {
     var runBeingStopped: AgentRun? {
         didSet { if runBeingStopped != nil { opened(.stopAgent) } }
     }
+    /// Work items of one project whose brief is shown before they join the agents' queue.
+    var tasksBeingQueued: [TaskItem]? {
+        didSet { if tasksBeingQueued != nil { opened(.queueTasks) } }
+    }
+    var isSettingQueueLimits = false {
+        didSet { if isSettingQueueLimits { opened(.queueLimits) } }
+    }
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
@@ -434,6 +441,7 @@ final class AppModel {
         seenDataVersion = (try? store.dataVersion()) ?? 0
         Task { [weak self] in
             var ticks = 0
+            var servedAt = -5
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
@@ -446,6 +454,10 @@ final class AppModel {
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
                 // Do not wait on the store mutex while a drop is animating/persisting.
                 guard self.dragging == nil, self.renamingTaskID == nil, self.projectDraft == nil else { continue }
+                if ticks - servedAt >= 5 {
+                    servedAt = ticks
+                    self.agents.serveQueue()
+                }
                 self.agents.watchRuns()
                 if self.sharing.isOutOfDate { self.sharing.reload() }
                 guard let version = try? self.store.dataVersion(), version != self.seenDataVersion else { continue }
@@ -775,7 +787,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, commentDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, gitHubIssue, gitHubNotice
         case name, sharing, savedView, viewDeletion, filterWords, whatsNew
     }
 
@@ -811,6 +823,8 @@ final class AppModel {
         if kept != .startAgent { taskStartingAgent = nil }
         if kept != .reviewAgent { runBeingReviewed = nil }
         if kept != .stopAgent { runBeingStopped = nil }
+        if kept != .queueTasks { tasksBeingQueued = nil }
+        if kept != .queueLimits { isSettingQueueLimits = false }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
         if kept != .name { taskWaitingForName = nil }
@@ -829,7 +843,7 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || runBeingReviewed != nil || runBeingStopped != nil || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
+            || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
             || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || errorMessage != nil
     }
 

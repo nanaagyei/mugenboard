@@ -310,6 +310,10 @@ struct AppCommands: Commands {
             Button("Start with Agent…") { if let model, let selectedTask { model.taskStartingAgent = selectedTask } }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(model?.canStartAgent(selectedTask) != true)
+            Button("Add to Agents’ Queue…") { if let model, let selectedTask { model.tasksBeingQueued = [selectedTask] } }
+                .keyboardShortcut("j", modifiers: [.command, .control])
+                .disabled(model?.canQueue(selectedTask) != true)
+            QueueCommands(model: model)
             Button("Review Agent’s Work…") { if let model { model.runBeingReviewed = model.runToReview(selectedTask) } }
                 .keyboardShortcut("y", modifiers: [.command, .shift])
                 .disabled(model?.runToReview(selectedTask) == nil)
@@ -346,5 +350,20 @@ struct AppCommands: Commands {
 
     private func moveSelectedTask(by offset: Int) {
         if let model, let selectedTask { model.move(selectedTask, byLanes: offset) }
+    }
+}
+
+/// Start or Pause, and Stop All, in the Task menu.
+private struct QueueCommands: View {
+    let model: AppModel?
+
+    var body: some View {
+        let queue = model?.agents.queue
+        Button(queue?.isGoing == true ? "Pause Agents’ Queue" : "Start Agents’ Queue") { model?.goOrPauseQueue() }
+            .keyboardShortcut("j", modifiers: [.command, .option, .shift])
+            .disabled(queue?.items.isEmpty != false)
+        // No shortcut: it ends work under way.
+        Button("Stop All Agents of the Queue") { model?.stopQueue() }
+            .disabled((queue?.atWork ?? 0) == 0 || model?.agents.isStoppingQueue == true)
     }
 }
