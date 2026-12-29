@@ -80,6 +80,7 @@ pub fn build(app: &A) {
         (View::Modules, "cube", "Modules"),
         (View::Labels, "tag", "Labels"),
         (View::Activity, "clock", "Activity"),
+        (View::Dependencies, "link", "Dependencies"),
     ];
     // A module or label row below is the selected one when the filter is just that row.
     let shortcut = s.modules.iter().any(|m| s.filter == Filter::module(&m.id))

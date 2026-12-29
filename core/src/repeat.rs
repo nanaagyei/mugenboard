@@ -208,6 +208,7 @@ pub(crate) fn finish(
         due_date: Some(due),
         repeat_anchor: anchor,
         repeat_source: Some(source),
+        map_position: None,
         status: TaskStatus::Todo,
         completed_at: None,
         created_at: db::now_millis(),

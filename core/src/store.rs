@@ -21,6 +21,7 @@ pub const IN_MEMORY: &str = ":memory:";
 
 #[derive(uniffi::Object)]
 pub struct ProjectStore {
+    pub(crate) canvas: Mutex<crate::canvas::Canvas>,
     connection: Mutex<Connection>,
     search_index: Mutex<SearchIndex>,
     actor: Mutex<String>,
@@ -45,6 +46,7 @@ impl ProjectStore {
         db::prepare(&connection)?;
         Ok(Arc::new(Self {
             connection: Mutex::new(connection),
+            canvas: Mutex::default(),
             search_index: Mutex::default(),
             actor: Mutex::new(String::new()),
             attachments_dir: attachments::dir_for_store(&path),
@@ -1742,6 +1744,7 @@ pub(crate) fn insert_task(
         commit_date: None,
         repeat_rule: None,
         repeat_source: None,
+        map_position: None,
         repeat_anchor: None,
         label_ids: Vec::new(),
         kind: TaskKind::Task,

@@ -72,6 +72,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::worktree::create_base_table,
     crate::agents::create_text_table,
     crate::repeat::create_table,
+    crate::dependencies::create_table,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -94,7 +95,8 @@ const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.s
       WHERE a.task_id = t.id AND (m.state = 'active' OR t.status = 'done')), t.parent_id,
     (SELECT rule FROM task_repeat WHERE task_id=t.id),
     (SELECT anchor FROM task_repeat WHERE task_id=t.id),
-    (SELECT source FROM task_repeat WHERE task_id=t.id)";
+    (SELECT source FROM task_repeat WHERE task_id=t.id),
+    (SELECT x FROM map_position WHERE task_id=t.id),(SELECT y FROM map_position WHERE task_id=t.id)";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     prepare_with(conn, MIGRATIONS, FORK_MIGRATIONS)
@@ -1507,6 +1509,10 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         repeat_rule: row.get(24)?,
         repeat_anchor: row.get(25)?,
         repeat_source: row.get(26)?,
+        map_position: row
+            .get::<_, Option<i32>>(27)?
+            .map(|x| row.get(28).map(|y| crate::canvas::Position { x, y }))
+            .transpose()?,
     })
 }
 
@@ -1969,6 +1975,7 @@ pub(crate) fn write_task(conn: &Connection, task: &TaskItem) -> Result<(), CoreE
         task.parent_id
     ])?;
     crate::repeat::validate(task.repeat_rule.as_deref())?;
+    crate::dependencies::write_position(conn, task)?;
     if task.repeat_anchor.is_some_and(|a| !(1..=31).contains(&a))
         || task.repeat_source.as_ref().is_some_and(|s| uuid::Uuid::parse_str(s).is_err())
     {

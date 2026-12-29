@@ -329,6 +329,8 @@ pub struct TaskItem {
     pub repeat_anchor: Option<u8>,
     #[serde(default)]
     pub repeat_source: Option<String>,
+    #[serde(default)]
+    pub map_position: Option<crate::canvas::Position>,
     pub sort_order: i64,
     pub created_at: i64,
     #[serde(default)]

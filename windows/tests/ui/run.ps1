@@ -148,6 +148,17 @@ foreach ($theme in @('light', 'dark')) {
         }
     }
 
+    Step 'project dependencies' {
+        Keys 'ctrl+6'
+        Wait 'dependency-canvas'
+        Keys 'right'
+        Keys 'shift+down'
+        Shot 'dependencies'
+        Invoke-Ui 'dependency-links'
+        Shot 'dependency-links' -Screen
+        Keys 'esc'
+    }
+
     Step 'kanban board' {
         Keys 'ctrl+2'
         Wait 'board'

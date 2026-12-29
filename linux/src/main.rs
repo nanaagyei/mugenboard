@@ -6,6 +6,7 @@
 
 mod assets;
 mod comments;
+mod dependencies;
 mod dialogs;
 mod due;
 mod icons;
@@ -72,6 +73,7 @@ pub enum View {
     Labels,
     /// What everyone did, for projects with others in them.
     Activity,
+    Dependencies,
     Archived,
     /// A saved view of all projects: `State::saved`.
     Saved,
@@ -1103,6 +1105,7 @@ fn build(application: &gtk::Application) {
             ("m", true, true, false) => dialogs::people::assign_selected_to_me(&a),
             ("a", true, true, false) => dialogs::people::assign_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
+            ("6", true, false, false) if !a.st.borrow().pid.is_empty() => a.go(View::Dependencies),
             ("j", true, true, false) => a.go(View::Agents),
             ("r", true, true, false) => a.show_activity(),
             ("v", true, true, false) => views::save(&a),

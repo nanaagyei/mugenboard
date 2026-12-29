@@ -314,3 +314,9 @@ When completions straddle midnight or start from different due dates, they can
 produce two dates. The source token identifies the competing occurrences within
 one project. Keep the first by creation time and id, preferring finished work,
 and archive the extra open copy with its edits intact.
+
+## Dependencies
+
+A card's saved position travels as one task field. Both coordinates come from
+the same edit. Tidy Up clears that field on moved cards. The newest edit per
+card wins. Pan, zoom and the selection stay on the computer.

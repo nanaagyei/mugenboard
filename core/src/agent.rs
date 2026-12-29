@@ -85,6 +85,11 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "dependencies",
+        description: "Show a project as Mermaid and list its longest open blocking chain.",
+        schema: || json!({"type":"object","properties":{"project":{"type":"string"}},"required":["project"]}),
+    },
+    Tool {
         name: "next_task",
         description: "Return the top open work item in To Do, ordered by priority (urgent first), earliest due date, and board position. Items blocked by an unfinished one are skipped. Pass project to limit to one project, or omit to pick across all projects.",
         schema: || {
@@ -572,6 +577,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         }
         "list_projects" => list_projects(store),
         "list_tasks" => list_tasks(store, &args),
+        "dependencies" => crate::dependencies::report(store, &project_by_key(store, &args.required("project")?)?.id),
         "next_task" => next_task(store, &args),
         "get_task" => get_task(store, &args),
         "search_tasks" => search_tasks(store, &args),
@@ -2810,6 +2816,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
         "help" | "--help" | "-h" => return Ok(Command::Help),
         "mcp" => return Ok(Command::Mcp),
         "projects" => "list_projects",
+        "dependencies" => {
+            exactly(1, "dependencies <PROJECT>")?;
+            options.insert("project".into(), json!(positional[0]));
+            "dependencies"
+        }
         "repository" => {
             need(2, "repository <PROJECT> <ABSOLUTE_PATH> (empty path unlinks)")?;
             options.insert("project".into(), json!(positional[0]));
@@ -4100,6 +4111,7 @@ mod tests {
                 "set_project_repository",
                 "list_projects",
                 "list_tasks",
+                "dependencies",
                 "next_task",
                 "get_task",
                 "search_tasks",

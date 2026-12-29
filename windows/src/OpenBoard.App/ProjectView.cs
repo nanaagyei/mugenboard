@@ -192,6 +192,11 @@ public sealed class ProjectView
                 listRowUpdaters.Clear();
                 Show(Modules(project), keepScroll);
                 break;
+            case ProjectTab.Dependencies:
+                showingList = false;
+                listRowUpdaters.Clear();
+                content.Content = DependencyView.Page(Model, project.Id);
+                break;
             case ProjectTab.Activity:
                 showingList = false;
                 listRowUpdaters.Clear();
@@ -464,6 +469,8 @@ public sealed class ProjectView
                 break;
             case ProjectTab.Modules:
                 actions.Children.Add(Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true, glyph: "").Id("modules-new"));
+                break;
+            case ProjectTab.Dependencies:
                 break;
             case ProjectTab.Activity:
                 actions.Children.Add(NewsParts.PersonMenu(Model, project));

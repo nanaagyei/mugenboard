@@ -407,6 +407,7 @@ extension ProjectTab {
         case .workItems: "square.stack.3d.up"
         case .labels: "tag"
         case .activity: "clock"
+        case .dependencies: "point.3.connected.trianglepath.dotted"
         case .modules: "shippingbox"
         }
     }

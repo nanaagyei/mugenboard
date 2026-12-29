@@ -15,7 +15,7 @@ enum Destination: Hashable {
 
 enum ProjectTab: String, CaseIterable, Identifiable {
     /// Activity shows only for a project with others in it (`hasActivity`).
-    case overview, workItems, modules, labels, activity
+    case overview, workItems, modules, labels, activity, dependencies
 
     var id: Self { self }
 
@@ -26,6 +26,7 @@ enum ProjectTab: String, CaseIterable, Identifiable {
         case .modules: "Modules"
         case .labels: "Labels"
         case .activity: "Activity"
+        case .dependencies: "Dependencies"
         }
     }
 }
