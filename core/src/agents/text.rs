@@ -70,8 +70,9 @@ fn since(text: Text, entries: &[TaskChange], agent: &str) -> Vec<AgentDiffLine> 
     let (mut title, mut notes) = (text.title, text.notes);
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     for entry in entries {
-        // Typing goes on in the entry before, so one from before the start may have more in it now.
-        let is_new = entry.seq > text.seq || entry.outcome.is_empty() && entry.at > text.at;
+        // Typing goes on in the entry before, so one from before the start may have more in it now, even
+        // from the same millisecond. One that has nothing more in it changes nothing below.
+        let is_new = entry.seq > text.seq || entry.outcome.is_empty() && entry.at >= text.at;
         if !is_new || !matches!(entry.outcome.as_str(), "" | "applied") {
             continue;
         }
@@ -219,6 +220,7 @@ mod tests {
         };
         let text = || Text { at: 1_000, ..now(&desk.store, &desk.run.task_id).unwrap() };
         assert_eq!(told(&since(text(), &entries(1_500), "claude")), "+ And a chimney");
+        assert_eq!(told(&since(text(), &entries(1_000), "claude")), "+ And a chimney", "in the same millisecond");
         assert_eq!(told(&since(text(), &entries(900), "claude")), "", "that was in it");
         // The same agent on another computer, and an edit that lost to a newer one.
         let mut other = entries(900);
