@@ -24,10 +24,10 @@ The command is `mugen`; `openboard`, its first name, runs the same thing. Every 
 ```
 mugen projects                                  projects, keys, lanes, labels, modules
 mugen repository WEB /absolute/path/to/repo     link local working tree (empty path unlinks)
-mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--all] [--archived]
+mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--parent WEB-1] [--all] [--archived]
               [--assignee me] [--agent claude] [--session working]
                                                     open work items in board order (--blocked shows only blocked items,
-                                                    --all adds done, --archived lists the archived ones instead,
+                                                    --parent filters subtasks, --all adds done, --archived lists the archived ones instead,
                                                     --assignee takes a name, me, or none)
 mugen tasks [WEB] --view "My bugs"              what a saved view shows now (without a project: one of all
                                                     projects); it goes alone, without other filters
@@ -39,6 +39,7 @@ mugen view-add WEB|--all "My bugs" [--label Bug] [--module Launch] [--priority h
 mugen view-remove WEB|--all "My bugs"           delete it; the items stay
 mugen next [WEB] [--label Bug] [--module Launch] [--assignee me]
                                                     top open To Do item by priority, due date, and position
+                                                    (skips items blocked by an unfinished one)
 mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`,
                                                     and `person` when it's known)
 mugen show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
@@ -46,7 +47,7 @@ mugen search "header bug" [--limit 20]          search every project
 mugen add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--commit-id abc1234]
               [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch]
-              [--assignee Ben] [--top]
+              [--assignee Ben] [--parent WEB-1] [--top]
 mugen label-add WEB "Perf" [--color orange]     create a label in a project
 mugen module-add WEB "Checkout" [--description …] create a module in a project
 mugen label-edit WEB Bug [--name …] [--color …] rename or recolor a label
@@ -72,6 +73,7 @@ mugen edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doi
               [--commit-id abc1234 | --no-commit-id]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
               [--assignee Ben | --no-assignee]
+              [--parent WEB-1 | --no-parent]
               [--agent-session blocked | working --agent claude --claim KEY]
 mugen claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress;
                                                     prints the claim KEY, yours alone
@@ -85,6 +87,12 @@ mugen start WEB-12 [--branch NAME] [--offline]  make a branch in a folder of its
 mugen remove-folder WEB-12 [--yes]              remove that folder and keep the branch; refused with
                                                     uncommitted or unpushed work in it
 mugen done WEB-12                               move to the Done lane
+mugen time WEB-12                               list logged time entries and total
+mugen time-log WEB-12 30m [--note …]            log time spent (30m, 1h30m, 90s)
+mugen time-start WEB-12 [--note …]              start a timer; one runs at a time, so another one stops
+                                                    first (done and archive stop it too)
+mugen time-stop WEB-12                          stop the running timer and log its time
+mugen time-delete WEB-12 <entry-id>             delete a time entry by its id from `time`
 mugen archive WEB-12                            hide it from the board; kept, with its history
 mugen restore WEB-12                            bring an archived item back to its lane
 mugen history WEB-12 [--actor codex]            the item's History; each entry has a `change` id
@@ -250,6 +258,8 @@ The Mac and Linux apps also draw tables, ```` ```mermaid ```` blocks with a `flo
 show as text), and images on a line of their own, `![name](attachments/STORAGE_KEY)`, with the `storage_key` that `attach` prints.
 Use them where they explain something better than words. An agent's finish summary is shown the same way.
 
+In a shared project, parents (`--parent`) and logged time stay on this computer: the others don't see them.
+
 Attachments are local copies (up to 100 MB) stored in `attachments/` beside the database; `attachments` and `show` include each file's `path` and `exists` flag, and `detach` / `remove_attachment` refuse ids from another item. In a shared project everyone gets the files, up to 10 MB each, and `detach` removes one for everyone; `note` says when one is still on its way or isn't shared. Attach there only what the user would want the others to have: it can't be taken back from the repository.
 
 Link each project to a local Git working tree in Project Settings or with `mugen repository`. Commit IDs resolve to a full commit hash and Git's exact committer timestamp (ISO 8601 with timezone). The timestamp is read-only; only its visibility changes. The UI shows seven characters and copies the full hash; agent output and exports retain the full hash. `--no-commit-id` unlinks the commit and clears its derived timestamp. Repository paths are machine-local and excluded from exports. Existing resolved commits remain readable when the repository is offline.
@@ -264,7 +274,7 @@ their name, each change also keeps the `person` it was made by or for: "Claude f
 
 Add it to Claude Code with `claude mcp add mugen -- mugen mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
-`update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
+`update_task`, `claim_task`, `release_task`, `log_time`, `start_timer`, `stop_timer`, `list_time`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
 `list_comments`, `add_comment`, `edit_comment`, `remove_comment`, `list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `list_changes`, `restore_change`. `list_tasks` takes a saved `view` by name (`list_projects` has the names), alone and with or without a project.
 They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `archived`, `agent_session`, `blocked`). There is no delete tool: archive instead, which
@@ -359,7 +369,7 @@ changes keep merging: don't rename them, and give new text people read the name 
   - It draws with Cairo unless `GSK_RENDERER` is set (the numbers are in `BUILDING.md` and beside the line in `main`). Below 1100 px wide (`State::compact`, half a screen when tiled) the sidebar gives way to an open task panel and Home stacks.
   - Check: `cd linux && cargo test && cargo clippy --all-targets`, then look at the window in light and dark with `OPENBOARD_STORE` on a copy in `/tmp`. `linux/install.sh` builds and installs for the user; in a release download it installs the binary beside it (`release.yml` packs it).
 - `samples/sample-data.json` is an export file with test data (5 projects, cycles, modules, labels). A Rust test imports it, so keep it in step with the export format.
-- Agent claims: a task's `agent` and `agent_session` (`working`, `blocked`, `idle`, or empty) change only through `claim_task`, `release_task`, and `set_agent_session` in `store.rs`, which take an expected owner (agent name and claim key) and check it inside the transaction. The claim key (`agent_claim`, made by `claim_task` and cleared when the claim ends) tells apart two sessions with one agent name; only the `claim_task` answer shows it, and it is never exported or sent over the C ABI. Every agent is its own process with its own connection, so the store opens its connection with `BEGIN IMMEDIATE` as the default: a write transaction takes the file's write lock before it reads, and a store method that changes tasks, lanes, or their order reads what it changes inside its transaction. `upsert_task` leaves both columns alone on an existing row, so a save from an older copy can't undo a claim. Every path that finishes or archives a task (moves, lane retypes and deletes, archive) ends its claim through `end_claim_if_finished`. Import keeps a claim live in the store, brings a file's held claims in as `idle`, and drops invalid names. The apps show who holds an item and can release it (naming the agent they show); they never claim.
+- Agent claims: a task's `agent` and `agent_session` (`working`, `blocked`, `idle`, or empty) change only through `claim_task`, `release_task`, and `set_agent_session` in `store.rs`, which take an expected owner (agent name and claim key) and check it inside the transaction. The claim key (`agent_claim`, made by `claim_task` and cleared when the claim ends) tells apart two sessions with one agent name; only the `claim_task` answer shows it, and it is never exported or sent over the C ABI. Every agent is its own process with its own connection, so the store opens its connection with `BEGIN IMMEDIATE` as the default: a write transaction takes the file's write lock before it reads, and a store method that changes tasks, lanes, or their order reads what it changes inside its transaction. `upsert_task` leaves both columns alone on an existing row, so a save from an older copy can't undo a claim. Every path that finishes or archives a task (moves, lane retypes and deletes, archive) ends its claim, and stops its timer, through `end_claim_if_finished`. A running timer (`task_time_entry` with no `ended_at`; an index allows one) stays on its device like a claim: the change feed (`time`) and exports have an entry once it has stopped. Import keeps a claim live in the store, brings a file's held claims in as `idle`, and drops invalid names. The apps show who holds an item and can release it (naming the agent they show); they never claim.
 - Lanes: every project has one Backlog lane plus board lanes typed To Do, In Progress, or Done. A task's status is always its lane's type; Rust keeps them in sync.
 - `site/` the website: one page (`index.html`, `styles.css`, `main.js`, `theme.js`), plain HTML/CSS/JS with no build step. The app's theme editor is in the opening screen and the whole page wears the theme set in it. It sends nothing to third parties, fonts included. `site/shared/` holds `facts.js` (the release version and links), `clips/` (videos), `shots/` (for the README), and `icons/`. Downloads link to `releases/latest/download/Mugen.dmg` and the like. It publishes from `dev`.
 

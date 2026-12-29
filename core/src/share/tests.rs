@@ -614,6 +614,9 @@ fn what_is_personal_or_about_this_computer_stays() {
     ama.claim_task(id.clone(), "claude".into(), None, false).unwrap();
     ama.pin_item(PinKind::Task, id.clone()).unwrap();
     ama.connect_task(id.clone(), "github".into(), "ama/secret#1".into(), String::new()).unwrap();
+    ama.log_time(id.clone(), 60, "secret hour".into()).unwrap();
+    let child = task(&ama, &project.id, "Child");
+    ama.update_task(TaskItem { parent_id: Some(id.clone()), ..child.clone() }).unwrap();
     let mut sent = send(&ama, &ben, &project.id, 1000).0;
     sent.extend(copy_of(&ama, &project.id));
     for line in &sent {
@@ -627,7 +630,15 @@ fn what_is_personal_or_about_this_computer_stays() {
             assert!(!text.contains(word), "{word}: {text}");
         }
     }
-    assert_eq!(ben.task(id).unwrap().unwrap().agent, "");
+    assert_eq!(ben.task(id.clone()).unwrap().unwrap().agent, "");
+    assert_eq!(ben.time_entries(id).unwrap(), []);
+    assert_eq!(ben.task(child.id.clone()).unwrap().unwrap().parent_id, None);
+    // An edit from the other side doesn't clear it here either.
+    let theirs = ben.task(child.id.clone()).unwrap().unwrap();
+    ben.update_task(TaskItem { title: "Renamed".into(), ..theirs }).unwrap();
+    send(&ben, &ama, &project.id, 1000);
+    let mine = ama.task(child.id).unwrap().unwrap();
+    assert_eq!((mine.title.as_str(), mine.parent_id.is_some()), ("Renamed", true));
 }
 
 #[test]

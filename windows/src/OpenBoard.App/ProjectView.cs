@@ -44,6 +44,9 @@ public sealed class ProjectView
     private AppModel Model => shell.Model;
     private AppSettings Settings => shell.Settings;
 
+    private bool ShowsList => Model.ProjectTab == ProjectTab.WorkItems
+        && Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban) == WorkLayout.List;
+
     public bool TryUpdateSelection(string? taskId)
     {
         if (Model.ProjectTab != ProjectTab.WorkItems) return false;
@@ -90,6 +93,21 @@ public sealed class ProjectView
             if (Model.ProjectTab == ProjectTab.Overview && scroll.Content is FrameworkElement overview)
                 overview.Width = OverviewWidth(e.NewSize.Width);
         };
+        // The rows are rebuilt when the selection changes, so the scroll view around them holds the focus.
+        scroll.KeyDown += (_, e) =>
+        {
+            if (!ShowsList || !ListRenameSession.ShouldHandleDeleteKey(Model.RenamingTaskId, e.OriginalSource is TextBox or RichEditBox)) return;
+            if (e.Key == VirtualKey.Delete && Model.SelectedTask is { } task)
+            {
+                Model.RequestDelete(task);
+                e.Handled = true;
+            }
+            if (e.Key == VirtualKey.Escape && Model.SelectedTaskId is not null)
+            {
+                Model.SelectedTaskId = null;
+                e.Handled = true;
+            }
+        };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -127,7 +145,7 @@ public sealed class ProjectView
         ((Border)root.Children[1]).Background = Ui.Divider;
         var page = (project.Id, Model.ProjectTab);
         var keepScroll = page == lastPage;
-        var isList = Model.ProjectTab == ProjectTab.WorkItems && Settings.Choice(SettingKey.WorkLayout, WorkLayout.Kanban) == WorkLayout.List;
+        var isList = ShowsList;
         var leavingList = showingList && (!isList || !keepScroll);
         if (leavingList) FlushListRenameOnLeave();
         if (!keepScroll) openFilter?.Hide();
@@ -200,6 +218,7 @@ public sealed class ProjectView
     {
         var offset = keepScroll ? scroll.VerticalOffset : 0;
         scroll.Content = page;
+        scroll.IsTabStop = ShowsList;
         content.Content = scroll;
         if (offset > 0) scroll.ChangeView(null, offset, null, true);
         else scroll.ChangeView(null, 0, null, true);
@@ -1069,7 +1088,11 @@ public sealed class ProjectView
         }
         row.Tapped += (_, _) =>
         {
-            if (Model.ProjectTab == ProjectTab.WorkItems) Model.SelectedTaskId = task.Id;
+            if (Model.ProjectTab == ProjectTab.WorkItems)
+            {
+                Model.SelectedTaskId = task.Id;
+                scroll.Focus(FocusState.Programmatic);
+            }
             else Model.Open(task);
         };
         row.DoubleTapped += (_, _) => Model.OpenInSheet(task);
@@ -1306,13 +1329,6 @@ public sealed class ProjectView
             column.Children.Add(showDone);
         }
         if (listRename.ReconcileVisible(Model, visibleTaskIds)) activeRenameTask = null;
-        column.KeyDown += (_, e) =>
-        {
-            if (e.Key == VirtualKey.Delete
-                && ListRenameSession.ShouldHandleDeleteKey(Model.RenamingTaskId, e.OriginalSource is TextBox or RichEditBox)
-                && Model.SelectedTask is { } task)
-                Model.RequestDelete(task);
-        };
         return column.Id("list-layout", "Work item list");
     }
 
@@ -1325,7 +1341,7 @@ public sealed class ProjectView
                 Ui.Button("New Module", () => Model.IsCreatingModule = true, accent: true)).Margin(0, 80, 0, 0);
         }
         var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 300, ItemHeight = 220, Margin = new Thickness(24) };
-        foreach (var module in Model.Modules)
+        foreach (var module in Model.Modules.Where(module => !module.Archived))
         {
             var progress = Parts.Progress(Model.TasksInModule(module));
             var more = Ui.IconButton("", "More", () => { }, 14);
@@ -1345,7 +1361,17 @@ public sealed class ProjectView
             card.ContextFlyout = Parts.ModuleMenu(shell, module);
             grid.Children.Add(card);
         }
-        return grid.Id("modules-page", "Project modules");
+        var archived = Model.Modules.Where(module => module.Archived).ToList();
+        if (archived.Count == 0) return grid.Id("modules-page", "Project modules");
+        var section = Ui.Column(8, Ui.Subtitle("Archived"));
+        section.Margin = new Thickness(24, 0, 24, 24);
+        foreach (var module in archived)
+        {
+            var restore = Ui.Button("Restore", () => Model.SetModuleArchived(module, false))
+                .Id($"module-restore-{module.Name}", $"Restore {module.Name}");
+            section.Children.Add(Ui.Card(Ui.Columns("*,auto", Ui.Text(module.Name, wrap: true), restore)));
+        }
+        return Ui.Column(0, grid.Children.Count > 0 ? grid : null, section).Id("modules-page", "Project modules");
     }
 
 
@@ -1373,6 +1399,7 @@ public sealed class ProjectView
             card.HorizontalAlignment = HorizontalAlignment.Stretch;
             card.VerticalAlignment = VerticalAlignment.Stretch;
             card.Id($"label-card-{label.Name}", label.Name);
+            card.ContextFlyout = Parts.LabelMenu(shell, label);
             grid.Children.Add(card);
         }
         return grid.Id("labels-page", "Project labels");

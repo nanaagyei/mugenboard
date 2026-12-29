@@ -360,6 +360,9 @@ pub struct TaskItem {
     /// change it; an open task of someone who was removed has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee_id: Option<String>,
+    /// Optional parent work item in the same project.
+    #[serde(default)]
+    pub parent_id: Option<String>,
 }
 
 /// One change to a task, for its history: which field, from what, to what, and when. Values are the
@@ -393,6 +396,17 @@ pub struct TaskChange {
     /// Worked out when it's read.
     #[serde(default, skip_deserializing, skip_serializing_if = "String::is_empty")]
     pub who: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct TimeEntry {
+    pub id: String,
+    pub task_id: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub seconds: i64,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// Everything a project starts with, from the New Project form in the sidebar.

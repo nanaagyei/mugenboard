@@ -95,8 +95,9 @@ static KINDS: [Kind; 11] = [
             "module_id",
             "archived_at",
         ],
-        // The assignee is a kind of its own.
-        home: &["agent", "agent_session", "agent_claim", "assignee_id"],
+        // The assignee is a kind of its own. The parent stays here until it is decided how one travels when
+        // two people set it at once, or when only one of the two tasks is in the project.
+        home: &["agent", "agent_session", "agent_claim", "assignee_id", "parent_id"],
     },
     Kind { entity: "assignee", fixed: &[], open: &["member_id"], home: &[] },
     Kind {
@@ -121,9 +122,9 @@ static KINDS: [Kind; 11] = [
 ];
 
 /// Kinds that never travel: pins are personal, and an outside link carries a connector's own notes
-/// about someone's account.
+/// about someone's account. How long someone worked is theirs to tell.
 #[cfg(test)]
-const HOME_KINDS: [&str; 2] = ["pin", "outside"];
+const HOME_KINDS: [&str; 3] = ["pin", "outside", "time"];
 
 /// Orders that travel. The order of projects and of pins is personal.
 const ORDERS: [(&str, &str); 2] = [("project", "lanes"), ("lane", "tasks")];

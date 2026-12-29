@@ -553,9 +553,15 @@ fn picker(list: &gtk::Box, options: &[&str], selected: usize) -> gtk::DropDown {
 }
 
 /// A toolbar button that opens `list`; `apply` runs when it closes, so several ticks are one redraw.
-fn menu_of(icon: &'static str, tip: &str, on: bool, list: &gtk::Box, apply: impl Fn() + 'static) -> gtk::MenuButton {
+fn menu_of(
+    icon: &'static str,
+    tip: &str,
+    on: bool,
+    child: &impl IsA<gtk::Widget>,
+    apply: impl Fn() + 'static,
+) -> gtk::MenuButton {
     let pop = gtk::Popover::new();
-    pop.set_child(Some(list));
+    pop.set_child(Some(child));
     pop.connect_closed(move |_| apply());
     let button = gtk::MenuButton::new();
     button.set_child(Some(&ui::icon(icon)));
@@ -643,6 +649,9 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     bottom.set_margin_top(8);
     bottom.append(&clear);
 
+    // A project can have many labels; keep the menu scrollable so it still fits on screen.
+    let max_height = (app.win.height() * 7 / 10).clamp(360, 640);
+
     let a = app.clone();
     let apply = Rc::new(move || {
         let filter = Filter {
@@ -665,7 +674,7 @@ fn filter_menu(app: &A, s: &State) -> gtk::MenuButton {
     let scroller = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .propagate_natural_height(true)
-        .max_content_height(460)
+        .max_content_height(max_height)
         .child(&list)
         .build();
     let whole = ui::vbox(0);
@@ -1036,7 +1045,7 @@ fn home(app: &A, s: &State) -> gtk::Widget {
         body.append(&block);
     }
 
-    let (today, week) = (ui::today(), ui::day_from_today(7));
+    let (today, week) = (ui::today(), ui::end_of_this_week());
     let all: Vec<(Project, Vec<TaskItem>)> =
         s.projects.iter().map(|p| (p.clone(), app.store.tasks(p.id.clone()).unwrap_or_default())).collect();
     let (overdue, due_week, doing) =

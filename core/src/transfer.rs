@@ -12,7 +12,7 @@ use crate::db;
 use crate::error::CoreError;
 use crate::model::{
     AgentSession, Attachment, Cycle, DEFAULT_PROJECT_ICON, ItemLink, Lane, LinkKind, MAX_ATTACHMENT_BYTES, Module,
-    OutsideLink, PROJECT_COLORS, Pin, Project, TaskChange, TaskItem, TaskLabel, TaskStatus, normalize_agent,
+    OutsideLink, PROJECT_COLORS, Pin, Project, TaskChange, TaskItem, TaskLabel, TaskStatus, TimeEntry, normalize_agent,
     normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates, validate_date,
 };
 use crate::people::{self, Member};
@@ -23,11 +23,12 @@ const FORMAT: &str = "openboard";
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
 /// version 13 History outcomes and outside links, version 14 archived modules,
 /// version 15 attachment metadata (files remain in `attachments/`), version 16 people, assignees, and who made a change,
-/// version 17 comments.
+/// version 17 comments, version 18 parent items and logged time. OpenBoard's own 16 and 17 are parent items
+/// and logged time (`knows_parents`).
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 17;
+const VERSION: u32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -101,6 +102,9 @@ struct ExportFile {
     /// Version 17: comments on tasks. What the reader has read is never in it.
     #[serde(default)]
     comments: Vec<CommentRow>,
+    /// Version 17: logged time. A running timer stays on its device, like a claim.
+    #[serde(default)]
+    time_entries: Vec<TimeEntry>,
 }
 
 pub(crate) fn export(connection: &Connection) -> Result<String, CoreError> {
@@ -139,6 +143,10 @@ fn build_export_file(connection: &Connection, only: Option<&str>) -> Result<Expo
         .into_iter()
         .filter(|a| exported_task_ids.contains(a.task_id.as_str()))
         .collect();
+    let time_entries = db::time_entries(connection, None)?
+        .into_iter()
+        .filter(|entry| entry.ended_at.is_some() && exported_task_ids.contains(entry.task_id.as_str()))
+        .collect();
     Ok(ExportFile {
         format: FORMAT.into(),
         version: VERSION,
@@ -157,6 +165,7 @@ fn build_export_file(connection: &Connection, only: Option<&str>) -> Result<Expo
         members: people::members(connection, only)?,
         // One from a project its task was in before names someone who isn't in this file.
         comments: comments::rows(connection, None)?.into_iter().filter(|c| keep(&c.project_id)).collect(),
+        time_entries,
     })
 }
 
@@ -342,9 +351,21 @@ pub(crate) fn stage_bundle_attachments(
     Ok((created_keys, copied, missing))
 }
 
+/// Time entries a file brings in; one whose task isn't in it, that still runs, or that has no time is dropped.
+fn imported_time(file: &ExportFile) -> impl Iterator<Item = &TimeEntry> {
+    file.time_entries.iter().filter(|entry| entry.ended_at.is_some() && entry.seconds > 0)
+}
+
+/// Whether an item without a parent in the file has none, rather than being from before parents. OpenBoard
+/// wrote parents as version 16 and 17, which are other things here: those count once one item has a parent.
+fn knows_parents(file: &ExportFile) -> bool {
+    file.version >= 18 || (file.version >= 16 && file.tasks.iter().any(|task| task.parent_id.is_some()))
+}
+
 /// Before a replace empties the store: everything the file doesn't have is deleted, so the change feed
 /// says so. A project's deletion covers its lanes, labels, cycles, modules, tasks, and pins.
 fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), CoreError> {
+    let kept_tasks: HashSet<&str> = file.tasks.iter().map(|item| item.id.as_str()).collect();
     let kept: HashSet<&str> = file
         .projects
         .iter()
@@ -353,17 +374,31 @@ fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), Cor
         .chain(file.labels.iter().map(|item| item.id.as_str()))
         .chain(file.cycles.iter().map(|item| item.id.as_str()))
         .chain(file.modules.iter().map(|item| item.id.as_str()))
-        .chain(file.tasks.iter().map(|item| item.id.as_str()))
+        .chain(kept_tasks.iter().copied())
         .chain(file.pins.iter().map(|item| item.id.as_str()))
         .chain(file.links.iter().map(|item| item.id.as_str()))
         .chain(file.outside_links.iter().map(|item| item.id.as_str()))
         .chain(file.members.iter().map(|item| item.id.as_str()))
         .chain(file.comments.iter().map(|item| item.id.as_str()))
+        .chain(
+            imported_time(file).filter(|item| kept_tasks.contains(item.task_id.as_str())).map(|item| item.id.as_str()),
+        )
         .collect();
     let kept_projects: HashSet<&str> = file.projects.iter().map(|project| project.id.as_str()).collect();
-    for entity in
-        ["project", "outside_link", "link", "pin", "comment", "task", "label", "cycle", "module", "lane", "member"]
-    {
+    for entity in [
+        "project",
+        "outside_link",
+        "time",
+        "link",
+        "pin",
+        "comment",
+        "task",
+        "label",
+        "cycle",
+        "module",
+        "lane",
+        "member",
+    ] {
         let sql = match entity {
             "project" => "SELECT id, id FROM project".to_string(),
             "link" => {
@@ -374,6 +409,9 @@ fn record_replaced(connection: &Connection, file: &ExportFile) -> Result<(), Cor
                 "SELECT outside_link.id, task.project_id FROM outside_link JOIN task ON task.id = outside_link.task_id"
                     .to_string()
             }
+            "time" => "SELECT entry.id, task.project_id FROM task_time_entry entry JOIN task ON task.id = entry.task_id
+                       WHERE entry.ended_at IS NOT NULL"
+                .to_string(),
             _ => format!("SELECT id, project_id FROM {entity}"),
         };
         let rows: Vec<(String, String)> =
@@ -399,7 +437,7 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
     if mode == ImportMode::Replace {
         record_replaced(&transaction, &file)?;
         transaction.execute_batch(
-            "DELETE FROM change_member WHERE kind = 'task'; DELETE FROM attachment; DELETE FROM outside_link; DELETE FROM item_link; DELETE FROM task_change; DELETE FROM pin; DELETE FROM task; DELETE FROM label; \
+            "DELETE FROM task_time_entry; DELETE FROM change_member WHERE kind = 'task'; DELETE FROM attachment; DELETE FROM outside_link; DELETE FROM item_link; DELETE FROM task_change; DELETE FROM pin; DELETE FROM task; DELETE FROM label; \
              DELETE FROM cycle; DELETE FROM module; DELETE FROM lane; DELETE FROM project;",
         )?;
     }
@@ -494,6 +532,40 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
          OR lane_id IN (SELECT id FROM lane WHERE status = 'done'))",
         [],
     )?;
+    // So does the timer running here, if the file finished its task.
+    if let Some(running) = db::running_timer(&transaction)? {
+        let task = db::task(&transaction, &running.task_id)?;
+        if task.archived_at.is_some() || db::lane(&transaction, &task.lane_id)?.status == TaskStatus::Done {
+            db::stop_timer(&transaction, None)?;
+        }
+    }
+    // Time entries come in by id; one whose task is missing is dropped too.
+    for entry in imported_time(&file) {
+        if db::task(&transaction, &entry.task_id).is_ok() {
+            db::upsert_time_entry(&transaction, entry)?;
+        }
+    }
+    // Second pass for parent_id so child tasks can appear before their parent in the file. Files
+    // before parents know nothing of them: a task already in the store keeps its own.
+    if knows_parents(&file) {
+        let mut wanted = Vec::new();
+        for task in &file.tasks {
+            let saved = db::task(&transaction, &task.id)?;
+            if saved.parent_id != task.parent_id {
+                if saved.parent_id.is_some() {
+                    db::upsert_task(&transaction, &TaskItem { parent_id: None, ..saved })?;
+                }
+                wanted.extend(task.parent_id.as_ref().map(|parent_id| (task, parent_id)));
+            }
+        }
+        for (task, parent_id) in wanted {
+            // A parent of another project, or one that would close a loop, is left out.
+            if crate::store::validate_parent(&transaction, &task.id, &task.project_id, parent_id).is_ok() {
+                let saved = db::task(&transaction, &task.id)?;
+                db::upsert_task(&transaction, &TaskItem { parent_id: Some(parent_id.clone()), ..saved })?;
+            }
+        }
+    }
     // History of tasks in the file replaces what the store had for them.
     let with_history: HashSet<&str> = file.history.iter().map(|change| change.task_id.as_str()).collect();
     for task_id in &with_history {
@@ -595,9 +667,12 @@ fn place_task(connection: &Connection, task: &TaskItem, number: i64, version: u3
         task.cycle_id.clone().filter(|id| db::cycle(connection, id).is_ok_and(|c| in_project(&c.project_id)));
     let module_id =
         task.module_id.clone().filter(|id| db::module(connection, id).is_ok_and(|m| in_project(&m.project_id)));
+    let existing = db::task(connection, &task.id).ok();
+    // The file's own parent comes in once every task is here.
+    let parent_id =
+        existing.as_ref().filter(|saved| saved.project_id == task.project_id).and_then(|saved| saved.parent_id.clone());
     let mut placed =
-        TaskItem { lane_id: lane.id, number, cycle_id, module_id, ..task.clone() }.with_status(lane.status);
-    let existing = db::task(connection, &placed.id).ok();
+        TaskItem { lane_id: lane.id, number, cycle_id, module_id, parent_id, ..task.clone() }.with_status(lane.status);
     let live_claim = existing.as_ref().is_some_and(|saved| saved.agent_session.holds());
     // An older export cannot express an intentional unlink.
     if version < 10
@@ -769,6 +844,88 @@ mod tests {
         store.lanes(project_id.into()).unwrap().into_iter().find(|lane| lane.status == status).unwrap()
     }
 
+    #[test]
+    fn versions_16_and_17_have_parents_only_when_openboard_wrote_them() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        let project = store.create_project("Web".into()).unwrap();
+        let todo = store.lanes(project.id.clone()).unwrap().remove(1);
+        let ids: Vec<String> = ["One", "Two", "Three"]
+            .map(|title| store.create_task(todo.id.clone(), title.into(), false).unwrap().id)
+            .to_vec();
+        let set = |child: usize, parent: Option<usize>| {
+            let task = store.task(ids[child].clone()).unwrap().unwrap();
+            store.update_task(TaskItem { parent_id: parent.map(|parent| ids[parent].clone()), ..task }).unwrap();
+        };
+        let older = |version: u32| {
+            store.export_json().unwrap().replace(&format!("\"version\": {VERSION}"), &format!("\"version\": {version}"))
+        };
+        let parents = || {
+            let tasks = store.tasks(project.id.clone()).unwrap();
+            let of = |id: &String| tasks.iter().find(|task| &task.id == id).unwrap().parent_id.clone();
+            ids.iter().map(of).collect::<Vec<_>>()
+        };
+        for version in [16, 17] {
+            // Ours, from before parents: the one set since then stays.
+            set(1, None);
+            let ours = older(version);
+            set(1, Some(0));
+            store.import_json(ours, ImportMode::Merge).unwrap();
+            assert_eq!(parents(), [None, Some(ids[0].clone()), None], "version {version}");
+            // OpenBoard's: its parents come in.
+            let theirs = older(version);
+            set(1, None);
+            set(2, Some(0));
+            store.import_json(theirs, ImportMode::Merge).unwrap();
+            assert_eq!(parents(), [None, Some(ids[0].clone()), None], "version {version}");
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_parent_loop_or_without_parents_imports_cleanly() {
+        let store = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project.id, TaskStatus::Todo);
+        let one = store.create_task(todo.id.clone(), "One".into(), false).unwrap();
+        let two = store.create_task_with_parent(todo.id, "Two".into(), false, Some(one.id.clone())).unwrap();
+        let parents = |store: &ProjectStore| {
+            let mut tasks = store.tasks(project.id.clone()).unwrap();
+            tasks.sort_by(|x, y| x.title.cmp(&y.title));
+            tasks.into_iter().map(|task| task.parent_id).collect::<Vec<_>>()
+        };
+        let mut file: serde_json::Value = serde_json::from_str(&store.export_json().unwrap()).unwrap();
+
+        // Made before parents: merging it keeps the ones the store has.
+        for version in [14, 15] {
+            let mut old = file.clone();
+            old["version"] = version.into();
+            old["tasks"].as_array_mut().unwrap().iter_mut().for_each(|task| {
+                task.as_object_mut().unwrap().remove("parent_id");
+            });
+            store.import_json(old.to_string(), ImportMode::Merge).unwrap();
+            assert_eq!(parents(&store), [None, Some(one.id.clone())], "version {version}");
+        }
+
+        // A loop in the file loses one parent, and both items can still be edited.
+        for task in file["tasks"].as_array_mut().unwrap() {
+            let other = if task["id"] == one.id.as_str() { &two.id } else { &one.id };
+            task["parent_id"] = other.as_str().into();
+        }
+        for mode in [ImportMode::Merge, ImportMode::Replace] {
+            store.import_json(file.to_string(), mode).unwrap();
+            assert_eq!(parents(&store).iter().flatten().count(), 1);
+            for task in store.tasks(project.id.clone()).unwrap() {
+                store.update_task(TaskItem { notes: "Fine".into(), ..task }).unwrap();
+            }
+        }
+
+        // A file that cleared a parent clears it here.
+        for task in file["tasks"].as_array_mut().unwrap() {
+            task["parent_id"] = serde_json::Value::Null;
+        }
+        store.import_json(file.to_string(), ImportMode::Merge).unwrap();
+        assert_eq!(parents(&store), [None, None]);
+    }
+
     fn seeded_store() -> std::sync::Arc<ProjectStore> {
         let store = ProjectStore::open(IN_MEMORY.into()).unwrap();
         let website = store.create_project("Website".into()).unwrap();
@@ -823,6 +980,83 @@ mod tests {
     }
 
     #[test]
+    fn logged_time_survives_export_and_import() {
+        let source = seeded_store();
+        let website = source.projects(false).unwrap().remove(0);
+        let task = source.tasks(website.id).unwrap().remove(0);
+        source.log_time(task.id.clone(), 1800, "Hero".into()).unwrap();
+        source.log_time(task.id.clone(), 90, String::new()).unwrap();
+        let json = source.export_json().unwrap();
+        assert!(json.contains("\"time_entries\""));
+
+        let target = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        target.import_json(json.clone(), ImportMode::Replace).unwrap();
+        let mut before = source.time_entries(task.id.clone()).unwrap();
+        let mut after = target.time_entries(task.id.clone()).unwrap();
+        before.sort_by(|a, b| a.id.cmp(&b.id));
+        after.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(after, before);
+
+        // Importing the same file again in merge mode doesn't double the time.
+        target.import_json(json.clone(), ImportMode::Merge).unwrap();
+        assert_eq!(target.time_entries(task.id.clone()).unwrap().len(), 2);
+
+        // A running timer isn't exported, and a file can't start one or run a stopped one again.
+        source.start_timer(task.id.clone(), String::new()).unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(&source.export_json().unwrap()).unwrap();
+        assert_eq!(file["time_entries"].as_array().unwrap().len(), 2);
+        for entry in file["time_entries"].as_array_mut().unwrap() {
+            entry["ended_at"] = serde_json::Value::Null;
+        }
+        target.import_json(file.to_string(), ImportMode::Merge).unwrap();
+        assert!(target.time_entries(task.id.clone()).unwrap().iter().all(|entry| entry.ended_at.is_some()));
+
+        // A file that finishes the task stops the timer running on it here.
+        target.start_timer(task.id.clone(), String::new()).unwrap();
+        let done = lane(&target, &task.project_id, TaskStatus::Done);
+        let entry = file["tasks"].as_array_mut().unwrap().iter_mut().find(|item| item["id"] == *task.id).unwrap();
+        (entry["lane_id"], entry["status"]) = (done.id.into(), "done".into());
+        target.import_json(file.to_string(), ImportMode::Merge).unwrap();
+        assert_eq!(target.time_entries(task.id.clone()).unwrap().len(), 3);
+        assert!(target.time_entries(task.id).unwrap().iter().all(|entry| entry.ended_at.is_some()));
+    }
+
+    #[test]
+    fn replace_import_emits_delete_for_time_entry_whose_task_is_missing() {
+        let source = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        let project = source.create_project("Web".into()).unwrap();
+        let todo = lane(&source, &project.id, TaskStatus::Todo);
+        let kept_task = source.create_task(todo.id.clone(), "Keep".into(), false).unwrap();
+        let gone_task = source.create_task(todo.id, "Drop".into(), false).unwrap();
+        let entry = source.log_time(kept_task.id.clone(), 300, "Logged".into()).unwrap();
+
+        let peer = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        let peer_id = peer.device().unwrap();
+        let initial = source.changes_for(0, 100_000, &peer_id, "").unwrap();
+        let before_seq = initial.last().and_then(|line| line["seq"].as_i64()).unwrap_or(0);
+        peer.apply_changes(&initial).unwrap();
+        assert_eq!(peer.time_entries(kept_task.id.clone()).unwrap().len(), 1);
+
+        // Replace import keeps the project and entry ID, but points the entry at a task absent from the file.
+        let mut file: serde_json::Value = serde_json::from_str(&source.export_json().unwrap()).unwrap();
+        file["tasks"].as_array_mut().unwrap().retain(|t| t["id"] != *gone_task.id);
+        file["time_entries"][0]["task_id"] = serde_json::Value::String(gone_task.id);
+
+        source.import_json(file.to_string(), ImportMode::Replace).unwrap();
+        assert!(source.time_entries(kept_task.id.clone()).unwrap().is_empty());
+
+        let delta = source.changes_for(before_seq, 100_000, &peer_id, "").unwrap();
+        assert!(
+            delta
+                .iter()
+                .any(|line| line["entity"] == "time" && line["entity_id"] == entry.id && line["op"] == "delete"),
+            "expected delete line for dropped entry in change feed: {delta:?}"
+        );
+        peer.apply_changes(&delta).unwrap();
+        assert!(peer.time_entries(kept_task.id).unwrap().is_empty());
+    }
+
+    #[test]
     fn merge_overwrites_same_ids_and_keeps_the_rest() {
         let source = seeded_store();
         let target = ProjectStore::open(IN_MEMORY.into()).unwrap();
@@ -859,6 +1093,18 @@ mod tests {
         let tasks = store.tasks(app.id.clone()).unwrap();
         assert!(tasks.iter().any(|t| t.kind == crate::model::TaskKind::Bug));
         assert!(tasks.iter().filter(|t| t.cycle_id.is_some()).count() >= 5);
+        let japanese = store.projects(false).unwrap().into_iter().find(|p| p.key == "JP").unwrap();
+        let items = store.tasks(japanese.id).unwrap();
+        let mock_test = items.iter().find(|t| t.number == 5).unwrap();
+        let mut steps: Vec<_> =
+            items.iter().filter(|t| t.parent_id.as_ref() == Some(&mock_test.id)).map(|t| t.number).collect();
+        steps.sort();
+        assert_eq!(steps, [3, 4, 7]);
+        let logged = |number: i64| -> i64 {
+            let task = tasks.iter().find(|t| t.number == number).unwrap();
+            store.time_entries(task.id.clone()).unwrap().iter().map(|entry| entry.seconds).sum()
+        };
+        assert_eq!([logged(18), logged(12), logged(1)], [5400, 6300, 0]);
         let next = store.create_task(store.lanes(app.id).unwrap()[1].id.clone(), "New".into(), true).unwrap();
         assert_eq!(next.number, 23);
     }

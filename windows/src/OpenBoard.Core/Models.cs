@@ -59,7 +59,21 @@ public sealed record Project
     public long ThemeIntensity { get; set; } = 50;
     public long ThemeGrain { get; set; }
 
-    public bool Same(Project? other) => other is not null && Json.Same(this, other);
+    public bool Same(Project? other) =>
+        other is not null
+        && Id == other.Id
+        && Name == other.Name
+        && Notes == other.Notes
+        && Archived == other.Archived
+        && SortOrder == other.SortOrder
+        && CreatedAt == other.CreatedAt
+        && Key == other.Key
+        && Icon == other.Icon
+        && Color == other.Color
+        && ThemeMode == other.ThemeMode
+        && ThemeIntensity == other.ThemeIntensity
+        && ThemeGrain == other.ThemeGrain
+        && (ThemeColors is null ? other.ThemeColors is null : other.ThemeColors is not null && ThemeColors.SequenceEqual(other.ThemeColors));
 }
 
 public sealed record Pin
@@ -133,6 +147,7 @@ public sealed record Module
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public long SortOrder { get; set; }
+    public bool Archived { get; set; }
 }
 
 public sealed record TaskLabel
@@ -184,8 +199,33 @@ public sealed record TaskItem
     // On the property too: the options' JsonStringEnumConverter would win over the enum's attribute.
     [JsonConverter(typeof(AgentSessionConverter))]
     public AgentSession AgentSession { get; set; }
+    public string? ParentId { get; set; }
 
-    public bool Same(TaskItem? other) => other is not null && Json.Same(this, other);
+    public bool Same(TaskItem? other) =>
+        other is not null
+        && Id == other.Id
+        && ProjectId == other.ProjectId
+        && LaneId == other.LaneId
+        && Number == other.Number
+        && Title == other.Title
+        && Notes == other.Notes
+        && Status == other.Status
+        && Priority == other.Priority
+        && DueDate == other.DueDate
+        && SortOrder == other.SortOrder
+        && CreatedAt == other.CreatedAt
+        && CompletedAt == other.CompletedAt
+        && CommitId == other.CommitId
+        && CommitDate == other.CommitDate
+        && Kind == other.Kind
+        && CycleId == other.CycleId
+        && ModuleId == other.ModuleId
+        && ArchivedAt == other.ArchivedAt
+        && Agent == other.Agent
+        && AgentSession == other.AgentSession
+        && ParentId == other.ParentId
+        && AssigneeId == other.AssigneeId
+        && (LabelIds is null ? other.LabelIds is null : other.LabelIds is not null && LabelIds.SequenceEqual(other.LabelIds));
 }
 
 public sealed record TaskChange
@@ -195,7 +235,7 @@ public sealed record TaskChange
     /// Whether the core can set this entry's value back. The rest (creation, claims, links, a new number) only tell what happened.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool CanRestore => Seq > 0 && Outcome != "refused" && Field is "title" or "notes" or "type" or "priority" or "status" or "labels" or "due date"
-        or "module" or "cycle" or "commit ID" or "archived" or "restored" or "deleted";
+        or "module" or "cycle" or "parent" or "commit ID" or "archived" or "restored" or "deleted";
 
     public string TaskId { get; set; } = "";
     public long At { get; set; }

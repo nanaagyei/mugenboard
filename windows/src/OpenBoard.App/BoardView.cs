@@ -127,7 +127,8 @@ public sealed class BoardView
         var expandedCount = columns.Count - collapsedCount;
         var room = root.ActualWidth - lanesPanel.Padding.Left - lanesPanel.Padding.Right
             - LaneSpacing * columns.Count - AddLaneWidth - collapsedCount * CollapsedLaneWidth;
-        return Math.Clamp(Math.Floor(room / Math.Max(1, expandedCount)), MinLaneWidth, MaxLaneWidth);
+        var minimum = Model.IsFirstBoard && expandedCount == 4 && collapsedCount == 0 ? 170 : MinLaneWidth;
+        return Math.Clamp(Math.Floor(room / Math.Max(1, expandedCount)), minimum, MaxLaneWidth);
     }
 
     private void FitLanes()
@@ -437,7 +438,8 @@ public sealed class BoardView
                 .Append(Model.Agents.Current(task)?.Chip(DateTimeOffset.Now)).Append(Model.Agents.Current(task)?.Gist).Append(':')
                 .Append(Model.AssigneeOf(task)).Append(':')
                 .Append(NewsParts.Told(Model, task.Id)).Append(':')
-                .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':');
+                .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':')
+                .Append(Model.SubtaskProgress(task)).Append(':');
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
         }
@@ -502,7 +504,8 @@ public sealed class BoardView
             items.Children.Add(loadMore);
         }
         if (adding && !onTop) items.Children.Add(NewTaskField(lane));
-        if (tasks.Count == 0 && !adding)
+        var firstTask = Model.ShowFirstTaskAction && lane == Model.Lanes.FirstOrDefault(item => item.Status == TaskStatus.Todo);
+        if (tasks.Count == 0 && !adding && !firstTask)
         {
             items.Children.Add(new Border
             {
@@ -528,6 +531,15 @@ public sealed class BoardView
                 Tag = "add",
             }.Id($"lane-new-task-{lane.Name}", $"New task in {lane.Name}").Tip(NewTaskTooltip);
             add.Click += (_, _) => ActivateLaneAdd(lane);
+            if (firstTask)
+            {
+                add.Content = Ui.Row(8, Ui.Icon("", 14, Ui.AccentText), Ui.Text("Add your first task", 13, FontWeights.SemiBold, Ui.AccentText));
+                add.MinHeight = 64;
+                add.HorizontalContentAlignment = HorizontalAlignment.Center;
+                add.BorderBrush = Ui.CardStroke;
+                add.Background = Ui.CardBackground;
+                add.Id("board-first-task", "Add your first task in To Do");
+            }
             items.Children.Add(add);
         }
         if (hidden > 0)
@@ -961,6 +973,11 @@ public sealed class BoardView
             Ui.Text(lane.Name, 14, FontWeights.SemiBold).Margin(0, 0, 8, 0),
             badge, null, add, more);
         header.Margin = new Thickness(12, 8, 6, 6);
+        if (Model.IsFirstBoard)
+        {
+            header.Margin = new Thickness(8, 8, 4, 6);
+            header.SizeChanged += (_, e) => badge.Visibility = e.NewSize.Width < 196 ? Visibility.Collapsed : Visibility.Visible;
+        }
         return header;
     }
 
@@ -1158,6 +1175,8 @@ public sealed class BoardView
         var showsLabels = Settings.Bool(SettingKey.ShowLabels) && labels.Count > 0;
         var showsModule = Settings.Bool(SettingKey.ShowModule) && module is not null;
         var isBlocked = Model.IsBlocked(task.Id);
+        var subtasks = Model.SubtaskProgress(task);
+        var showsSubtasks = subtasks.Total > 0;
         var isDone = task.Status == TaskStatus.Done;
 
         var column = new StackPanel { Spacing = density.Spacing() };
@@ -1203,10 +1222,14 @@ public sealed class BoardView
         var gitHub = GitHubParts.Chip(Model.GitHubOf(task));
         var current = Model.Agents.Current(task);
         var agentRun = AgentParts.Chip(current);
-        if (isBlocked || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
+        if (isBlocked || showsSubtasks || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
         {
             var chips = new FlowPanel { Spacing = 4 };
             if (isBlocked) chips.Children.Add(Parts.BlockedChip());
+            if (showsSubtasks)
+            {
+                chips.Children.Add(Parts.Chip(Ui.Icon("\uE8FD", 11, Ui.TextSecondary), $"{subtasks.Done}/{subtasks.Total}", tip: $"{subtasks.Done} of {subtasks.Total} subtasks done"));
+            }
             if (showsLabels)
             {
                 if (labels.Count > 2)
