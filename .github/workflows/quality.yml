@@ -36,6 +36,25 @@ jobs:
         with:
           fail-on-severity: moderate
 
+  swift:
+    name: Swift lint
+    runs-on: ubuntu-latest
+    container: swift:6.2.4@sha256:0c3cb5ee1d26d362bed002529027e9eda5389bd67319a2bb0734ede78be6e122
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Keep upstream layout. Fail on selected diagnostics and on formatter errors.
+      - shell: bash
+        run: |
+          swift format lint --configuration .swift-format --recursive --parallel --no-color-diagnostics \
+            mac/Package.swift mac/Sources/OpenBoard mac/Tests mac/tools 2>&1 |
+            awk '/: error: |: warning: \[(NoAssignmentInExpressions|AmbiguousTrailingClosureOverload|NoCasesWithOnlyFallthrough|AvoidRetroactiveConformances)\]/ {
+              print
+              failed = 1
+            }
+            END { exit failed }'
+
   csharp:
     name: C# format
     runs-on: ubuntu-latest
