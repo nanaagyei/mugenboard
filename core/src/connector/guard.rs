@@ -13,11 +13,10 @@ fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
         "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_changes"
         | "list_connections" | "list_comments" | "list_attachments" | "list_time" | "export_data" => Permission::Read,
-        "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task" | "archive_task"
-        | "restore_task" | "link_task" | "unlink_task" | "add_comment" | "edit_comment" | "remove_comment"
-        | "add_attachment" | "remove_attachment" | "restore_change" | "log_time" | "start_timer" | "stop_timer" => {
-            Permission::WriteTasks
-        }
+        "quick_add" | "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task"
+        | "archive_task" | "restore_task" | "link_task" | "unlink_task" | "add_comment" | "edit_comment"
+        | "remove_comment" | "add_attachment" | "remove_attachment" | "restore_change" | "log_time" | "start_timer"
+        | "stop_timer" => Permission::WriteTasks,
         "connect_task" | "set_connection_state" | "disconnect_task" => Permission::Links,
         "create_project" | "update_project" | "create_lane" | "update_lane" | "create_label" | "update_label"
         | "create_module" | "update_module" => Permission::Create,

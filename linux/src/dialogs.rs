@@ -6,6 +6,7 @@ mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
 pub(crate) mod people;
+pub(crate) mod quick;
 pub(crate) mod review;
 pub(crate) mod share;
 
@@ -1156,9 +1157,10 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 27] = [
+            let commands: [Command; 28] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
+                ("Quick Add", "Ctrl Alt N", quick::show),
                 ("Edit work item", "Ctrl O", edit_selected),
                 ("Show or fold subtasks on the card", "Ctrl J", |a| a.unfold_selected()),
                 ("Hide or show subtasks on the board", "Ctrl H", |a| a.toggle_subtask_cards()),

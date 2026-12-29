@@ -1098,6 +1098,7 @@ fn build(application: &gtk::Application) {
             ("h", true, false, false) => a.toggle_subtask_cards(),
             ("n", true, true, false) => dialogs::edit_project(&a, None),
             ("n", true, false, false) => dialogs::new_task(&a, None),
+            ("n", true, false, true) => dialogs::quick::show(&a),
             ("o", true, false, false) => dialogs::edit_selected(&a),
             ("m", true, true, false) => dialogs::people::assign_selected_to_me(&a),
             ("a", true, true, false) => dialogs::people::assign_selected(&a),

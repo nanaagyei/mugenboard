@@ -120,6 +120,11 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "quick_add",
+        description: "Create a To Do item from a line with #KEY, !priority, *labels and a due date. Returns the task and parsed pieces with UTF-8 byte offsets.",
+        schema: || json!({"type":"object","properties":{"line":{"type":"string"}},"required":["line"]}),
+    },
+    Tool {
         name: "create_task",
         description: "Create a work item. Lands in the first To Do lane unless status names another lane.",
         schema: || {
@@ -565,6 +570,10 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "next_task" => next_task(store, &args),
         "get_task" => get_task(store, &args),
         "search_tasks" => search_tasks(store, &args),
+        "quick_add" => {
+            let draft = crate::quick::parse(store, &args.required("line")?, &crate::quick::today(), &[])?;
+            crate::quick::create(store, draft)
+        }
         "create_task" => create_task(store, &args),
         "create_tasks" => create_tasks(store, &args),
         "create_label" => create_label(store, &args),
@@ -2630,6 +2639,13 @@ fn looks_like_option(value: &str) -> bool {
 /// is taken out before this.
 pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     let Some((command, rest)) = args.split_first() else { return Ok(Command::Help) };
+    if command == "quick" {
+        // Asking for help must not become a work item.
+        if rest.is_empty() || matches!(rest, [word] if word == "--help" || word == "-h") {
+            return Err(CoreError::invalid("Usage: quick <LINE>"));
+        }
+        return Ok(Command::Tool("quick_add", json!({"line":rest.join(" ")})));
+    }
     if command == "connector" {
         return Ok(Command::Connector(rest.to_vec()));
     }
@@ -4036,6 +4052,7 @@ mod tests {
                 "next_task",
                 "get_task",
                 "search_tasks",
+                "quick_add",
                 "create_task",
                 "create_tasks",
                 "create_label",
