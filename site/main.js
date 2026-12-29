@@ -42,18 +42,5 @@ copy.addEventListener("click", async () => {
   }, 1600);
 });
 
-// The shared board's cursors move only while they're on screen, and the closing mark's card drops in once.
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const giant = document.getElementById("giant");
-if (!still) giant.classList.add("wait");
-new IntersectionObserver(
-  ([entry], seen) => {
-    if (!entry.isIntersecting) return;
-    giant.classList.replace("wait", "drop");
-    seen.disconnect();
-  },
-  { threshold: 1 },
-).observe(giant);
-new IntersectionObserver(([entry]) => entry.target.classList.toggle("on", entry.isIntersecting)).observe(
-  document.querySelector(".s-share"),
-);
+// What the released version doesn't have yet says so, until a later one is out.
+if (facts.version && facts.version !== "0.3.0") for (const note of document.querySelectorAll(".soon")) note.remove();

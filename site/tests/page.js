@@ -173,6 +173,7 @@ const ok = (n, v, x = "") => {
         ["--ink", "--f1"],
         ["--ink", "--f2"],
         ["--ink", "--f3"],
+        ["--accent", "--card"],
       ],
       w = {};
     const e = document.documentElement.style;
@@ -207,7 +208,97 @@ const ok = (n, v, x = "") => {
   ok("no old icon", !(await p.evaluate(() => document.documentElement.outerHTML.includes("columns-"))));
   for (const [k, x] of Object.entries(c)) ok("contrast " + k, x >= 4.5, x.toFixed(1));
   ok("no errors", !p.errs.length, p.errs.join());
+  // The card's trip
+  p = await mk();
+  const lane = () =>
+    p.evaluate(() => document.querySelector("#lanes .place").parentElement.querySelector("p").firstChild.textContent.trim());
+  const log = () => p.textContent("#log");
+  const mine = p.locator("#lanes .place .card");
+  ok("the card isn't there before its line", await p.evaluate(() => document.querySelector("#lanes .place").matches(".empty")));
+  await p.waitForFunction(() => !document.querySelector("#lanes .place").matches(".empty"), null, { timeout: 8000 });
+  await p.waitForTimeout(1200);
+  ok("the first line becomes a card in To Do", (await lane()) === "To Do" && (await mine.textContent()).includes("Fix the sign-up page"));
+  const m = await mine.boundingBox();
+  await p.mouse.move(m.x + 40, m.y + 20);
+  await p.mouse.down();
+  await p.mouse.move(m.x + 90, m.y + 30, { steps: 3 });
+  await p.mouse.move(m.x + 230, m.y + 40, { steps: 6 });
+  await p.waitForTimeout(150);
+  await p.mouse.up();
+  await p.waitForTimeout(900);
+  ok("dragged to In Progress", (await lane()) === "In Progress" && (await log()).includes("moved it to In Progress"));
+  ok("dragging selects no text", (await p.evaluate(() => getSelection().toString())) === "");
+  await mine.focus();
+  await p.keyboard.press("ArrowRight");
+  ok("moved by key", (await lane()) === "Done");
+  await p.fill("#quick-line", "Call the printer <b>now</b> !urgent mon *Merch !low #TOUR");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(1500);
+  ok(
+    "a line of one's own, read as Quick Add does",
+    (await p.textContent("#mini-title")) === "Band tour" &&
+      (await mine.innerText()).replace(/\s+/g, " ").endsWith("Call the printer <b>now</b> !low Urgent Monday Merch"),
+    await mine.innerText(),
+  );
+  await p.fill("#quick-line", "!high");
+  await p.keyboard.press("Enter");
+  ok("a line without a title is refused", (await mine.textContent()).includes("Call the printer"));
+  const go = (s) => p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }), s);
+  await go("#map");
+  await p.waitForTimeout(300);
+  await p.click("#n2");
+  ok("the second waits for the first", (await p.getAttribute("#n2", "aria-pressed")) === "false");
+  await p.click("#n1");
+  await p.click("#n2");
+  ok("nothing in its way", (await p.textContent("[data-note=chain]")) === "Nothing in its way");
+  await p.fill("#comment-text", "Yes, @Ama <img src=x>");
+  await p.press("#comment-text", "Enter");
+  ok("a comment, as text", (await p.locator("#comments .mine img").count()) === 0 && (await log()).includes("You commented"));
+  await p.evaluate(() => {
+    const a = document.getElementById("agents");
+    scrollTo({ top: a.offsetTop + a.offsetHeight - innerHeight - 40, behavior: "instant" });
+  });
+  await p.waitForTimeout(900);
+  ok("the work waits for a review", (await p.textContent("[data-note=agent]")) === "Waiting for your review");
+  await p.click("#ask");
+  ok("asked for changes", (await p.textContent("[data-note=agent]")) === "claude is working");
+  await p.waitForTimeout(2700);
+  await p.click("#accept");
+  ok("accepted", (await p.textContent("[data-note=agent]")).startsWith("Accepted") && (await log()).includes("You accepted"));
+  await go("#yours");
+  await p.waitForTimeout(400);
+  ok("the card rests in the menu's mark", await p.evaluate(() => document.documentElement.classList.contains("parked")));
+  await p.evaluate(() => scrollTo({ top: 1e6, behavior: "instant" }));
+  await p.waitForTimeout(400);
+  ok(
+    "the card lands in the large mark",
+    await p.evaluate(() => document.documentElement.classList.contains("landed") && !document.querySelector(".traveler.on")),
+  );
+  await p.setViewportSize({ width: 800, height: 1000 });
+  await p.waitForTimeout(400);
+  ok(
+    "a narrower window: every place has its card",
+    await p.evaluate(() => !document.querySelector(".place.empty") && !document.documentElement.classList.contains("trip")),
+  );
+  await p.evaluate(async () => {
+    for (const img of document.querySelectorAll("img")) {
+      img.scrollIntoView({ behavior: "instant" });
+      await img.decode();
+    }
+  });
+  ok("the pictures load", await p.evaluate(() => [...document.querySelectorAll("img")].every((i) => i.naturalWidth > 0)));
+  ok("the trip: no errors", !p.errs.length, p.errs.join());
   p = await mk({ reducedMotion: "reduce" });
+  ok(
+    "reduced motion: no trip, all of it there",
+    await p.evaluate(
+      () =>
+        !document.documentElement.classList.contains("trip") &&
+        !document.querySelector(".place.empty") &&
+        document.getElementById("term").textContent.includes("review") &&
+        document.getElementById("review").checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    ),
+  );
   ok("reduced motion: clips still", await p.evaluate(() => [...document.querySelectorAll("video")].every((v) => !v.currentSrc)));
   for (const [w, h] of [
     [320, 640],

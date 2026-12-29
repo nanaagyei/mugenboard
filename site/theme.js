@@ -431,6 +431,15 @@
       )
       .join("");
     render();
+    window.BOARD = {
+      key: p.key,
+      name: p.name,
+      labels: /** @type {[string, string][]} */ (p.labels),
+      next: id + 1,
+      projects: PROJECTS.map((x) => x.key),
+      open,
+    };
+    dispatchEvent(new Event("board"));
   }
   spaces.append(
     ...PROJECTS.map((p, i) => {

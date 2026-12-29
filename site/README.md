@@ -1,10 +1,17 @@
 # Website
 
-One page, plain HTML, CSS, and JavaScript with no build step. It started as OpenBoard's page; here the
+One page, plain HTML, CSS, and JavaScript with no build step. The idea: a visitor writes a line, it becomes
+a card, and that card goes down the page with them until it drops into the mark beside the downloads. The
 app's theme editor sits in the opening screen, and the whole page wears the theme you set in it.
 
-- `index.html`, `styles.css`, `main.js`: the page, its downloads, and the copy button.
-  The "Coming next" section is a promise: move an item up to the features when it ships.
+- `index.html`, `styles.css`, `main.js`: the page, its downloads, and the copy button. What the released
+  version doesn't have yet carries a `.soon` note; `main.js` removes them all once a version after the one
+  it names is out. After that release, delete the notes and that line.
+- `trip.js`: the card's trip. Each `.place` holds the card as it looks there, so the page is whole on small
+  windows, with reduced motion, and without JavaScript. On a wide window GSAP carries one copy between the
+  places. The back of the card lists what the visitor really did to it; nothing of that leaves the page.
+- `shared/vendor/`: GSAP 3.15.1 and its ScrollTrigger, unchanged, served from here. They are free to use
+  under [GSAP's own license](https://gsap.com/standard-license), not the MIT license of the rest.
 - `theme.js`: the theme editor, with the app's math, over a small window with three projects. The page's
   colors are worked out from the theme in OKLCH: lightness is fixed per role, so text stays readable in
   every hue. The page is always light; the editor's light and dark buttons
@@ -14,7 +21,7 @@ app's theme editor sits in the opening screen, and the whole page wears the them
   into it; while there is no release the download buttons lead to the build steps.
 - `shared/clips/`: clips of the app, light and dark, as MP4 with a still. `shared/clips.js` plays
   them (only on screen, never with reduced motion).
-- `shared/shots/`: app screenshots for the README; the site doesn't publish them.
+- `shared/shots/`: app screenshots. The page and the README use the `.webp` ones; only those are published.
 - `shared/icons/`: the app icons, Mugen's and ten in black and white, from `mac/tools/make_icon --tiles`. The Linux app carries them too.
 - `fonts/`: Schibsted Grotesk, Newsreader, and the letters of one note in Caveat, under the SIL Open Font
   License (`OFL.txt`). They're served from here: the page makes no request to anyone else, and counts

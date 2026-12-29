@@ -34,7 +34,7 @@ jobs:
           cp site/*.html site/*.css site/*.js "$out/"
           cp -R site/fonts "$out/fonts"
           cp -R site/shared "$out/shared"
-          rm -rf "$out/shared/shots"
+          find "$out/shared/shots" -name "*.jpg" -delete
           # The version on the site is the latest release's. Without one the page offers the build steps.
           version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null | sed 's/^v//' || true)
           [[ -n "$version" ]] && sed -i "s/^  version: \".*\",/  version: \"$version\",/" "$out/shared/facts.js"

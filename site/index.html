@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mugen · A project manager for Mac, Windows, and Linux</title>
-  <meta name="description" content="A free, open-source project manager for Mac, Windows, and Linux. Every project gets a board in its own colors, on your own computer, with no account.">
+  <title>Mugen · A project board for Mac, Windows, and Linux</title>
+  <meta name="description" content="A free, open-source project board for Mac, Windows, and Linux. Work alone, invite a few people, or hand a card to an AI agent. It lives on your computer, with no account.">
   <meta name="color-scheme" content="light">
   <link rel="icon" type="image/png" href="shared/icons/mugen-dark.png">
   <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -18,34 +18,24 @@
     <symbol id="i-linux" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2c-2.4 0-3.8 2-3.8 4.6 0 1.5.3 2.4-.6 3.9C6.4 12.4 5 14.4 5 16.9c0 .6.1 1.1.3 1.6-.9.3-1.8.9-1.8 1.7 0 1 1.6 1.4 3.4 1.6 1 .1 1.8-.3 2.3-.8h5.6c.5.5 1.3.9 2.3.8 1.8-.2 3.4-.6 3.4-1.6 0-.8-.9-1.4-1.8-1.7.2-.5.3-1 .3-1.6 0-2.5-1.4-4.5-2.6-6.4-.9-1.5-.6-2.4-.6-3.9C15.8 4 14.4 2 12 2Zm0 9.2c-1.9 0-3.4 2.3-3.4 5.1 0 1.2.3 2.2.7 2.9h5.4c.4-.7.7-1.7.7-2.9 0-2.8-1.5-5.1-3.4-5.1ZM10.6 5.4a.8 1 0 1 0 0 2 .8 1 0 0 0 0-2Zm2.8 0a.8 1 0 1 0 0 2 .8 1 0 0 0 0-2Zm-1.4 2.7c-.8 0-1.5.4-1.5.8s.7.9 1.5.9 1.5-.5 1.5-.9-.7-.8-1.5-.8Z"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".18"/><path d="m7.5 12.3 3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-notes" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></g></symbol>
-    <symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-6 3 4-14"/></g></symbol>
-    <symbol id="i-box" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></g></symbol>
-    <symbol id="i-tag" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.4"/></g></symbol>
-    <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M8 3h8l-1 6 3 4H6l3-4z"/></g></symbol>
-    <symbol id="i-archive" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></g></symbol>
-    <symbol id="i-backup" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></g></symbol>
-    <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></g></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></g></symbol>
-    <symbol id="i-keys" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></g></symbol>
-    <symbol id="i-glass" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M7 10.5c1-1 2.5-1.5 4-1.5"/></g></symbol>
-    <symbol id="i-apps" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></g></symbol>
   </svg>
 
 
-  <section class="tint hero" id="top">
-    <header class="nav">
-      <a class="brand" href="#top"><span class="logo"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/><rect class="logo-card" x="69" y="65" width="26" height="26" rx="8"/></svg></span>Mugen</a>
-      <nav aria-label="Sections"><a href="#features">Features</a><a href="#agents">Agents</a><a href="#next">Coming next</a><a href="#yours">Your data</a><a href="#faq">Questions</a></nav>
+  <header class="nav" id="nav">
+    <div class="nav-in">
+      <a class="brand" href="#top"><span class="logo"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/><rect class="logo-card" id="logo-card" x="69" y="65" width="26" height="26" rx="8"/></svg></span>Mugen</a>
+      <nav aria-label="Sections"><a href="#people">People</a><a href="#agents">Agents</a><a href="#apps">The apps</a><a href="#yours">Your data</a><a href="#faq">Questions</a></nav>
       <a class="gh" data-link="repo" href="https://github.com/nanaagyei/mugenboard" aria-label="Mugen on GitHub"><svg><use href="#i-github"/></svg></a>
       <a class="btn btn-line btn-sm" href="#download">Download</a>
-    </header>
+    </div>
+  </header>
+
+  <section class="tint hero" id="top">
     <div class="hero-in">
-      <h1>Every project, <em>in its own color.</em></h1>
+      <h1>Write it down, <em>watch it get done.</em></h1>
       <div class="hero-side">
-        <p>Mugen is a free project manager for Mac, Windows, and Linux. It lives on your computer, works offline, and needs no account.</p>
+        <p>Mugen is a free project board for Mac, Windows, and Linux. It lives on your computer, works offline, and needs no account.</p>
         <div class="btns">
           <a class="btn btn-main" id="hero-download" href="#download"><svg class="ico"><use href="#i-download"/></svg><span>Download</span></a>
           <a class="btn btn-line" data-link="repo" href="https://github.com/nanaagyei/mugenboard">View the code</a>
@@ -53,6 +43,11 @@
       </div>
     </div>
     <div class="stage" id="themes">
+      <form class="quick" id="quick" autocomplete="off">
+        <input id="quick-line" name="line" type="text" maxlength="120" aria-label="Write an item in one line, with !priority, a day, and *label" placeholder="Fix the sign-up page !high friday *Events">
+        <span class="chips" id="quick-chips" aria-live="polite"></span>
+        <button class="btn btn-main btn-sm" type="submit">Add</button>
+      </form>
       <div class="mini" id="mini" role="group" aria-label="A small Mugen window wearing the theme you set">
         <div class="mini-bg"></div>
         <div class="mini-grain"></div>
@@ -104,111 +99,139 @@
   </section>
 
   <main>
-    <div class="facts">
-      <div><b>Free and open source</b><span>MIT license, no paid tier</span></div>
-      <div><b>Built native</b><span>Three desktop apps, one Rust core</span></div>
-      <div><b>On your computer</b><span>One file you can copy and keep</span></div>
-      <div><b>Agents welcome</b><span>Command and MCP server built in</span></div>
-    </div>
-
-    <section class="panels" id="features">
-      <article class="panel wide f1">
-        <div><h2>A space for every project.</h2>
-        <p>Each project keeps its own colors, pins, modules, and labels. Swipe between them on the trackpad and the window changes color under your fingers.</p></div>
-        <div class="clip"><video data-clip="spaces" data-clip-label="Swiping from one project to the next"></video></div>
-      </article>
-      <article class="panel f2">
-        <div><h2>Drag it where it belongs.</h2>
-        <p>Lanes make room, and the card lands where you let go. Or press <kbd>⌘]</kbd> to move it a lane on.</p></div>
-        <div class="clip"><video data-clip="board" data-clip-label="Dragging a card from To Do to In Progress"></video></div>
-      </article>
-      <article class="panel f3">
-        <div><h2>Find anything, run anything.</h2>
-        <p>Press <kbd>⌘K</kbd> to search every project, along with the app's own commands and settings.</p></div>
-        <div class="clip"><video data-clip="command" data-clip-label="Searching every project with Command K"></video></div>
-      </article>
-      <article class="panel wide flip tint">
-        <div><h2>Every change, written down.</h2>
-        <p>Open an item beside the board to edit it and write notes in Markdown. Its History lists each change, and you can set an old value back.</p></div>
-        <div class="clip"><video data-clip="history" data-clip-label="Raising a priority, then reading the History tab"></video></div>
-      </article>
+    <section class="chain scene-in" id="chain">
+      <div>
+        <h2>It waits its turn.</h2>
+        <p>Link what blocks what, and Mugen draws the chain that holds everything up. <span class="soon">Comes with the next release.</span></p>
+      </div>
+      <div class="map" id="map">
+        <svg class="wires" viewBox="0 0 640 440" preserveAspectRatio="none" aria-hidden="true"><path id="w1" pathLength="1" d="M100 96V196"/><path id="w2" pathLength="1" d="M200 236C235 236 225 200 262 200"/><path id="w3" pathLength="1" d="M400 270C400 330 400 366 440 366"/></svg>
+        <button class="node n1" id="n1" type="button" aria-pressed="false">Renew the water permit</button>
+        <button class="node n2" id="n2" type="button" aria-pressed="false">Build two raised beds</button>
+        <div class="place " data-stop="chain"><article class="card">
+          <small data-card="id">GDN-10</small><b data-card="title">Fix the sign-up page</b>
+          <span class="chips" data-card="chips"><i class="high">High</i><i>Friday</i><i>Events</i></span>
+          <span class="card-note" data-note="chain">Blocked by 2</span>
+        </article></div>
+        <div class="node n3" id="n3">Plan the open day</div>
+      </div>
     </section>
 
-  <section class="agents" id="agents">
-    <div class="agents-in">
-      <div class="agents-copy">
-        <h2>Your agents, on your board.</h2>
-        <p>Claude, Codex, or any other agent can read the board, claim a task, and mark it done. You see it happen within a second, History keeps a record, and agents archive items instead of deleting them.</p>
-        <button class="copy" id="copy" type="button"><code>claude mcp add mugen -- mugen mcp</code><span>Copy</span></button>
+    <section class="people scene-in" id="people">
+      <div class="thread">
+        <div class="place " data-stop="people"><article class="card">
+          <small data-card="id">GDN-10</small><b data-card="title">Fix the sign-up page</b>
+          <span class="chips" data-card="chips"><i class="high">High</i><i>Friday</i><i>Events</i></span>
+          <span class="card-note" data-note="people"><span class="faces"><i>A</i><i>J</i></span>Shared with Ama and Jonas</span>
+        </article></div>
+        <ul id="comments" aria-label="Comments">
+          <li><i>A</i><p><b>Ama</b>Can this be ready before Saturday, <mark>@Jonas</mark>?</p></li>
+          <li><i class="j">J</i><p><b>Jonas</b>If an agent does the typing, yes.</p></li>
+        </ul>
+        <form id="comment" autocomplete="off">
+          <input id="comment-text" name="comment" type="text" maxlength="140" aria-label="Write a comment" placeholder="Write a comment">
+          <button class="btn btn-main btn-sm" type="submit">Send</button>
+        </form>
       </div>
-      <div class="agents-media"><div class="clip"><video data-clip="agent" data-clip-label="An agent adding a work item from a terminal"></video></div></div>
-    </div>
-  </section>
+      <div>
+        <h2>Bring in the people it needs.</h2>
+        <p>Share one project and nothing else, through a private Git repository or <a href="https://github.com/nanaagyei/mugenboard/blob/dev/relay/README.md">a small server you run</a>. Changes are encrypted before they leave your computer. <span class="soon">Comes with the next release.</span></p>
+        <p class="care">No security specialist has reviewed the encryption yet. Don't share anything that would do harm if it leaked.</p>
+      </div>
+    </section>
 
-    <section class="next" id="next">
-      <div class="next-head">
-        <h2>Coming next</h2>
-        <p>These aren't in the app yet. We're building them in this order.</p>
+    <section class="agents" id="agents">
+      <div class="agents-stage">
+        <div class="agents-in">
+          <div class="desk">
+            <div class="term"><pre id="term" role="img" aria-label="A terminal: Claude Code reads the item, claims it, changes two files, runs the checks, and leaves its work for you to review">$ mugen agents start GDN-10
+Branch 10-fix-the-sign-up-page, in its own folder.
+
+Read GDN-10 and its comments.
+Claimed it.
+Changed 2 files.
+Ran the checks: passed.
+Left it for you to review.</pre></div>
+            <div class="review" id="review">
+              <p class="review-head"><b data-card="title">Fix the sign-up page</b><span>2 files, checks passed</span></p>
+              <div class="diff" id="diff">
+                <p>signup.html</p>
+                <code class="minus">&lt;input name="phone"&gt;</code>
+                <code class="plus" id="fix">&lt;input name="phone" type="tel" required&gt;</code>
+                <p>signup.test.js</p>
+                <code class="plus">test("keeps the phone number")</code>
+              </div>
+              <div class="btns"><button class="btn btn-main btn-sm" id="accept" type="button">Accept</button><button class="btn btn-line btn-sm" id="ask" type="button">Ask for changes</button></div>
+            </div>
+          </div>
+          <div class="agents-copy">
+            <h2>Hand it over. Read what comes back.</h2>
+            <p>Start Claude Code, Codex, or your own tool from the card. It works in a branch of its own, and nothing counts as done until you accept it. <span class="soon">Comes with the next release.</span></p>
+            <div class="place " data-stop="agent"><article class="card">
+          <small data-card="id">GDN-10</small><b data-card="title">Fix the sign-up page</b>
+          <span class="chips" data-card="chips"><i class="high">High</i><i>Friday</i><i>Events</i></span>
+          <span class="card-note" data-note="agent">Ready for an agent</span>
+        </article></div>
+          </div>
+        </div>
       </div>
-      <div class="next-grid">
-        <article class="wide">
-          <div class="scene f1 s-github" aria-hidden="true">
-            <div class="issue"><svg><use href="#i-github"/></svg><span>Header overlaps on small screens</span><small>#24</small></div>
-            <svg class="wire" viewBox="0 0 120 60" preserveAspectRatio="none"><path pathLength="1" d="M0 8C60 8 60 52 120 52"/></svg>
-            <div class="tile"><small>WEB-24</small><b>Header overlaps on small screens</b><code>24-fix-header</code></div>
-          </div>
-          <h3>GitHub issues as tasks</h3>
-          <p>Bring a repo's issues onto your board, and start a branch from the card you pick up.</p>
-        </article>
-        <article>
-          <div class="scene f2 s-agent" aria-hidden="true">
-            <div class="tile"><small>WEB-24</small><b>Header overlaps on small screens</b></div>
-            <pre>~/website $ claude
-Read WEB-24 and its notes.
-Claimed it. Starting now.</pre>
-          </div>
-          <h3>Hand a card to an agent</h3>
-          <p>Open a terminal in the project with your own Claude, Codex, or other agent, already briefed on the task.</p>
-        </article>
-        <article>
-          <div class="scene f3 s-share" aria-hidden="true">
-            <div class="lanes"><div><i></i><i></i></div><div><i></i></div><div><i></i><i></i><i></i></div></div>
-            <span class="cursor c1"><svg viewBox="0 0 20 20"><path d="M3 2l5.5 15 2.4-6.1L17 8.5z"/></svg>Ama</span>
-            <span class="cursor c2"><svg viewBox="0 0 20 20"><path d="M3 2l5.5 15 2.4-6.1L17 8.5z"/></svg>Jonas</span>
-          </div>
-          <h3>Boards you can share</h3>
-          <p>Invite people to one project and work on it together. Everything else stays on your computer.</p>
-        </article>
-        <article class="wide">
-          <div class="scene tint s-widget" aria-hidden="true">
-            <div class="widget"><b>Today</b><span><i></i>Renew the water permit</span><span><i></i>Send the spring newsletter</span><span><i></i>Plan the open day</span></div>
-            <div class="widget small"><b>1</b><span>agent at work</span></div>
-          </div>
-          <h3>Your day on the desktop</h3>
-          <p>A Mac widget shows what's due and what your agents are doing, without opening the app.</p>
-        </article>
+    </section>
+
+    <section class="past scene-in" id="history">
+      <div class="place big" data-stop="history"><article class="card card-back">
+        <small><span data-card="id">GDN-10</span> History</small>
+        <ol id="log"><li><time>now</time><span>Every change, with who made it</span></li></ol>
+      </article></div>
+      <div>
+        <h2>Every change is on the back.</h2>
+        <p>This is what happened to your card on this page. The app keeps the same for every item, and can set an old value back.</p>
       </div>
+    </section>
+
+    <section class="panels" id="apps">
+      <article class="panel wide f1">
+        <div><h2>On Mac, swipe between projects.</h2>
+        <p>Each one keeps its own colors, pins, modules, and labels, and the window changes color under your fingers.</p></div>
+        <div class="clip"><video data-clip="spaces" data-clip-label="Swiping from one project to the next on a Mac"></video></div>
+      </article>
+      <article class="panel wide flip f2">
+        <div><h2>On Windows, with your GitHub issues.</h2>
+        <p>Issues come in as items and stay in step. The card shows its branch and pull request, and moves to Done once that is merged. <span class="soon">Comes with the next release.</span></p></div>
+        <div class="shot"><img src="shared/shots/mugen-github.webp" width="1024" height="720" loading="lazy" alt="Mugen on Windows: an open item shows its GitHub issue, its pull request, its branch, and a button to start an agent."></div>
+      </article>
+      <article class="panel wide f3">
+        <div><h2>On Linux, with notes that draw.</h2>
+        <p>Write Markdown and see it formatted. Flowcharts and tables show up as pictures, on Mac too. <span class="soon">Comes with the next release.</span></p></div>
+        <div class="shot"><img src="shared/shots/mugen-light.webp" width="1440" height="1000" loading="lazy" alt="Mugen on Linux: a board for a night market, with an open item whose notes show a flowchart."></div>
+      </article>
     </section>
 
     <section class="rest">
-      <h2>Everything you'd expect, already there.</h2>
-      <div class="rest-grid">
-        <div><svg><use href="#i-notes"/></svg><b>Live Markdown notes</b><span>The line you're on shows its Markdown; the rest reads formatted.</span></div>
-        <div><svg><use href="#i-code"/></svg><b>Code blocks</b><span>Fenced blocks with syntax colors for about 25 languages and a copy button.</span></div>
-        <div><svg><use href="#i-box"/></svg><b>Modules</b><span>Group work like an epic and see how far each one is.</span></div>
-        <div><svg><use href="#i-tag"/></svg><b>Labels</b><span>Colored, per project, with their own page of progress.</span></div>
-        <div><svg><use href="#i-pin"/></svg><b>Pins</b><span>Keep a work item or module at the top of its project's sidebar.</span></div>
-        <div><svg><use href="#i-archive"/></svg><b>Archive</b><span>Done with it? It leaves the board and waits, history and all.</span></div>
-        <div><svg><use href="#i-list"/></svg><b>List or Kanban</b><span>The same work items as lanes or rows, with filters and display options.</span></div>
-        <div><svg><use href="#i-moon"/></svg><b>Light and dark</b><span>The app, each project's sidebar, and the Dock icon each pick their own.</span></div>
-        <div><svg><use href="#i-keys"/></svg><b>Keyboard everywhere</b><span>Every action has a menu item and a shortcut.</span></div>
+      <h2>What else is in there.</h2>
+      <dl class="rest-grid">
+        <div><dt>Find anything, run anything</dt><dd>One key searches every project, the app's commands, and its settings.</dd></div>
+        <div><dt>Board or list</dt><dd>The same items as lanes or rows, with lanes you name yourself.</dd></div>
+        <div><dt>Modules, labels, and pins</dt><dd>Group work, color it, and keep what matters at the top.</dd></div>
+        <div><dt>Quick Add <span class="soon">next release</span></dt><dd>One line becomes an item, as at the top of this page. On Windows and Linux, and in the command.</dd></div>
+        <div><dt>Repeating items <span class="soon">next release</span></dt><dd>Every day, week, or month, or some days after you finish.</dd></div>
+        <div><dt>Reminders <span class="soon">next release</span></dt><dd>One each morning for what is due, or a time of its own for one item.</dd></div>
+        <div><dt>Subtasks <span class="soon">next release</span></dt><dd>Split an item up. A line of a checklist can become one.</dd></div>
+        <div><dt>Saved views <span class="soon">next release</span></dt><dd>Keep a filter under a name, for one project or all of them.</dd></div>
+        <div><dt>Inbox and Activity <span class="soon">next release</span></dt><dd>What people wrote to you, and what changed since you last looked.</dd></div>
+        <div><dt>Agent queue <span class="soon">next release</span></dt><dd>Line up several cards. Each agent starts when it's its turn.</dd></div>
+        <div><dt>Planning helpers <span class="soon">next release</span></dt><dd>Split up a big item or tidy the backlog, with your own AI key or a model on your computer.</dd></div>
+        <div><dt>Connectors</dt><dd>Small programs in any language that sync a board with something else.</dd></div>
+      </dl>
+      <div class="cmd">
+        <p>Any agent that speaks MCP can read your board, claim an item, and mark it done.</p>
+        <button class="copy" id="copy" type="button"><code>claude mcp add mugen -- mugen mcp</code><span>Copy</span></button>
       </div>
     </section>
 
     <section class="yours" id="yours">
       <div>
         <h2>Your data stays yours.</h2>
-        <p>There is nothing to sign up for. Your boards sit in a file on your computer, and Mugen saves a copy of them each day. Export everything, or one project, whenever you like.</p>
+        <p>Your boards sit in one file on your computer, and Mugen saves a copy of it each day. It sends no statistics, and goes online only for what you turn on.</p>
       </div>
       <dl class="paths">
         <div><dt><svg><use href="#i-apple"/></svg>Mac</dt><dd>~/Library/Application Support/Mugen/<b>Mugen.sqlite</b></dd></div>
@@ -235,8 +258,9 @@ cd mugenboard
       <dl class="faq-list">
         <div><dt>Is it really free?</dt><dd>Yes. It's open source under the MIT license, with no paid tier and no account.</dd></div>
         <div><dt>Why does macOS stop it the first time?</dt><dd>Apple hasn't notarized the app. The first time you open it, go to System Settings › Privacy &amp; Security and click Open Anyway. After that it opens like any other app.</dd></div>
-        <div><dt>Does it work with a team?</dt><dd>Not yet, but <a href="#next">shared boards are coming</a>. For now a board lives on one computer, and you can hand a project to someone by exporting it.</dd></div>
-        <div><dt>Does it update itself?</dt><dd>No. Download the new version and replace the app; your data stays put.</dd></div>
+        <div><dt>Does it work with a team?</dt><dd>With a small one. You share a project with the people you invite, and everyone keeps a full copy. <span class="soon">Comes with the next release.</span></dd></div>
+        <div><dt>Does it update itself?</dt><dd>No. It can tell you when a new version is out, if you allow it. <span class="soon">Comes with the next release.</span> You download that yourself, and your data stays put.</dd></div>
+        <div><dt>What is planned?</dt><dd>The <a href="https://github.com/nanaagyei/mugenboard/issues/9">roadmap</a> says what is agreed and what is only an idea.</dd></div>
         <div><dt>Is this OpenBoard?</dt><dd>It started as a copy of <a href="https://github.com/igorsyrbu/openboard">OpenBoard</a> by Igor Syrbu, and much of the app is their work. Mugen is developed separately and keeps its own data.</dd></div>
       </dl>
     </section>
@@ -245,10 +269,10 @@ cd mugenboard
   <section class="tint get" id="download">
     <div class="get-head">
       <div>
-        <h2>Give your projects <em>some color.</em></h2>
+        <h2>Now write <em>your own.</em></h2>
         <p class="get-sub" id="get-sub">Free, open source, and yours.</p>
       </div>
-      <svg class="giant" id="giant" viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/><rect x="69" y="65" width="26" height="26" rx="8"/></svg>
+      <svg class="giant" id="giant" viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/><rect id="giant-card" x="69" y="65" width="26" height="26" rx="8"/></svg>
     </div>
     <div class="platforms">
       <div data-platform="mac"><svg><use href="#i-apple"/></svg><h3>Mac</h3><p>Apple silicon, macOS 15 or later</p><a class="btn btn-line" data-os="mac" href="https://github.com/nanaagyei/mugenboard/blob/dev/BUILDING.md#mac">Download</a><small>Open the DMG and drag Mugen into Applications. The first time, allow it in Privacy &amp; Security.</small></div>
@@ -261,9 +285,14 @@ cd mugenboard
     </footer>
   </section>
 
+  <div class="traveler" id="traveler" aria-hidden="true"><div class="carried"><div class="side front"></div><div class="side back"></div><i class="blank"></i></div></div>
+
   <script src="shared/facts.js"></script>
   <script src="theme.js"></script>
   <script src="shared/clips.js"></script>
   <script src="main.js"></script>
+  <script src="shared/vendor/gsap.min.js"></script>
+  <script src="shared/vendor/ScrollTrigger.min.js"></script>
+  <script src="trip.js"></script>
 </body>
 </html>
