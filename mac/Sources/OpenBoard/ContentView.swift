@@ -112,6 +112,9 @@ struct ContentView: View {
         .animation(.snappy(duration: 0.18), value: model.isSearching)
         // Only this window: another one of the app in full screen leaves the main window as it is.
         .background(FullScreenWatcher { model.isFullScreen = $0 })
+        .sheet(isPresented: $model.showsPlanning) {
+            if let project = model.selectedProject { PlanningSheet(model: model, project: project) }
+        }
         .sheet(item: $model.commitBeingViewed) { commit in
             CommitDetailSheet(commit: commit)
         }

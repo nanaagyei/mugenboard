@@ -6,6 +6,7 @@ mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
 pub(crate) mod people;
+pub(crate) mod planning;
 mod providers;
 pub(crate) mod quick;
 pub(crate) mod review;
@@ -1174,7 +1175,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 29] = [
+            let commands: [Command; 30] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Quick Add", "Ctrl Alt N", quick::show),
@@ -1194,6 +1195,7 @@ pub fn palette(app: &A) {
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
                 ("Dependencies", "Ctrl 6", |a| a.go(View::Dependencies)),
+                ("Planning Helpers…", "Ctrl 7", planning::open),
                 ("Show inbox", "Ctrl Shift B", |a| a.show_inbox()),
                 ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
                 ("Save view…", "Ctrl Shift V", crate::views::save),

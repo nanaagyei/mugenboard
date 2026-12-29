@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (173 feature rows; a cell's first
+Counts generated mechanically from the tables below (174 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 147 | 11 | 15 | 173 |
-| Windows | 143 | 22 | 8 | 173 |
-| Linux | 84 | 56 | 33 | 173 |
+| macOS | 148 | 11 | 15 | 174 |
+| Windows | 144 | 22 | 8 | 174 |
+| Linux | 85 | 56 | 33 | 174 |
 
 Headline gaps:
 
@@ -216,6 +216,7 @@ Headline gaps:
 | See which AI agents are installed, add your own command | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove | ✅ Settings › Agents: version, path, or what is wrong; Look Again, Add Command, Remove |
 | Choose the default agent and one per project | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project Settings | ✅ Settings › Agents, Project settings |
 | Planning providers (Test, model, use and remove) | ✅ Settings › Agents | ✅ Settings › Agents | ✅ Settings › Agents |
+| Planning helpers (break down, draft, tidy, weekly update, ask; preview, add selected, undo) | ✅ ⌘7, ⌘K; not in shared projects | ✅ Ctrl+7, Ctrl+K; not in shared projects | ✅ Ctrl+7, Ctrl+K; not in shared projects |
 | Start with Agent (brief, branch, and the agent in your terminal) | ✅ ⇧⌘B, the task panel, card menu, ⌘K; optional offer on a move to In Progress; your own lines per project | ✅ Ctrl+Shift+B, the task panel, card menu, Ctrl+K; Windows Terminal or a console window; optional offer on a move to In Progress; your own lines per project | ✅ the task panel and card menu; optional offer on a move to In Progress; your own lines per project |
 | Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ✅ Ctrl+Shift+J | ✅ Ctrl+Shift+J |
 | Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |

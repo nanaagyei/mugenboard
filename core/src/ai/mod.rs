@@ -22,8 +22,15 @@ pub trait Provider {
         Ok(text)
     }
     fn json(&self, m: Messages<'_>, stop: &AtomicBool) -> Result<Value, CoreError> {
-        serde_json::from_str(&self.send(m, stop)?).map_err(|_| CoreError::invalid("The provider didn't return JSON."))
+        serde_json::from_str(unfenced(&self.send(m, stop)?))
+            .map_err(|_| CoreError::invalid("The provider didn't return JSON."))
     }
+}
+/// Many models put JSON in a Markdown code block, even when told not to.
+fn unfenced(text: &str) -> &str {
+    let text = text.trim();
+    let inner = text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```"));
+    inner.and_then(|rest| rest.split_once('\n')).map_or(text, |(_, body)| body)
 }
 pub(crate) fn create_table(c: &Connection) -> Result<(), CoreError> {
     c.execute_batch("CREATE TABLE ai_provider(id TEXT PRIMARY KEY, name TEXT NOT NULL, model TEXT NOT NULL, keyed INTEGER NOT NULL, active INTEGER NOT NULL);")?;

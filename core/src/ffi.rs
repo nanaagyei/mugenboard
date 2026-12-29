@@ -106,6 +106,17 @@ impl Core {
     fn provider_call(&self, method: &str, args: &Value, job: &Job) -> Result<Result<Value, CoreError>, String> {
         let a = Args(args);
         Ok(match method {
+            "ai_helpers" => to_json(self.store.planning_helpers(a.get("project")?)),
+            "ai_plan" => to_json(self.store.plan_with_stop(
+                a.get("project")?,
+                a.get("provider")?,
+                a.get("kind")?,
+                a.get("source")?,
+                a.get("input")?,
+                &job.stop,
+            )),
+            "ai_plan_add" => to_json(self.store.add_plan(a.get("token")?, a.get("rows")?)),
+            "ai_plan_undo" => to_json(self.store.undo_plan(a.get("token")?).map(|()| true)),
             "ai_providers" => to_json(self.store.ai_providers()),
             "ai_test" => to_json(self.store.ai_models(a.get("name")?, a.get("key")?, &job.stop)),
             "ai_add" => to_json(self.store.ai_save(a.get("name")?, a.get("key")?, a.get("model")?, &job.stop)),

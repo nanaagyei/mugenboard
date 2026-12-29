@@ -74,6 +74,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 C("archived-items", $"Archived Work Items in {name}…", "", null, "restore", m => m.ArchiveProjectId = project.Id),
                 C("archive", $"Archive {name}", "", "Ctrl+Alt+A", "", m => m.ArchiveProject(project)),
             });
+            commands.Add(C("planning", "Planning Helpers…", "\uE99A", "Ctrl+7", "ai break down draft tidy update ask suggest", m => m.IsPlanning = true));
             commands.Add(C("github", $"GitHub for {name}…", "\uE943", "Ctrl+Alt+G", "connect repository import issues link", m => m.ShowGitHub(project)));
             if (model.CanSyncGitHub(project))
                 commands.Add(C("github-sync", $"Sync {name} with GitHub Now", "\uE895", "Ctrl+Alt+Y", "refresh issues pull requests",
