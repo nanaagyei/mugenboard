@@ -540,12 +540,14 @@ impl People {
         items.push(ui::item("Remove…", move || {
             let Some(window) = people.window.upgrade() else { return };
             let (again, id) = (people.clone(), m.id.clone());
+            let is_relay = super::share::on_relay(&people.app, &people.project);
+            let access = if is_relay { "" } else { " Take away their access to the repository too." };
             ask(
                 &window,
                 &format!("Remove {}?", m.name),
                 &format!(
                     "{} keeps what’s already on their computer, but gets nothing new. Their open work items become \
-                     unassigned. Take away their access to the repository too.",
+                     unassigned.{access}",
                     m.name
                 ),
                 "Remove",

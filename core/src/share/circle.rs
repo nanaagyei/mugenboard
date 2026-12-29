@@ -392,6 +392,11 @@ impl ProjectStore {
         })
     }
 
+    /// This computer's keys for a project, for a route that has to prove who asks.
+    pub(super) fn share_keys(&self, number: &str, storage: &StorageKey) -> Result<DeviceKeys, CoreError> {
+        storage.open(number, &saved(&self.connection(), number)?.keys)
+    }
+
     /// Starts sharing a project of this device, with this device's person as its first owner.
     pub fn share_start(&self, project_id: &str, storage: &StorageKey) -> Result<Started, CoreError> {
         let conn = self.connection();

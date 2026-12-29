@@ -181,7 +181,7 @@ struct SharingSheets: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $model.sharingSheet) { sheet in
             switch sheet {
-            case .share(let project, let step): ShareProjectSheet(model: model, project: project, step: step)
+            case .share(let project, let step, let place): ShareProjectSheet(model: model, project: project, step: step, place: place)
             case .invite(let project, let forMe, let link): InviteSheet(model: model, project: project, forMe: forMe, link: link)
             case .letIn(let project, let request): LetInSheet(model: model, project: project, request: request)
             case .join(let link): JoinSheet(model: model, link: link)
@@ -193,14 +193,14 @@ struct SharingSheets: ViewModifier {
     }
 }
 
-/// Share Project: your name and the repository, the check, what everyone will see, and the first
+/// Share Project: your name and where it's stored, the check, what everyone will see, and the first
 /// invitation.
 private struct ShareProjectSheet: View {
     let model: AppModel
     let project: Project
     @ViewState private var step: ShareStep
     @ViewState private var name: String
-    @ViewState private var address = ""
+    @ViewState private var place: SharePlace
     @ViewState private var problem: String?
     /// Asked only while there is none, and then for as long as the sheet is open.
     private let asksForName: Bool
@@ -209,9 +209,10 @@ private struct ShareProjectSheet: View {
     /// Where a new private repository is made. The project's name isn't told to GitHub.
     private static let newRepository = "https://github.com/new?visibility=private"
 
-    init(model: AppModel, project: Project, step: ShareStep) {
+    init(model: AppModel, project: Project, step: ShareStep, place: SharePlace) {
         self.model = model
         self.project = project
+        _place = State(initialValue: place)
         asksForName = model.profile.name.isEmpty
         _step = State(initialValue: step)
         _name = State(initialValue: model.profile.name)
@@ -220,14 +221,14 @@ private struct ShareProjectSheet: View {
     var body: some View {
         switch step {
         case .choose: choose
-        case .checking:
+        case .checking(let place):
             SharingFrame(step: "Step 2 of 4", title: "Checking That It Works") {
-                SharingProgress(text: "Asking the repository, with your own Git sign-in…")
+                SharingProgress(text: place.isRelay ? "Asking the relay…" : "Asking the repository, with your own Git sign-in…")
             } buttons: {
                 Spacer()
                 cancel
             }
-        case .explain(let address): explain(address)
+        case .explain(let place): explain(place)
         case .sending:
             SharingFrame(step: "Step 3 of 4", title: "What Will Be Shared") {
                 SharingProgress(text: "Encrypting and sending the project…")
@@ -241,42 +242,84 @@ private struct ShareProjectSheet: View {
     }
 
     private var choose: some View {
-        SharingFrame(step: "Step 1 of 4", title: "Share \(project.name): Choose a Private Repository") {
-            Text("The project travels through a Git repository that you and the people you invite can write to. Make a new, empty, private one for it. What’s stored there is encrypted.")
+        SharingFrame(step: "Step 1 of 4", title: "Share \(project.name): Choose Where It’s Stored") {
+            GlassTabs(selection: isRelay, options: [(false, "Git Repository"), (true, "Relay")])
+            Text(place.isRelay
+                ? "The project travels through a relay, a small server that you or someone you know runs. It passes everything on and can read none of it."
+                : "The project travels through a Git repository that you and the people you invite can write to. Make a new, empty, private one for it. What’s stored there is encrypted.")
                 .wraps()
             if asksForName {
                 TextField("Your name", text: $name, prompt: Text("Your name, as others see it"))
                     .textFieldStyle(.roundedBorder)
             }
-            TextField("Repository", text: $address, prompt: Text(verbatim: "https://… or git@example.org:team/board.git"))
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(check)
+            if place.isRelay {
+                TextField("Relay", text: $place.address, prompt: Text(verbatim: "https://relay.example.org"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(check)
+                SecureField("Password", text: password, prompt: Text("Password: whoever runs the relay has it"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(check)
+                Text("People you invite don’t need the password.").aside()
+            } else {
+                TextField("Repository", text: $place.address, prompt: Text(verbatim: "https://… or git@example.org:team/board.git"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(check)
+            }
             SharingProblem(text: problem)
         } buttons: {
-            Button("New Repository on GitHub…") {
-                if let url = URL(string: Self.newRepository) { NSWorkspace.shared.open(url) }
+            if !place.isRelay {
+                Button("New Repository on GitHub…") {
+                    if let url = URL(string: Self.newRepository) { NSWorkspace.shared.open(url) }
+                }
             }
             Spacer()
             cancel
             Button("Continue", action: check)
                 .keyboardShortcut(.defaultAction)
-                .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(typed == nil)
         }
     }
 
-    private func explain(_ address: String) -> some View {
+    /// Neither address is of use to the other, so changing it keeps nothing typed.
+    private var isRelay: Binding<Bool> {
+        Binding(get: { place.isRelay }, set: { wantsRelay in
+            guard wantsRelay != place.isRelay else { return }
+            place = SharePlace(password: wantsRelay ? "" : nil)
+            problem = nil
+        })
+    }
+
+    private var password: Binding<String> {
+        Binding(get: { place.password ?? "" }, set: { place.password = $0 })
+    }
+
+    /// What was typed, without spaces around it. Nothing while a part is missing.
+    private var typed: SharePlace? {
+        let typed = SharePlace(
+            address: place.address.trimmingCharacters(in: .whitespacesAndNewlines),
+            password: place.password?.trimmingCharacters(in: .whitespacesAndNewlines))
+        return typed.address.isEmpty || typed.password == "" ? nil : typed
+    }
+
+    private func explain(_ place: SharePlace) -> some View {
         SharingFrame(step: "Step 3 of 4", title: "What Will Be Shared") {
             Text(verbatim: (try? model.sharing.hub.whatIsShared(projectId: project.id)) ?? "").wraps()
-            Text(verbatim: "Stored in \(address)").aside()
+            Text(verbatim: "Stored in \(place.address)").aside()
             SharingWarning()
         } buttons: {
             Button("Back") { step = .choose }
             Spacer()
             cancel
             Button("Share Project") {
-                step = .sending(address)
+                step = .sending(place)
                 let id = project.id
-                run(then: .shared) { hub in try hub.share(projectId: id, address: address) }
+                run(then: .shared) { hub in
+                    if let password = place.password {
+                        try hub.shareRelay(projectId: id, address: place.address, password: password)
+                    } else {
+                        try hub.share(projectId: id, address: place.address)
+                    }
+                }
             }
             .keyboardShortcut(.defaultAction)
         }
@@ -294,15 +337,20 @@ private struct ShareProjectSheet: View {
     }
 
     private func check() {
-        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !address.isEmpty else { return }
+        guard let place = typed else { return }
         problem = model.problemSaving(name: name)
         guard problem == nil else { return }
-        step = .checking(address)
-        run(then: .explain(address)) { hub in try hub.check(address: address) }
+        step = .checking(place)
+        run(then: .explain(place)) { hub in
+            if let password = place.password {
+                try hub.checkRelay(address: place.address, password: password)
+            } else {
+                try hub.check(address: place.address)
+            }
+        }
     }
 
-    /// Goes on when it worked, and back to the repository with the reason when it didn't.
+    /// Goes on when it worked, and back to the first step with the reason when it didn't.
     private func run(then next: ShareStep, _ job: @escaping @Sendable (SharingHub) throws -> Void) {
         let hub = model.sharing.hub
         Task {
@@ -338,10 +386,7 @@ private struct InviteSheet: View {
     var body: some View {
         SharingFrame(title: forMe ? "Add Another Computer" : "Invite Someone to \(project.name)") {
             if let link {
-                Text(forMe
-                    ? "Open this link in Mugen on your other computer. It works once, within 7 days."
-                    : "Send this link to one person. It works once, within 7 days. They also need access to the repository: add them there.")
-                    .wraps()
+                Text(verbatim: whatToDo).wraps()
                 HStack {
                     Text(verbatim: link)
                         .font(.callout.monospaced())
@@ -369,6 +414,12 @@ private struct InviteSheet: View {
             Button("Done") { model.showPeople(of: project) }.keyboardShortcut(.defaultAction)
         }
         .task { await make() }
+    }
+
+    private var whatToDo: String {
+        if forMe { return "Open this link in Mugen on your other computer. It works once, within 7 days." }
+        let text = "Send this link to one person. It works once, within 7 days."
+        return model.sharing.isOnRelay(project.id) ? text : text + " They also need access to the repository: add them there."
     }
 
     private func make() async {
@@ -609,7 +660,8 @@ private struct LeaveSheet: View {
         self.model = model
         self.project = project
         _question = State(initialValue: model.sharing.people(of: project.id).map {
-            LeaveQuestion(project: project.name, people: $0, isOut: model.sharing.shared(project.id)?.isOut ?? false)
+            LeaveQuestion(project: project.name, people: $0, isOut: model.sharing.shared(project.id)?.isOut ?? false,
+                          isOnRelay: model.sharing.isOnRelay(project.id))
         })
     }
 

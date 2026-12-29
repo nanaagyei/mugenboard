@@ -109,13 +109,20 @@ public sealed record SharingRequest
         : $"{DisplayName} asks to join. Compare the code first.";
 }
 
+/// Where a shared project is stored. A relay needs nobody to be given access; a repository does.
+public sealed record SharingPlace
+{
+    public string Address { get; init; } = "";
+    public bool IsRelay { get; init; }
+}
+
 /// What an invitation says it is, before anything is asked.
 public sealed record SharingLink
 {
     /// Both can be empty.
     public string Project { get; init; } = "";
     public string From { get; init; } = "";
-    /// The repository.
+    /// The repository or relay.
     public string Address { get; init; } = "";
 }
 
@@ -143,7 +150,7 @@ public sealed record LeaveQuestion
     /// The others aren't told: this computer is out already, or they can't be reached.
     public bool OnlyHere { get; init; }
 
-    public static LeaveQuestion Of(string project, SharingPeople people, bool isOut)
+    public static LeaveQuestion Of(string project, SharingPeople people, bool isOut, bool isOnRelay = false)
     {
         var others = people.People.Where(person => !person.IsMe).ToList();
         if (isOut)
@@ -160,7 +167,8 @@ public sealed record LeaveQuestion
             return new()
             {
                 Title = $"Stop Sharing {project}?",
-                Detail = "Nobody else is in it. The project stays on this computer as your own, and what’s in the repository stays there until you delete it.",
+                Detail = "Nobody else is in it. The project stays on this computer as your own, and "
+                    + (isOnRelay ? "is removed from the relay." : "what’s in the repository stays there until you delete it."),
                 Keep = "Stop Sharing",
             };
         }
@@ -285,6 +293,7 @@ public sealed class SharingModel
 
     public SharingPeople? People(string projectId) => AskQuietly<SharingPeople>("people", new { project_id = projectId });
     public List<SharingRequest> Requests(string projectId) => AskQuietly<List<SharingRequest>>("requests", new { project_id = projectId }) ?? new();
+    public bool IsOnRelay(string projectId) => AskQuietly<SharingPlace>("place", new { project_id = projectId })?.IsRelay ?? false;
     public string WhatIsShared(string projectId) => Ask<string>("what_is_shared", new { project_id = projectId });
     public List<SharingClash> Clashes(string taskId) => AskQuietly<List<SharingClash>>("clashes", new { task_id = taskId }) ?? new();
     public void SettleClash(string taskId, string field, bool swap) => Ask<bool>("settle_clash", new { task_id = taskId, field, swap });
@@ -296,6 +305,9 @@ public sealed class SharingModel
     /// Whether a project can be shared through this repository.
     public Task Check(string address) => Tell("check", new { address });
     public Task Share(string projectId, string address) => Tell("share", new { project_id = projectId, address });
+    /// The same through a relay, with its password for new projects, which isn't kept.
+    public Task CheckRelay(string address, string password) => Tell("check_relay", new { address, password });
+    public Task ShareRelay(string projectId, string address, string password) => Tell("share_relay", new { project_id = projectId, address, password });
     /// A link for one person, or for another computer of the person here.
     public Task<string> Invite(string projectId, bool forMe) => store.RunAsync<string>("share_invite", new { project_id = projectId, for_me = forMe });
     public Task CancelInvitation(string projectId, string invitation) => Tell("cancel_invitation", new { project_id = projectId, invitation });
