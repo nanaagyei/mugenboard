@@ -19,6 +19,16 @@ Add-Type -Namespace OpenBoardTests -Name Window -MemberDefinition @'
     public static extern bool ShowWindowAsync(System.IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern System.IntPtr FindWindow(string kind, string title);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool IsIconic(System.IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool GetWindowRect(System.IntPtr window, [System.Runtime.InteropServices.Out] int[] edges);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool RegisterHotKey(System.IntPtr window, int id, uint modifiers, uint key);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool UnregisterHotKey(System.IntPtr window, int id);
 '@
 
 function Invoke-WinApp {
@@ -31,9 +41,31 @@ function Invoke-WinApp {
 function Ui([string] $verb) { Invoke-WinApp ui $verb @args --app $script:appId }
 function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --timeout $timeout | Out-Null }
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
-function Click([string] $selector) { Ui click $selector | Out-Null }
+# A board that reloads puts new parts in place of the old: nothing was pressed, so press again.
+function Click([string] $selector) {
+    try { Ui click $selector | Out-Null } catch {
+        if ($_.Exception.Message -notmatch 'no longer accessible') { throw }
+        Start-Sleep -Milliseconds 500
+        Ui click $selector | Out-Null
+    }
+}
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
+# The same reload closes a menu that has just opened.
+function Open-Menu([string] $button, [string] $item) {
+    Invoke-Ui $button
+    try { Wait $item 3000 } catch {
+        Invoke-Ui $button
+        Wait $item
+    }
+}
 function Keys([string] $keys) { Ui focus | Out-Null; Ui send-keys $keys --via send-input | Out-Null; Start-Sleep -Milliseconds 400 }
+# Presses keys together, for whichever window is in front.
+function Press([byte[]] $keys) {
+    foreach ($key in $keys) { [OpenBoardTests.Window]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+    [array]::Reverse($keys)
+    foreach ($key in $keys) { [OpenBoardTests.Window]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+}
+function Test-Window([string] $title) { [OpenBoardTests.Window]::FindWindow([NullString]::Value, $title) -ne [IntPtr]::Zero }
 function Set-UiValue([string] $selector, [string] $text) { Ui set-value $selector $text | Out-Null }
 # Types into a field that saves when it loses focus.
 function Set-Field([string] $selector, [string] $text) {

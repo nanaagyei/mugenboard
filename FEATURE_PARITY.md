@@ -28,7 +28,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
 | macOS | 145 | 11 | 15 | 171 |
-| Windows | 141 | 22 | 8 | 171 |
+| Windows | 142 | 22 | 7 | 171 |
 | Linux | 82 | 56 | 33 | 171 |
 
 Headline gaps:
@@ -120,7 +120,7 @@ Headline gaps:
 | Repeating tasks | ✅ Repeat in the panel and form, card mark | ✅ same | ✅ same |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create, 640px edit; labels; calendar for the due date, a wrong date is marked in place; no commit field; create-then-update in two steps, always at the lane end |
-| Quick Add with project, priority, labels and date chips | ❌ | ❌ | ◐ Ctrl+Alt+N in the app, no global shortcut |
+| Quick Add with project, priority, labels and date chips | ❌ | ✅ Ctrl+Shift+Space, and a shortcut from any app (off until chosen in Settings) | ◐ Ctrl+Alt+N in the app, no global shortcut |
 | "Create more" (keep entering tasks) | ✅ | ✅ | ❌ |
 | Copy task ID | ✅ panel, menus (⌥⌘C for full commit hash) | ✅ panel and card menu | ✅ click the ID in the panel or use the card and row context menus |
 | Delete task with optional confirmation | ✅ setting "Ask before deleting" | ✅ same setting | ◐ always confirms; no setting |
