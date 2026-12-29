@@ -67,6 +67,14 @@ fn cleartext_only_on_local_addresses() {
     }
 }
 #[test]
+fn json_may_stand_in_a_code_block() {
+    for (text, inner) in
+        [("```json\n[1]\n```", "[1]\n"), (" [1] ", "[1]"), ("```\n[1]```", "[1]"), ("```[1]", "```[1]")]
+    {
+        assert_eq!(unfenced(text), inner);
+    }
+}
+#[test]
 fn settings_are_local_and_choose_a_tested_model() {
     let (url, thread) = server(vec![(OK, LIST); 3]);
     let s = ProjectStore::open(":memory:".into()).unwrap();

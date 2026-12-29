@@ -21,6 +21,7 @@ pub const IN_MEMORY: &str = ":memory:";
 
 #[derive(uniffi::Object)]
 pub struct ProjectStore {
+    pub(crate) planning: Mutex<crate::planning::Session>,
     pub(crate) canvas: Mutex<crate::canvas::Canvas>,
     connection: Mutex<Connection>,
     search_index: Mutex<SearchIndex>,
@@ -46,6 +47,7 @@ impl ProjectStore {
         db::prepare(&connection)?;
         Ok(Arc::new(Self {
             connection: Mutex::new(connection),
+            planning: Mutex::default(),
             canvas: Mutex::default(),
             search_index: Mutex::default(),
             actor: Mutex::new(String::new()),
@@ -2167,7 +2169,7 @@ fn is_finished(task: &TaskItem) -> bool {
 }
 
 /// Hides an open task from the board, unpinned.
-fn archive(connection: &Connection, task: TaskItem, actor: &str) -> Result<TaskItem, CoreError> {
+pub(crate) fn archive(connection: &Connection, task: TaskItem, actor: &str) -> Result<TaskItem, CoreError> {
     let id = task.id.clone();
     let archived = TaskItem { archived_at: Some(db::now_millis()), ..task };
     db::upsert_task(connection, &archived)?;

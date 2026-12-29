@@ -79,7 +79,7 @@ public enum Presentation
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, LabelDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
     StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits,
-    OpenSubtasks, AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
+    OpenSubtasks, AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew, Planning,
 }
 
 public interface IPager
@@ -950,6 +950,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : ViewPendingDeletion is not null ? Presentation.ViewDeletion
         : IsFilteringByWords ? Presentation.FilterWords
         : VersionBeingRead is not null ? Presentation.WhatsNew
+        : IsPlanning ? Presentation.Planning
         : null;
 
     private bool isClosingPresentations;
@@ -994,6 +995,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.ViewDeletion) ViewPendingDeletion = null;
             if (kept != Presentation.FilterWords) IsFilteringByWords = false;
             if (kept != Presentation.WhatsNew) VersionBeingRead = null;
+            if (kept != Presentation.Planning) IsPlanning = false;
         }
         finally
         {
@@ -1025,6 +1027,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         ViewPendingDeletion = null;
         IsFilteringByWords = false;
         VersionBeingRead = null;
+        IsPlanning = false;
         IsShowingProjectList = false;
         ConnectorAsking = null;
         GitHubProject = null;

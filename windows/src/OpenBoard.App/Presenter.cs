@@ -56,6 +56,7 @@ public sealed class Presenter
         Presentation.ModuleEditor => $"module:{Model.ModuleBeingEdited?.Id}",
         Presentation.NewModule => "new-module",
         Presentation.WhatsNew => "whats-new",
+        Presentation.Planning => "planning",
         Presentation.SaveView => $"save-view:{Model.ViewBeingSaved?.View.Id}",
         Presentation.ViewDeletion => $"delete-view:{Model.ViewPendingDeletion?.Id}",
         Presentation.FilterWords => "filter-words",
@@ -110,6 +111,7 @@ public sealed class Presenter
         Presentation.SaveView when Model.ViewBeingSaved is { } draft => ViewParts.Save(Model, draft),
         Presentation.ViewDeletion when Model.ViewPendingDeletion is { } view => Dialogs.DeleteView(shell, view),
         Presentation.FilterWords => ViewParts.Words(Model),
+        Presentation.Planning when Model.SelectedProject is { } project => PlanningDialog.Build(Model, project),
         Presentation.WhatsNew when Model.VersionBeingRead is { } version => UpdateParts.WhatsNew(shell, version),
         Presentation.NewModule when Model.SelectedProject is { } project =>
             Dialogs.ModuleEditor(shell, new Module { ProjectId = project.Id }, isNew: true),
@@ -190,6 +192,7 @@ public sealed class Presenter
             case "delete-view": Model.ViewPendingDeletion = null; break;
             case "filter-words": Model.IsFilteringByWords = false; break;
             case "whats-new": Model.VersionBeingRead = null; break;
+            case "planning": Model.IsPlanning = false; break;
             case "new-module": Model.IsCreatingModule = false; break;
             case "connector": Model.ConnectorAsking = null; break;
             case "github": Model.GitHubProject = null; break;

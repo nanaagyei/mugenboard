@@ -12,6 +12,10 @@ $s3Server = Start-Process -FilePath 'python' -ArgumentList (Join-Path $samples '
 $env:OPENBOARD_SECRETS = 'file'
 $env:APP_PICK_FOLDER = "$samples"
 
+# The planning helpers ask a pretend provider on this computer.
+$planPort = 18474
+$planServer = Start-Process -FilePath 'python' -ArgumentList "`"$(Join-Path $PSScriptRoot '../planning/server.py')`"", $planPort -PassThru -WindowStyle Hidden
+
 foreach ($theme in @('light', 'dark')) {
     $script:theme = $theme
     $script:shot = 0
@@ -712,6 +716,34 @@ foreach ($theme in @('light', 'dark')) {
         Shot 'new-project-created'
     }
 
+    Step 'planning helpers preview, add, and undo' {
+        '' | & $command --store $script:store provider add "http://127.0.0.1:$planPort/v1" pretend | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'The pretend provider was not added' }
+        Invoke-Ui 'spacebar-project-WEB'
+        Keys 'ctrl+7'
+        Wait 'planning-send'
+        Shot 'planning-ask' -Screen
+        # The dialog starts at Break it down, which needs a task.
+        Ui focus 'planning-task' | Out-Null
+        Ui send-keys 'down' --via send-input | Out-Null
+        $before = @(Agent tasks WEB --all).Count
+        Invoke-Ui 'planning-send'
+        Wait 'planning-title-1' 30000
+        Shot 'planning-preview' -Screen
+        if (@(Agent tasks WEB --all).Count -ne $before) { throw 'A preview changed the board' }
+        Set-UiValue 'planning-title-1' 'Edited before adding'
+        Invoke-Ui 'planning-include-3'
+        Invoke-Ui 'planning-add'
+        Wait 'planning-undo'
+        Shot 'planning-added' -Screen
+        $after = @(Agent tasks WEB --all)
+        if ($after.Count -ne $before + 2) { throw "Expected 2 new items, found $($after.Count - $before)" }
+        if (-not ($after | Where-Object title -eq 'Edited before adding')) { throw 'The edited title was not used' }
+        Invoke-Ui 'planning-undo'
+        Gone 'planning-undo'
+        if (@(Agent tasks WEB --all).Count -ne $before) { throw 'Undo left something behind' }
+    }
+
     Step 'keyboard shortcuts cheat sheet' {
         Invoke-Ui 'menu-help'
         Invoke-Ui 'command-shortcuts'
@@ -898,6 +930,7 @@ foreach ($theme in @('light', 'dark')) {
     Start-Sleep -Seconds 1
 }
 Stop-Process -Id $s3Server.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $planServer.Id -Force -ErrorAction SilentlyContinue
 
 if ($script:failures.Count -gt 0) {
     Write-Host "`n$($script:failures.Count) step(s) failed:`n  $($script:failures -join "`n  ")"

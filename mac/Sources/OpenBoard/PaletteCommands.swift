@@ -93,6 +93,8 @@ struct PaletteCommand: Identifiable {
                                keywords: "key labels") { $0.projectBeingEdited = project },
                 PaletteCommand(id: "github", title: "GitHub Repository of \(name)…", symbol: "arrow.triangle.pull", shortcut: "⇧⌘G",
                                keywords: "import issues link connect") { $0.showGitHub(for: project) },
+                PaletteCommand(id: "planning", title: "Planning Helpers…", symbol: "sparkles", shortcut: "⌘7",
+                               keywords: "ai break down draft tidy update ask suggest") { $0.showsPlanning = true },
                 PaletteCommand(id: "module", title: "New Module in \(name)…", symbol: "shippingbox", shortcut: "⌃⌘M",
                                keywords: "create") { $0.newModule(in: project) },
                 PaletteCommand(id: "archived-items", title: "Archived Work Items in \(name)…", symbol: "archivebox",

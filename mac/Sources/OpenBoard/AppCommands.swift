@@ -266,6 +266,9 @@ struct AppCommands: Commands {
         }
 
         CommandMenu("Task") {
+            Button("Planning Helpers…") { model?.showsPlanning = true }
+                .keyboardShortcut("7")
+                .disabled(!hasProject || model?.taskDraft != nil)
             Button("Open Commit") {
                 if let task = selectedTask, let id = task.commitId { model?.openCommit(projectID: task.projectId, id: id) }
             }

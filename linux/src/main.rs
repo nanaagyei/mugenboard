@@ -1106,6 +1106,7 @@ fn build(application: &gtk::Application) {
             ("a", true, true, false) => dialogs::people::assign_selected(&a),
             ("0", true, false, false) => a.go(View::Home),
             ("6", true, false, false) if !a.st.borrow().pid.is_empty() => a.go(View::Dependencies),
+            ("7", true, false, false) => dialogs::planning::open(&a),
             ("j", true, true, false) => a.go(View::Agents),
             ("r", true, true, false) => a.show_activity(),
             ("v", true, true, false) => views::save(&a),

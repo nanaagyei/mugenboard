@@ -282,6 +282,9 @@ final class AppModel {
     var taskDraft: TaskDraft? {
         didSet { if taskDraft != nil { opened(.newTask) } }
     }
+    var showsPlanning = false {
+        didSet { if showsPlanning { opened(.planning) } }
+    }
     var taskAddingLink: TaskItem? {
         didSet { if taskAddingLink != nil { opened(.addLink) } else { isChoosingParent = false } }
     }
@@ -845,7 +848,7 @@ final class AppModel {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, openSubtasks, commentDeletion, moduleEditor, newModule, projectList
         case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, gitHubIssue, gitHubNotice
-        case name, sharing, savedView, viewDeletion, filterWords, whatsNew
+        case name, sharing, savedView, viewDeletion, filterWords, whatsNew, planning
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -891,6 +894,7 @@ final class AppModel {
         if kept != .viewDeletion { viewPendingDeletion = nil }
         if kept != .filterWords { isFilteringByWords = false }
         if kept != .whatsNew { versionBeingRead = nil }
+        if kept != .planning { showsPlanning = false }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -902,7 +906,7 @@ final class AppModel {
             || taskPendingDeletion != nil || subtasksAsking != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
-            || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || errorMessage != nil
+            || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || showsPlanning || errorMessage != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

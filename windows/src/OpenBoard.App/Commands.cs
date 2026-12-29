@@ -191,6 +191,7 @@ public static class Commands
 
         var task = new List<AppCommand?>
         {
+            C("planning", "Planning Helpers…", AgentParts.Glyph, VirtualKey.Number7, Ctrl, HasProject, () => model.IsPlanning = true),
             C("open-task", "Open…", "", VirtualKey.O, Ctrl, HasTask, () => WithTask(model.OpenInSheet)),
             C("attach-file", "Attach File…", "\uE723", VirtualKey.A, CtrlShift, () => model.ShowsInspector, shell.AttachFiles),
             C("attach-image", "Attach Local Image…", "\uEB9F", VirtualKey.G, CtrlShift, () => model.ShowsInspector, shell.AttachImage),

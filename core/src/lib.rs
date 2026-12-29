@@ -25,6 +25,7 @@ mod model;
 pub mod news;
 mod people;
 pub mod picture;
+pub mod planning;
 mod process;
 pub mod quick;
 pub mod reminders;
