@@ -489,6 +489,9 @@ private struct ModuleCard: View {
 
     private var menuActions: some View {
         Group {
+            if model.canQueue(module) {
+                Button("Add to Agents’ Queue…") { model.queueModule(module) }
+            }
             Button("Edit…") { model.moduleBeingEdited = module }
             Button(module.archived ? "Unarchive" : "Archive") {
                 model.setModuleArchived(module, archived: !module.archived)

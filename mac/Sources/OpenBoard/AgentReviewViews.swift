@@ -52,6 +52,16 @@ extension AgentCheckState {
     }
 }
 
+extension AgentReview {
+    /// What changed in the task as the start of a comment, for the person to edit. Empty when nothing did.
+    var changesAsComment: String {
+        guard !taskChanges.isEmpty else { return "" }
+        return taskChanges.reduce(into: "The task changed while you worked:\n") { text, line in
+            text += "- \(line.kind == .removed ? "Not any more" : "New"): \(line.text)\n"
+        }
+    }
+}
+
 /// Looking at what an agent did once it says it's finished: its summary, the project's checks, and the
 /// changed lines of each file. Then Accept, Ask for Changes, or Discard.
 struct AgentReviewSheet: View {
@@ -67,6 +77,11 @@ struct AgentReviewSheet: View {
     @ViewState private var step = Step.looking
     @ViewState private var message = ""
     @ViewState private var comment = ""
+    /// The changes of the task as they were put into the comment, which the person may have edited since.
+    @ViewState private var prefilled = ""
+    /// The height of what stands above the changed files.
+    @ViewState private var heightAbove = 0.0
+    @ViewState private var changesHeight = 0.0
     @ViewState private var doing: String?
     @ViewState private var problem: String?
     @ViewState private var isDiscarding = false
@@ -78,15 +93,7 @@ struct AgentReviewSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if let review {
-                checks(review)
-                if review.files.isEmpty {
-                    ContentUnavailableView("No Files Changed", systemImage: "doc")
-                } else {
-                    HStack(spacing: 10) {
-                        files(review)
-                        changes(review)
-                    }
-                }
+                looking(at: review)
             } else if problem == nil {
                 ProgressView("Looking at what changed…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -109,6 +116,7 @@ struct AgentReviewSheet: View {
         .frame(width: 900, height: 660)
         .task { await watch() }
         .task(id: path) { await readLines() }
+        .onChange(of: review?.taskChanges) { if step == .asking { prefill() } }
         .confirmationDialog("Discard this work?", isPresented: $isDiscarding) {
             Button("Discard", role: .destructive) {
                 decide("Removing the folder…") { try $0.discard(runId: $1) }
@@ -142,10 +150,74 @@ struct AgentReviewSheet: View {
                 .help("Open its folder, \(run.folder)")
                 .accessibilityLabel("Open its folder")
             }
-            if !run.summary.isEmpty {
-                MarkdownEditor(text: .constant(run.summary), maxHeight: 200, isEditable: false, imagePath: model.noteImagePath)
-            }
         }
+    }
+
+    /// Scrolls when it's more than fits, so the comment and the buttons below keep their room.
+    private func looking(at review: AgentReview) -> some View {
+        GeometryReader { space in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !run.summary.isEmpty {
+                            MarkdownEditor(text: .constant(run.summary), maxHeight: 200, isEditable: false, imagePath: model.noteImagePath)
+                        }
+                        if !review.taskChanges.isEmpty { taskChanges(review.taskChanges) }
+                        checks(review)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: Double.self) { $0.size.height } action: { heightAbove = $0 }
+                    Group {
+                        if review.files.isEmpty {
+                            ContentUnavailableView("No Files Changed", systemImage: "doc")
+                        } else {
+                            HStack(spacing: 10) {
+                                files(review)
+                                changes(review)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(220, space.size.height - heightAbove - 12))
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    /// What others wrote in the task while the agent worked, which it doesn't know.
+    private func taskChanges(_ lines: [AgentDiffLine]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text("The task changed while the agent worked").font(.callout.weight(.semibold))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        let isGone = line.kind == .removed
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(verbatim: isGone ? "−" : "+")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(isGone ? .red : .green)
+                                .accessibilityLabel(isGone ? "Not any more" : "New")
+                            Text(verbatim: line.text).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.callout)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: Double.self) { $0.size.height } action: { changesHeight = $0 }
+            }
+            .frame(height: min(changesHeight, 110))
+            Text("It worked from the text before this. Accept the work as it is, or tell the agent with Ask for Changes.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.orange.opacity(0.08), in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
     }
 
     @ViewBuilder
@@ -242,6 +314,7 @@ struct AgentReviewSheet: View {
             Button("Close", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button("Ask for Changes…") {
+                prefill()
                 step = .asking
                 isWriting = true
             }
@@ -332,6 +405,13 @@ struct AgentReviewSheet: View {
         return "The branch’s folder is removed. \(lost) The branch \(run.branch) stays, with its commits."
     }
 
+    /// Only while the person hasn't written anything of their own.
+    private func prefill() {
+        guard comment == prefilled else { return }
+        prefilled = review?.changesAsComment ?? ""
+        comment = prefilled
+    }
+
     private func isBlank(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -351,6 +431,8 @@ struct AgentReviewSheet: View {
                 dismiss()
             } catch {
                 problem = error.userMessage
+                // It may be refused because the task changed a moment ago: then this shows how.
+                await readAgain()
             }
             self.doing = nil
             model.reload()
@@ -379,6 +461,13 @@ struct AgentReviewSheet: View {
         }
     }
 
+    /// The core counts the changes of the task as seen once they were asked for, so never for a sheet that
+    /// is gone.
+    private func readAgain() async {
+        guard model.runBeingReviewed?.id == run.id else { return }
+        if let found = try? await model.agents.review(of: run) { review = found }
+    }
+
     private func readLines() async {
         (lines, linesProblem) = (nil, nil)
         guard let path, let file = review?.files.first(where: { $0.path == path }), file.skipped.isEmpty else { return }
@@ -397,7 +486,7 @@ struct AgentReviewSheet: View {
         problem = nil
         Task {
             do { try await model.agents.runChecks(of: run, byHand: true) } catch { problem = error.userMessage }
-            if let found = try? await model.agents.review(of: run) { review = found }
+            await readAgain()
             isChecking = false
             model.agents.reloadRuns()
         }

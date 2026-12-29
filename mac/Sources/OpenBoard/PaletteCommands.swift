@@ -30,6 +30,9 @@ struct PaletteCommand: Identifiable {
             PaletteCommand(id: "home", title: "Go to Home", symbol: "house", shortcut: "⌘0") { $0.destination = .home },
             PaletteCommand(id: "agents", title: "Go to Agents", symbol: "sparkles", shortcut: "⇧⌘J",
                            keywords: "runs claude codex waiting review") { $0.destination = .agents },
+            PaletteCommand(id: "queue-go", title: model.agents.queue.isGoing ? "Pause the Agents’ Queue" : "Start the Agents’ Queue",
+                           symbol: model.agents.queue.isGoing ? "pause" : "play", shortcut: "⌥⇧⌘J",
+                           keywords: "agents go run line up") { $0.goOrPauseQueue() },
             PaletteCommand(id: "all-projects", title: "All Projects…", symbol: "list.bullet", shortcut: "⌘P",
                            keywords: "list switch go projects") { $0.showProjectList() },
             PaletteCommand(id: "manage", title: "Manage Projects…", symbol: "folder.badge.gearshape", shortcut: "⌥⌘P",
@@ -230,6 +233,12 @@ struct PaletteCommand: Identifiable {
                 commands.append(PaletteCommand(id: "task-start-agent", title: "Start with Agent on \(id)…", symbol: "sparkles",
                                                shortcut: "⇧⌘B", keywords: "ai claude codex opencode gemini terminal") {
                     $0.taskStartingAgent = task
+                })
+            }
+            if model.canQueue(task) {
+                commands.append(PaletteCommand(id: "task-queue-agent", title: "Add \(id) to the Agents’ Queue…", symbol: "list.number",
+                                               shortcut: "⌃⌘J", keywords: "ai claude codex line up") {
+                    $0.tasksBeingQueued = [task]
                 })
             }
             if model.canCreateGitHubIssue(task) {

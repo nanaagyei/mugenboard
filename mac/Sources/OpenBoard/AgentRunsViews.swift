@@ -269,10 +269,10 @@ struct AgentsPage: View {
         // Items that were archived, or whose project was, have no place to open.
         let tasks = Dictionary(model.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = model.agents.runs.compactMap { run in tasks[run.taskId].map { Row(run: run, task: $0) } }
-        if rows.isEmpty {
+        if rows.isEmpty, model.agents.queue.items.isEmpty {
             ContentUnavailableView(
                 "No Agents Yet", systemImage: "sparkles",
-                description: Text("Choose Start with Agent on a work item. Every start shows here, on this Mac only."))
+                description: Text("Choose Start with Agent on a work item, or Add to Queue to line up several. Every start shows here, on this Mac only."))
         } else {
             let atWork = { (run: AgentRun) in run.isRunning || run.state == .starting }
             ScrollView {
@@ -281,6 +281,7 @@ struct AgentsPage: View {
                         Text("Agents").font(.largeTitle.weight(.semibold))
                         Text("Agents you started on this Mac. Nobody else sees this list.").foregroundStyle(.secondary)
                     }
+                    AgentQueueCard(model: model, tasks: tasks)
                     section("Waiting for You", "hand.raised", rows.filter { $0.run.needsYou })
                     section("At Work", "sparkles", rows.filter { !$0.run.needsYou && atWork($0.run) })
                     section("Earlier", "clock", rows.filter { !$0.run.needsYou && !atWork($0.run) })
@@ -349,14 +350,15 @@ private struct AgentRunRow: View {
     }
 }
 
-/// Opens the Agents page (⇧⌘J), with how many wait for the person. Shown once an agent was started.
+/// Opens the Agents page (⇧⌘J), with how many wait for the person. Shown once an agent was started or
+/// an item lined up.
 struct AgentsButton: View {
     let model: AppModel
 
     var body: some View {
         let waiting = model.agents.runs.count { $0.needsYou }
         let isSelected = model.destination == .agents
-        if !model.agents.runs.isEmpty || isSelected {
+        if !model.agents.runs.isEmpty || !model.agents.queue.items.isEmpty || isSelected {
             Button {
                 model.destination = .agents
             } label: {

@@ -277,6 +277,9 @@ struct TaskMenu: View {
         if model.canStartAgent(task) {
             Button("Start with Agent…") { model.taskStartingAgent = task }
         }
+        if model.canQueue(task) {
+            Button("Add to Agents’ Queue…") { model.tasksBeingQueued = [task] }
+        }
         if model.canCreateGitHubIssue(task) {
             Button("Create GitHub Issue…") { model.taskBecomingIssue = task }
         }
