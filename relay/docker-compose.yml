@@ -8,7 +8,8 @@ services:
       context: ..
       dockerfile: relay/Dockerfile
     environment:
-      MUGEN_RELAY_PASSWORD: ${MUGEN_RELAY_PASSWORD:?Set it in .env, see README.md}
+      # Has to be in `.env`: with `:?` nothing starts without it.
+      MUGEN_RELAY_PASSWORD: ${MUGEN_RELAY_PASSWORD:?}
       MUGEN_RELAY_PROJECTS: ${MUGEN_RELAY_PROJECTS:-}
       MUGEN_RELAY_PROJECT_MB: ${MUGEN_RELAY_PROJECT_MB:-}
       MUGEN_RELAY_TOTAL_MB: ${MUGEN_RELAY_TOTAL_MB:-}

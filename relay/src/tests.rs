@@ -22,7 +22,7 @@ impl Folder {
     }
 
     fn relay(&self, limits: Limits) -> Arc<Relay> {
-        Arc::new(Relay::open(&self.0.join("relay.sqlite"), PASSWORD, limits).unwrap())
+        Arc::new(Relay::open(&self.0.join("relay.sqlite"), Some(PASSWORD), limits).unwrap())
     }
 }
 
@@ -703,13 +703,27 @@ fn a_restore_takes_only_a_whole_backup_and_only_while_it_is_stopped() {
     assert!(path.with_extension("before-restore.sqlite").exists() && !path.with_extension("restoring").exists());
 }
 
+#[test]
+fn without_a_password_nobody_makes_a_project() {
+    let folder = Folder::new();
+    let relay = Relay::open(&folder.0.join("relay.sqlite"), None, Limits::default()).unwrap();
+    let relay = Arc::new(relay).start().unwrap();
+    let ama = DeviceKeys::new().unwrap();
+    let check = asks(&ama, "POST", "/v1/check", b"");
+    assert_eq!(check.send(relay.address), no(403, "password"));
+    for given in ["", PASSWORD] {
+        let check = asks(&ama, "POST", "/v1/check", b"").with(wire::PASSWORD, given);
+        assert_eq!(check.send(relay.address), no(403, "password"));
+    }
+}
+
 /// What the test below starts and kills: this test binary, as a relay.
 #[test]
 #[ignore = "started by killed_at_any_moment"]
 fn serves_until_it_is_killed() {
     let Ok(folder) = std::env::var("MUGEN_RELAY_TEST") else { return };
     let folder = std::path::PathBuf::from(folder);
-    let relay = Arc::new(Relay::open(&folder.join("relay.sqlite"), PASSWORD, Limits::default()).unwrap());
+    let relay = Arc::new(Relay::open(&folder.join("relay.sqlite"), Some(PASSWORD), Limits::default()).unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     std::fs::write(folder.join("port.new"), listener.local_addr().unwrap().to_string()).unwrap();
     std::fs::rename(folder.join("port.new"), folder.join("port")).unwrap();

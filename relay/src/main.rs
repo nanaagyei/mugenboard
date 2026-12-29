@@ -46,7 +46,7 @@ fn data() -> PathBuf {
     PathBuf::from(set("MUGEN_RELAY_DATA").unwrap_or_else(|| ".".into())).join("relay.sqlite")
 }
 
-fn open(password: &str) -> Result<Relay, String> {
+fn open(password: Option<&str>) -> Result<Relay, String> {
     Relay::open(&data(), password, limits()?)
 }
 
@@ -54,7 +54,7 @@ fn open(password: &str) -> Result<Relay, String> {
 fn backup() -> Result<(), String> {
     let copy = data().with_extension(format!("backup-{}", std::process::id()));
     let _ = std::fs::remove_file(&copy);
-    let done = open("")?.back_up(&copy).and_then(|()| {
+    let done = open(None)?.back_up(&copy).and_then(|()| {
         let sent = std::fs::File::open(&copy).and_then(|mut file| std::io::copy(&mut file, &mut std::io::stdout()));
         sent.and_then(|_| std::io::stdout().flush()).map_err(|error| error.to_string())
     });
@@ -69,7 +69,7 @@ fn start() -> Result<(), String> {
                     make projects here."
             .into());
     }
-    let relay = Arc::new(open(&password)?);
+    let relay = Arc::new(open(Some(&password))?);
     let listener = TcpListener::bind(listen()).map_err(|error| format!("{}: {error}", listen()))?;
     println!("mugen-relay {} listens on {}", env!("CARGO_PKG_VERSION"), listen());
     relay.serve(&listener);
@@ -100,13 +100,13 @@ fn run() -> Result<(), String> {
         [] => start(),
         ["health"] => health(),
         ["projects"] => {
-            for one in open("")?.projects()? {
+            for one in open(None)?.projects()? {
                 println!("{}\t{:.1} MB\t{} days", one.number, one.bytes as f64 / 1_048_576.0, one.idle);
             }
             Ok(())
         }
         ["remove", number] => {
-            if !open("")?.remove(number)? {
+            if !open(None)?.remove(number)? {
                 return Err("There is no project with this number.".into());
             }
             println!("Removed.");

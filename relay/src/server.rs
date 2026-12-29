@@ -34,8 +34,8 @@ const STACK: usize = 1024 * 1024;
 pub struct Relay {
     store: Store,
     limits: Limits,
-    /// The hash of the password for new projects.
-    password: Public,
+    /// The hash of the password for new projects. Without one, nobody can make any.
+    password: Option<Public>,
     connections: AtomicUsize,
     receiving: AtomicU64,
     asked: Buckets,
@@ -130,13 +130,13 @@ fn number(query: &str, name: &str) -> Option<u64> {
 }
 
 impl Relay {
-    /// `password` is what someone needs to make a project here.
-    pub fn open(data: &Path, password: &str, limits: Limits) -> Result<Self, String> {
+    /// `password` is what someone needs to make a project here. Without one, nobody can.
+    pub fn open(data: &Path, password: Option<&str>, limits: Limits) -> Result<Self, String> {
         let store = Store::open(data, limits.clone()).map_err(|error| format!("{}: {error}", data.display()))?;
         Ok(Self {
             store,
             limits,
-            password: wire::hash(password.as_bytes()),
+            password: password.map(|password| wire::hash(password.as_bytes())),
             connections: AtomicUsize::new(0),
             receiving: AtomicU64::new(0),
             asked: Buckets::default(),
@@ -279,7 +279,7 @@ impl Relay {
         }
         // Hashes are compared, so how long it takes says nothing about the password.
         let given = head.header(wire::PASSWORD).map(|password| wire::hash(password.as_bytes()));
-        if given == Some(self.password) { Ok(()) } else { Err(refusal(403, "password")) }
+        if given.is_some() && given == self.password { Ok(()) } else { Err(refusal(403, "password")) }
     }
 
     fn create(&self, head: &Head, body: &[u8]) -> Done {

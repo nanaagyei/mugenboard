@@ -95,12 +95,12 @@ impl World {
     }
 
     fn run(data: &std::path::Path, limits: Limits) -> Running {
-        Arc::new(Relay::open(data, PASSWORD, limits).unwrap()).start().unwrap()
+        Arc::new(Relay::open(data, Some(PASSWORD), limits).unwrap()).start().unwrap()
     }
 
     /// The operator, beside the running relay.
     fn beside(&self) -> Relay {
-        Relay::open(&self.folder.join("relay.sqlite"), PASSWORD, Limits::default()).unwrap()
+        Relay::open(&self.folder.join("relay.sqlite"), Some(PASSWORD), Limits::default()).unwrap()
     }
 
     fn address(&self) -> String {

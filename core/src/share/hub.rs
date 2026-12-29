@@ -174,23 +174,26 @@ impl ShareHub {
     /// Shares a project through an empty repository, or a relay.
     pub fn start(&self, store: &ProjectStore, project_id: &str, place: Place) -> Result<Report, CoreError> {
         // Whatever can be known to fail does before there are any keys.
-        let git = match place {
+        enum Checked<'a> {
+            Git(GitRoute),
+            Relay(&'a str, &'a str),
+        }
+        let checked = match place {
             Place::Git(address) => {
                 let address = git::checked_address(address)?;
                 self.refuse_public(&address)?;
-                Some(GitRoute::open_empty(&self.folder, &address)?)
+                Checked::Git(GitRoute::open_empty(&self.folder, &address)?)
             }
             Place::Relay(address, password) => {
                 relay::try_out(&relay::checked_address(address)?, password)?;
-                None
+                Checked::Relay(address, password)
             }
         };
         let storage = self.storage()?;
         let number = store.share_start(project_id, &storage)?.number;
-        let way = match (git, place) {
-            (Some(route), _) => Ok(Way::Git(route)),
-            (None, Place::Git(address) | Place::Relay(address, _)) => {
-                let password = if let Place::Relay(_, password) = place { password } else { "" };
+        let way = match checked {
+            Checked::Git(route) => Ok(Way::Git(route)),
+            Checked::Relay(address, password) => {
                 let keys = store.share_keys(&number, &storage);
                 keys.and_then(|keys| RelayRoute::create(address, keys, password))
                     .map(|route| Way::Relay(Box::new(route)))
