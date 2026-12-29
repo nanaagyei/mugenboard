@@ -458,7 +458,7 @@ impl GitHub {
                 if take_body {
                     now.notes.clone_from(&remote.body);
                 }
-                now = store.update_task_fields(now, false)?;
+                now = store.update_task_fields(now, false, false)?;
             }
             if title == Way::SendOver {
                 store.keep_older(task_id, "title", &local.title, &remote.title)?;

@@ -105,6 +105,9 @@ struct NewTaskSheet: View {
                         Button("No due date") { draft.dueDate = nil }
                     }
                 }
+                if draft.base?.status != .done, isEditing || lanes.first(where: { $0.id == draft.laneID })?.status != .done {
+                    RepeatMenu(rule: $draft.repeatRule)
+                }
                 if draft.assigneeID != nil || model.people(inProject: draft.projectID).count > 1 {
                     let people = model.people(inProject: draft.projectID)
                     PropertyMenu(symbol: "person", title: people.first { $0.id == draft.assigneeID }?.name ?? "Assignee") {

@@ -1,5 +1,6 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using OpenBoard.Core;
@@ -82,7 +83,7 @@ public static class TaskSheet
             var statusMenu = Ui.Menu();
             foreach (var item in lanes)
             {
-                statusMenu.Items.Add(Ui.Radio(item.Name, "status", item.Id == draft.LaneId, () => { draft.LaneId = item.Id; RenderProperties(); }));
+                statusMenu.Items.Add(Ui.Radio(item.Name, "status", item.Id == draft.LaneId, () => { draft.LaneId = item.Id; if (draft.Base is null && item.Status == TaskStatus.Done) draft.RepeatRule = null; RenderProperties(); }));
             }
             properties.Children.Add(Property(lane?.Status.Glyph() ?? TaskStatus.Todo.Glyph(), lane?.Name ?? "Status", statusMenu, "sheet-status"));
 
@@ -126,6 +127,8 @@ public static class TaskSheet
                 Due("No due date", null);
             }
             properties.Children.Add(Property("", draft.DueDate is { } dueDate ? Day.Label(dueDate) : "Due date", dueMenu, "sheet-due"));
+            if (draft.Base?.Status != TaskStatus.Done && (draft.Base is not null || lane?.Status != TaskStatus.Done))
+                properties.Children.Add(Property("", draft.RepeatRule ?? "Repeat", Parts.RepeatMenu(model.Store, draft.RepeatRule, rule => { draft.RepeatRule = rule; RenderProperties(); }), "sheet-repeat"));
 
             var people = model.PeopleIn(draft.ProjectId);
             if (people.Count > 1 || draft.AssigneeId is not null)
@@ -152,9 +155,25 @@ public static class TaskSheet
                 var moduleName = modules.FirstOrDefault(item => item.Id == draft.ModuleId)?.Name ?? "Module";
                 properties.Children.Add(Property("", moduleName, moduleMenu, "sheet-module"));
             }
+
+            // Choosing something makes these buttons anew, so the focus the menu gives back would leave the form.
+            foreach (var button in properties.Children.OfType<DropDownButton>())
+            {
+                var id = AutomationProperties.GetAutomationId(button);
+                button.Flyout.Closed += (_, _) => properties.DispatcherQueue.TryEnqueue(() =>
+                    properties.Children.OfType<DropDownButton>()
+                        .FirstOrDefault(item => AutomationProperties.GetAutomationId(item) == id)?.Focus(FocusState.Programmatic));
+            }
         }
 
+        var isFinished = false;
         bool Finish()
+        {
+            if (isFinished) return true;
+            return isFinished = Save();
+        }
+
+        bool Save()
         {
             draft.Title = title.Text;
             draft.Notes = notes.Text;
@@ -202,6 +221,13 @@ public static class TaskSheet
         {
             if (!Finish()) e.Cancel = true;
         };
+        // A button takes Ctrl+Enter as a press, before the accelerator below sees it.
+        properties.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Enter || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            e.Handled = true;
+            if (Finish()) dialog.Hide();
+        };
         var save = new KeyboardAccelerator { Key = VirtualKey.Enter, Modifiers = VirtualKeyModifiers.Control };
         save.Invoked += (_, e) =>
         {
@@ -238,6 +264,7 @@ public static class TaskSheet
             draft.Kind == saved.Kind &&
             draft.Priority == saved.Priority &&
             draft.DueDate == saved.DueDate &&
+            draft.RepeatRule == saved.RepeatRule &&
             draft.ModuleId == saved.ModuleId &&
             draft.AssigneeId == saved.AssigneeId &&
             draft.LabelIds.SetEquals(saved.LabelIds);

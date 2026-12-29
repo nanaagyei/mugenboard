@@ -71,6 +71,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::agents::create_queue_table,
     crate::worktree::create_base_table,
     crate::agents::create_text_table,
+    crate::repeat::create_table,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -90,7 +91,10 @@ const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.s
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
      t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim, t.commit_id, t.commit_date, \
      (SELECT a.member_id FROM task_assignee a JOIN member m ON m.id = a.member_id \
-      WHERE a.task_id = t.id AND (m.state = 'active' OR t.status = 'done')), t.parent_id";
+      WHERE a.task_id = t.id AND (m.state = 'active' OR t.status = 'done')), t.parent_id,
+    (SELECT rule FROM task_repeat WHERE task_id=t.id),
+    (SELECT anchor FROM task_repeat WHERE task_id=t.id),
+    (SELECT source FROM task_repeat WHERE task_id=t.id)";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     prepare_with(conn, MIGRATIONS, FORK_MIGRATIONS)
@@ -1500,6 +1504,9 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         commit_date: row.get(21)?,
         assignee_id: row.get(22)?,
         parent_id: row.get(23)?,
+        repeat_rule: row.get(24)?,
+        repeat_anchor: row.get(25)?,
+        repeat_source: row.get(26)?,
     })
 }
 
@@ -1961,6 +1968,21 @@ pub(crate) fn write_task(conn: &Connection, task: &TaskItem) -> Result<(), CoreE
         task.commit_date,
         task.parent_id
     ])?;
+    crate::repeat::validate(task.repeat_rule.as_deref())?;
+    if task.repeat_anchor.is_some_and(|a| !(1..=31).contains(&a))
+        || task.repeat_source.as_ref().is_some_and(|s| uuid::Uuid::parse_str(s).is_err())
+    {
+        return Err(CoreError::invalid("Invalid repeat details."));
+    }
+    if task.repeat_rule.is_some() || task.repeat_source.is_some() || task.repeat_anchor.is_some() {
+        conn.prepare_cached(
+            "INSERT INTO task_repeat(task_id,rule,anchor,source) VALUES(?1,?2,?3,?4)
+          ON CONFLICT(task_id) DO UPDATE SET rule=excluded.rule,anchor=excluded.anchor,source=excluded.source",
+        )?
+        .execute(params![task.id, task.repeat_rule, task.repeat_anchor, task.repeat_source])?;
+    } else {
+        conn.prepare_cached("DELETE FROM task_repeat WHERE task_id=?1")?.execute([&task.id])?;
+    }
     Ok(())
 }
 

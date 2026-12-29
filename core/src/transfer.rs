@@ -23,12 +23,12 @@ const FORMAT: &str = "openboard";
 /// version 9 the agent that holds a task, version 10 commit metadata, version 11 history actor, version 12 work item links,
 /// version 13 History outcomes and outside links, version 14 archived modules,
 /// version 15 attachment metadata (files remain in `attachments/`), version 16 people, assignees, and who made a change,
-/// version 17 comments, version 18 parent items and logged time. OpenBoard's own 16 and 17 are parent items
+/// version 17 comments, version 18 parent items and logged time, version 19 repetition. OpenBoard's own 16 and 17 are parent items
 /// and logged time (`knows_parents`).
 /// Older files still import:
 /// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
 /// default theme.
-const VERSION: u32 = 18;
+const VERSION: u32 = 19;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -645,6 +645,14 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
             Attachment { filename: attachment.filename.trim().to_string(), mime_type, ..attachment.clone() };
         db::write_attachment(&transaction, &normalized)?;
     }
+    // Older files can finish a task without knowing that it repeats.
+    let today = crate::quick::today();
+    for item in &file.tasks {
+        let t = db::task(&transaction, &item.id)?;
+        if t.status == TaskStatus::Done && t.repeat_rule.is_some() {
+            crate::repeat::finish(&transaction, &t, "import", &today, None)?;
+        }
+    }
     drop(not_joining);
     for project in &file.projects {
         people::me(&transaction, &project.id, true)?;
@@ -675,6 +683,13 @@ fn place_task(connection: &Connection, task: &TaskItem, number: i64, version: u3
         TaskItem { lane_id: lane.id, number, cycle_id, module_id, parent_id, ..task.clone() }.with_status(lane.status);
     let live_claim = existing.as_ref().is_some_and(|saved| saved.agent_session.holds());
     // An older export cannot express an intentional unlink.
+    if version < 19
+        && let Some(saved) = &existing
+    {
+        placed.repeat_rule = saved.repeat_rule.clone();
+        placed.repeat_source = saved.repeat_source.clone();
+        placed.repeat_anchor = saved.repeat_anchor;
+    }
     if version < 10
         && let Some(saved) = existing
     {

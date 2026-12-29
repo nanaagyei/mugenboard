@@ -457,7 +457,9 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "project_repository" => to_json(store.project_repository(a.get("project_id")?).map(Option::unwrap_or_default)),
         "set_project_repository" => to_json(store.set_project_repository(a.get("project_id")?, a.get("path")?)),
         "commit_details" => to_json(store.commit_details(a.get("project_id")?, a.get("id")?)),
-        "update_task_preserving_commit" => to_json(store.update_task_fields(a.get("task")?, false)),
+        "update_task_preserving_commit" => {
+            to_json(store.update_task_fields(a.get("task")?, false, args["task"].get("repeat_rule").is_some()))
+        }
         "set_task_commit" => {
             let base: TaskItem = a.get("task")?;
             let mut edited = base.clone();
@@ -575,7 +577,11 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
             // Older clients (including the Windows UI) do not serialize commit fields.
             // Omission preserves the stored reference; explicit null still unlinks it.
             let update_commit = args.get("task").and_then(|task| task.get("commit_id")).is_some();
-            to_json(store.update_task_fields(a.get::<TaskItem>("task")?, update_commit))
+            to_json(store.update_task_fields(
+                a.get::<TaskItem>("task")?,
+                update_commit,
+                args["task"].get("repeat_rule").is_some(),
+            ))
         }
         "update_task_from" => to_json(store.update_task_from(a.get::<TaskItem>("base")?, a.get::<TaskItem>("task")?)),
         "move_task" => to_json(store.move_task(a.get("id")?, a.get("lane_id")?, a.get("index")?)),
@@ -602,6 +608,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
         "open_subtasks" => to_json(store.open_subtasks(a.get("task_id")?)),
         "close_subtasks" => to_json(store.close_subtasks(a.get("task_id")?)),
+        "repeat_choices" => to_json(Ok(crate::repeat::repeat_choices(a.optional("current")?))),
         "open_steps" => to_json(Ok(crate::checklist::open_steps(a.get("notes")?))),
         "subtask_from_step" => to_json(store.subtask_from_step(
             a.get("task_id")?,
@@ -754,6 +761,22 @@ mod tests {
     fn ok(answer: Value) -> Value {
         assert!(answer.get("error").is_none(), "unexpected error: {answer}");
         answer["ok"].clone()
+    }
+    #[test]
+    fn repeat_menu_and_old_editors() {
+        let s = ProjectStore::open(":memory:".into()).unwrap();
+        let p = s.create_project("Web".into()).unwrap();
+        let lane = s.lanes(p.id).unwrap().remove(1);
+        let mut task = s.create_task(lane.id, "Water".into(), false).unwrap();
+        let choices = ok(call(&s, "repeat_choices", &json!({"current":"weekly:mon"})));
+        assert!(choices.as_array().unwrap().iter().any(|c| c["rule"] == "weekly:mon,thu"));
+        task.repeat_rule = Some("daily".into());
+        let mut saved = ok(call(&s, "update_task_preserving_commit", &json!({"task":task})));
+        saved.as_object_mut().unwrap().remove("repeat_rule");
+        let kept = ok(call(&s, "update_task", &json!({"task":saved})));
+        assert_eq!(kept["repeat_rule"], "daily");
+        saved["repeat_rule"] = Value::Null;
+        assert!(ok(call(&s, "update_task", &json!({"task":saved})))["repeat_rule"].is_null());
     }
 
     #[test]

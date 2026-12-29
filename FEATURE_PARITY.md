@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (170 feature rows; a cell's first
+Counts generated mechanically from the tables below (171 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 144 | 11 | 15 | 170 |
-| Windows | 141 | 22 | 7 | 170 |
-| Linux | 81 | 56 | 33 | 170 |
+| macOS | 145 | 11 | 15 | 171 |
+| Windows | 142 | 22 | 7 | 171 |
+| Linux | 82 | 56 | 33 | 171 |
 
 Headline gaps:
 
@@ -117,6 +117,7 @@ Headline gaps:
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
 | Labels editor in panel | ✅ chips + "+" toggle menu | ✅ chips + toggle menu | ✅ checkboxes, saved when popover closes |
 | Due date editing | ✅ calendar picker with Today / No Due Date in panel; quick presets in sheet | ✅ calendar, Today and clear in panel; presets in sheet | ◐ calendar with Today, Clear and keyboard entry in the panel, no sheet presets |
+| Repeating tasks | ✅ Repeat in the panel and form, card mark | ✅ same | ✅ same |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create, 640px edit; labels; calendar for the due date, a wrong date is marked in place; no commit field; create-then-update in two steps, always at the lane end |
 | Quick Add with project, priority, labels and date chips | ❌ | ✅ Ctrl+Shift+Space, and a shortcut from any app (off until chosen in Settings) | ◐ Ctrl+Alt+N in the app, no global shortcut |
