@@ -994,3 +994,24 @@ fn late_repeat_does_not_reopen_or_overwrite_an_edited_occurrence() {
     assert_eq!(a.task(second.id.clone()).unwrap().unwrap().created_at, b.task(second.id).unwrap().unwrap().created_at);
     assert_eq!(board(&a, &p.id), board(&b, &p.id));
 }
+#[test]
+fn different_offline_days_keep_one_open_occurrence() {
+    let (a, b, p) = pair();
+    let mut first = task(&a, &p.id, "Repeat");
+    first.repeat_rule = Some("daily".into());
+    a.update_task(first.clone()).unwrap();
+    send(&a, &b, &p.id, 1000);
+    let mut other = first.clone();
+    other.due_date = Some("2099-01-01".into());
+    b.update_task(other).unwrap();
+    a.set_task_status(first.id.clone(), TaskStatus::Done).unwrap();
+    b.set_task_status(first.id, TaskStatus::Done).unwrap();
+    assert_eq!(send(&a, &b, &p.id, 1000).1.refusals, []);
+    assert_eq!(send(&b, &a, &p.id, 1000).1.refusals, []);
+    send(&a, &b, &p.id, 1000);
+    for s in [&a, &b] {
+        assert_eq!(s.tasks(p.id.clone()).unwrap().iter().filter(|t| t.repeat_rule.is_some()).count(), 1);
+        assert_eq!(s.archived_tasks(p.id.clone()).unwrap().len(), 1);
+    }
+    assert_eq!(board(&a, &p.id), board(&b, &p.id));
+}

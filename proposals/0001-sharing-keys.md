@@ -293,3 +293,8 @@ creates the next task with an id derived from the old id and the next date. Two 
 completions for that date name the same task. Initial values, including labels and assignment,
 use clocks ordered below ordinary edits. A later delivery cannot reset an edited or finished
 occurrence. Receiving a move does not itself create another task.
+
+When completions straddle midnight or start from different due dates, they can
+produce two dates. The source token identifies the competing occurrences within
+one project. Keep the first by creation time and id, preferring finished work,
+and archive the extra open copy with its edits intact.

@@ -229,6 +229,31 @@ pub(crate) fn finish(
     crate::store::record(c, &copy.id, "created", "", &lane.name, actor)
 }
 
+// Offline completions can straddle midnight and calculate different dates.
+// Keep the first occurrence and put its competing copies in the archive,
+// preserving edits and attachments. The query never crosses projects.
+pub(crate) fn settle_dates(c: &Connection, task: &TaskItem) -> Result<(), CoreError> {
+    let Some(source) = &task.repeat_source else { return Ok(()) };
+    let copies = c
+        .prepare_cached(
+            "SELECT t.id FROM task_repeat r JOIN task t ON t.id=r.task_id
+         WHERE r.source=?1 AND t.project_id=?2 AND t.archived_at IS NULL
+         ORDER BY t.status='done' DESC, t.created_at,t.id LIMIT -1 OFFSET 1",
+        )?
+        .query_map([source, &task.project_id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in copies {
+        let mut duplicate = db::task(c, &id)?;
+        if duplicate.status != TaskStatus::Done {
+            duplicate.archived_at = Some(duplicate.created_at);
+            db::write_task(c, &duplicate)?;
+            crate::store::end_claim_if_finished(c, &duplicate, "repeat")?;
+            crate::store::record(c, &id, "archived", "", "", "repeat")?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

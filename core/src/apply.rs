@@ -636,6 +636,7 @@ pub(crate) fn create(conn: &Connection, line: &Line, summary: &mut Summary) -> R
             db::sync_next_number(conn, &task.project_id)?;
             record(conn, line, "applied", Shown::text("created", "", &lane.name), "")?;
             settle_number(conn, &task, line, summary)?;
+            crate::repeat::settle_dates(conn, &task)?;
             return Ok(());
         }
         other => return Err(CoreError::invalid(format!("Unknown kind of item '{other}'."))),
