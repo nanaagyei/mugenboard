@@ -344,8 +344,14 @@ impl App {
         self.scroll.borrow_mut().entry(name.to_string()).or_default().clone()
     }
 
+    /// Shows an error alert on the next idle, so a field that fails to save as it loses focus
+    /// (for example leaving Due date for Notes) doesn't open a modal dialog mid-focus-change.
     pub fn error(&self, message: &str) {
-        gtk::AlertDialog::builder().message(message).modal(true).build().show(Some(&self.win));
+        let message = message.to_string();
+        let win = self.win.clone();
+        glib::idle_add_local_once(move || {
+            gtk::AlertDialog::builder().message(message).modal(true).build().show(Some(&win));
+        });
     }
 
     /// `act` for an item the person moved: reaching In Progress may offer to start an agent on it.

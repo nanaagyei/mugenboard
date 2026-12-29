@@ -119,6 +119,7 @@ public class MarkdownTests
     }
 }
 
+[Collection("Alone")]
 public class BasicsTests
 {
     [Fact]

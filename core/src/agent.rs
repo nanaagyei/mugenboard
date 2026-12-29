@@ -75,6 +75,7 @@ pub const TOOLS: &[Tool] = &[
                     "assignee": { "type": "string", "description": "Only items assigned to this person: a name from list_projects, me for the user, or none for unassigned items" },
                     "agent": { "type": "string", "description": "Only items this agent holds or held last, like claude" },
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
+                    "parent": { "type": "string", "description": "Filter by parent task id, like WEB-12" },
                     "include_done": { "type": "boolean" },
                     "archived": { "type": "boolean", "description": "List the archived work items instead" },
                     "blocked": { "type": "boolean", "description": "List only open items blocked by an unfinished item" },
@@ -85,7 +86,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "next_task",
-        description: "Return the top open work item in To Do, ordered by priority (urgent first), earliest due date, and board position. Pass project to limit to one project, or omit to pick across all projects.",
+        description: "Return the top open work item in To Do, ordered by priority (urgent first), earliest due date, and board position. Items blocked by an unfinished one are skipped. Pass project to limit to one project, or omit to pick across all projects.",
         schema: || {
             json!({
                 "type": "object",
@@ -136,6 +137,7 @@ pub const TOOLS: &[Tool] = &[
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
                     "assignee": { "type": "string", "description": "A person of the project by name, or me for the user" },
+                    "parent": { "type": "string", "description": "Parent task id, like WEB-12" },
                     "top": { "type": "boolean", "description": "Put it at the top of the lane" }
                 },
                 "required": ["project", "title"]
@@ -229,6 +231,7 @@ pub const TOOLS: &[Tool] = &[
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string", "description": "Module name, or empty to clear" },
                     "assignee": { "type": "string", "description": "A person of the project by name, me for the user, or empty to clear" },
+                    "parent": { "type": "string", "description": "Parent task id, like WEB-12, or empty to clear" },
                     "agent_session": { "type": "string", "enum": ["working", "blocked"], "description": "For an item you hold: blocked when you're stuck, working when you go on. Needs agent" },
                     "agent": { "type": "string", "description": "Your agent name, with agent_session" },
                     "claim": { "type": "string", "description": "The claim key claim_task gave you, with agent_session: refused for another agent's claim or another session's" }
@@ -271,6 +274,45 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "archive_task",
         description: "Archive a work item: it leaves the board, lists, and search but is kept, with its history, until restored. Use this instead of deleting duplicates or dropped work.",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "log_time",
+        description: "Log time spent on a work item (e.g. duration '30m', '1h30m', '90s', or integer minutes).",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "duration": { "type": "string", "description": "Duration such as 30m, 1h30m, 45s" },
+                    "note": { "type": "string" }
+                },
+                "required": ["id", "duration"]
+            })
+        },
+    },
+    Tool {
+        name: "start_timer",
+        description: "Start a timer on a work item. Only one runs at a time: one already running, on any item, stops first and keeps its time. Finishing or archiving the item stops it.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id, like WEB-12" },
+                    "note": { "type": "string" }
+                },
+                "required": ["id"]
+            })
+        },
+    },
+    Tool {
+        name: "stop_timer",
+        description: "Stop the timer running on a work item and log its time. `entry` is null when none was running.",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "list_time",
+        description: "List logged time entries and total seconds for a work item.",
         schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
     },
     Tool {
@@ -470,7 +512,8 @@ fn batch_call(
     if ["start_work", "remove_work_folder"].contains(&tool) {
         return Err(CoreError::invalid(format!("'{tool}' changes a repository, so it isn't batched.")));
     }
-    if ["delete_task", "remove_attachment", "export_data", "import_data", "import_file"].contains(&tool) {
+    if ["delete_task", "delete_time", "remove_attachment", "export_data", "import_data", "import_file"].contains(&tool)
+    {
         return Err(CoreError::invalid(format!(
             "'{tool}' isn't batched: archive instead of deleting, and detach, export, or import on their own."
         )));
@@ -507,7 +550,7 @@ fn fill_references(value: &mut Value, answers: &[Value]) -> Result<(), CoreError
     }
 }
 
-/// Runs one tool. `delete_task` is here too, for the command; MCP clients don't see it.
+/// Runs one tool. `delete_task` and `delete_time` are here too, for the command; MCP clients don't see it.
 pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value, CoreError> {
     let args = Args(args.as_object().cloned().unwrap_or_default());
     match tool {
@@ -626,6 +669,11 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
             store.restore_change(change.clone())?;
             Ok(json!({ "restored": change }))
         }
+        "log_time" => log_time(store, &args),
+        "list_time" => list_time(store, &args),
+        "start_timer" => start_timer(store, &args),
+        "stop_timer" => stop_timer(store, &args),
+        "delete_time" => delete_time(store, &args),
         "delete_task" => delete_task(store, &args),
         "start_work" => {
             let (project, task) = task_by_key(store, &args.required("id")?)?;
@@ -1323,18 +1371,43 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             && agent.as_ref().is_none_or(|agent| &task.agent == agent)
             && session.is_none_or(|session| task.agent_session == session)
     };
+    let parent = args
+        .text("parent")
+        .filter(|s| !s.trim().is_empty())
+        .map(|id| find_task(store, &id).map(|(_, t)| t.id))
+        .transpose()?;
+    let has_parent = |task: &TaskItem| parent.as_ref().is_none_or(|id| task.parent_id.as_ref() == Some(id));
+    // An item keeps its parent when either is archived.
+    let show_parent = |item: &mut Value, task: &TaskItem, all: [&[TaskItem]; 2]| {
+        if let Some(id) = &task.parent_id
+            && let Some(parent) = all.into_iter().flatten().find(|other| &other.id == id)
+        {
+            item["parent"] = json!(format!("{}-{}", context.project.key, parent.number));
+        }
+    };
     let include_done = args.flag("include_done")
         || lanes.as_ref().is_some_and(|ids| {
             context.lanes.iter().any(|lane| ids.contains(&lane.id) && lane.status == TaskStatus::Done)
         });
     if args.flag("archived") {
         let archived = store.archived_tasks(context.project.id.clone())?;
-        return Ok(json!(
-            archived.iter().filter(matches).map(|task| context.task_json(task, false)).collect::<Vec<_>>()
-        ));
+        let active = store.tasks(context.project.id.clone())?;
+        let listed = archived.iter().filter(matches).filter(|task| has_parent(task)).map(|task| {
+            let mut item = context.task_json(task, false);
+            show_parent(&mut item, task, [&archived, &active]);
+            item
+        });
+        return Ok(json!(listed.collect::<Vec<_>>()));
     }
     // Board order: lane by lane, then each lane's order.
     let mut tasks = store.tasks(context.project.id.clone())?;
+    // Read only when a parent isn't on the board.
+    let ids: HashSet<&str> = tasks.iter().map(|task| task.id.as_str()).collect();
+    let archived = if tasks.iter().filter_map(|task| task.parent_id.as_deref()).any(|id| !ids.contains(id)) {
+        store.archived_tasks(context.project.id.clone())?
+    } else {
+        Vec::new()
+    };
     let blocked_ids: HashSet<String> = store.blocked_task_ids(Some(context.project.id.clone()))?.into_iter().collect();
     let only_blocked = args.flag("blocked");
     tasks.sort_by_key(|task| {
@@ -1345,11 +1418,13 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         .filter(|task| include_done || task.status != TaskStatus::Done)
         .filter(|task| !only_blocked || blocked_ids.contains(&task.id))
         .filter(matches)
+        .filter(|task| has_parent(task))
         .map(|task| {
             let mut item = context.task_json(task, false);
             if blocked_ids.contains(&task.id) {
                 item["blocked"] = json!(true);
             }
+            show_parent(&mut item, task, [&tasks, &archived]);
             item
         })
         .collect();
@@ -1394,6 +1469,17 @@ fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     if skipped > 0 {
         value["comments_truncated"] = json!(true);
     }
+    if let Some(pid) = &task.parent_id {
+        let all = store
+            .tasks(context.project.id.clone())?
+            .into_iter()
+            .chain(store.archived_tasks(context.project.id.clone())?);
+        if let Some(p) = all.into_iter().find(|t| &t.id == pid) {
+            value["parent"] = json!(format!("{}-{}", context.project.key, p.number));
+        }
+    }
+    value["subtasks"] =
+        json!(store.subtasks(task.id.clone())?.iter().map(|child| context.task_json(child, false)).collect::<Vec<_>>());
     value["attachments"] = attachments_json(store, &task.id)?;
     if brief {
         // Appended handoffs are at the end. Slice at a character boundary, even for non-ASCII notes.
@@ -1688,6 +1774,7 @@ struct PreparedTask {
     commit_id: Option<String>,
     commit_date: Option<String>,
     module_id: Option<String>,
+    parent_id: Option<String>,
     labels: Option<Vec<String>>,
     assignee: Option<String>,
     top: bool,
@@ -1739,6 +1826,17 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
     // Check everything before creating, so a bad label leaves no half-made task behind.
     let labels = args.list("labels")?.map(|names| context.label_ids(&names)).transpose()?;
     let module_id = args.text("module").map(|name| context.module_id(&name)).transpose()?.flatten();
+    let parent_id = args
+        .text("parent")
+        .filter(|p| !p.trim().is_empty())
+        .map(|id| {
+            let (_, p) = find_task(store, &id)?;
+            if p.project_id != context.project.id {
+                return Err(CoreError::invalid("A parent work item must be in the same project."));
+            }
+            Ok(p.id)
+        })
+        .transpose()?;
     let priority = args.text("priority").map(|p| parse_priority(&p)).transpose()?;
     let kind = args.text("type").map(|k| parse_kind(&k)).transpose()?;
     let due_date = args.text("due").filter(|d| !d.trim().is_empty());
@@ -1763,6 +1861,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         commit_id,
         commit_date,
         module_id,
+        parent_id,
         labels,
         assignee: args.text("assignee").map(|name| assignee_id(store, context, &name)).transpose()?.flatten(),
         top: args.flag("top"),
@@ -1770,7 +1869,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
 }
 
 fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: PreparedTask) -> Result<Value, CoreError> {
-    let created = store.create_task(prepared.lane_id, prepared.title, prepared.top)?;
+    let created = store.create_task_with_parent(prepared.lane_id, prepared.title, prepared.top, prepared.parent_id)?;
     let task = TaskItem {
         notes: prepared.notes,
         priority: prepared.priority.unwrap_or(created.priority),
@@ -1833,6 +1932,14 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         task.module_id = context.module_id(&module)?;
     }
     let assignee = args.text("assignee").map(|name| assignee_id(store, &context, &name)).transpose()?;
+    if let Some(parent) = args.text("parent") {
+        task.parent_id = if parent.trim().is_empty() {
+            None
+        } else {
+            let (_, p) = find_task(store, &parent)?;
+            Some(p.id)
+        };
+    }
     let mut labels = task.label_ids.clone();
     if let Some(names) = args.list("labels")? {
         labels = context.label_ids(&names)?;
@@ -2020,8 +2127,13 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         };
         let todo_lane_ids: Vec<&str> =
             context.lanes.iter().filter(|lane| lane.status == TaskStatus::Todo).map(|lane| lane.id.as_str()).collect();
+        let blocked_ids: HashSet<String> =
+            store.blocked_task_ids(Some(context.project.id.clone()))?.into_iter().collect();
         for task in store.tasks(context.project.id.clone())? {
             if task.archived_at.is_some() || !todo_lane_ids.contains(&task.lane_id.as_str()) {
+                continue;
+            }
+            if blocked_ids.contains(&task.id) {
                 continue;
             }
             if let Some(ref id) = label_id
@@ -2268,6 +2380,84 @@ fn import_file(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     Ok(json!({ "project": project.key, "imported": imported }))
 }
 
+fn parse_duration_seconds(raw: &str) -> Result<i64, CoreError> {
+    let text = raw.trim().to_lowercase();
+    if text.is_empty() {
+        return Err(CoreError::invalid("Duration is required (e.g. 30m, 1h30m, 90s)."));
+    }
+    let too_long = || CoreError::invalid("Duration is too large.");
+    let mut total = 0_i64;
+    let mut num = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            num.push(ch);
+        } else if matches!(ch, 'h' | 'm' | 's') {
+            let value: i64 = num.parse().map_err(|_| CoreError::invalid(format!("Invalid duration '{raw}'.")))?;
+            num.clear();
+            let unit = match ch {
+                'h' => 3600,
+                'm' => 60,
+                _ => 1,
+            };
+            total = total.checked_add(value.checked_mul(unit).ok_or_else(too_long)?).ok_or_else(too_long)?;
+        } else if !ch.is_whitespace() {
+            return Err(CoreError::invalid(format!("Invalid duration '{raw}'. Use formats like 30m, 1h30m, 45s.")));
+        }
+    }
+    if !num.is_empty() {
+        let value: i64 = num.parse().map_err(|_| CoreError::invalid(format!("Invalid duration '{raw}'.")))?;
+        total = total.checked_add(value.checked_mul(60).ok_or_else(too_long)?).ok_or_else(too_long)?;
+    }
+    if total <= 0 {
+        return Err(CoreError::invalid("Duration must be greater than zero."));
+    }
+    Ok(total)
+}
+
+fn log_time(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let seconds = parse_duration_seconds(&args.required("duration")?)?;
+    let note = args.text("note").unwrap_or_default();
+    let entry = store.log_time(task.id, seconds, note)?;
+    Ok(json!({ "task": format!("{}-{}", context.project.key, task.number), "entry": entry }))
+}
+
+fn list_time(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let entries = store.time_entries(task.id)?;
+    let total_seconds = entries
+        .iter()
+        .try_fold(0_i64, |sum, entry| sum.checked_add(entry.seconds))
+        .ok_or_else(|| CoreError::invalid("Total time is too large."))?;
+    Ok(
+        json!({ "task": format!("{}-{}", context.project.key, task.number), "total_seconds": total_seconds, "entries": entries }),
+    )
+}
+
+fn start_timer(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let note = args.text("note").unwrap_or_default();
+    let entry = store.start_timer(task.id, note)?;
+    Ok(json!({ "task": format!("{}-{}", context.project.key, task.number), "entry": entry }))
+}
+
+fn delete_time(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let name = format!("{}-{}", context.project.key, task.number);
+    let entry_id = args.required("entry_id")?;
+    if !store.time_entries(task.id)?.iter().any(|entry| entry.id == entry_id) {
+        return Err(CoreError::invalid(format!("{name} has no time entry '{entry_id}'. `time {name}` lists them.")));
+    }
+    store.delete_time_entry(entry_id.clone())?;
+    Ok(json!({ "task": name, "deleted": entry_id }))
+}
+
+fn stop_timer(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, task) = find_task(store, &args.required("id")?)?;
+    let entry = store.stop_timer(task.id)?;
+    Ok(json!({ "task": format!("{}-{}", context.project.key, task.number), "entry": entry }))
+}
+
 fn delete_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
     let id = format!("{}-{}", context.project.key, task.number);
@@ -2476,6 +2666,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 }
                 "no_module" => {
                     options.insert("module".into(), json!(""));
+                }
+                "no_parent" => {
+                    options.insert("parent".into(), json!(""));
                 }
                 _ => {
                     let value = rest
@@ -2767,6 +2960,33 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             exactly(1, "release <ID> [--agent <NAME> --claim <KEY>]")?;
             options.insert("id".into(), json!(positional[0]));
             "release_task"
+        }
+        "time" => {
+            need(1, "time <ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            "list_time"
+        }
+        "time-log" => {
+            need(2, "time-log <ID> <DURATION> [--note …]")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("duration".into(), json!(positional[1]));
+            "log_time"
+        }
+        "time-start" => {
+            need(1, "time-start <ID> [--note …]")?;
+            options.insert("id".into(), json!(positional[0]));
+            "start_timer"
+        }
+        "time-stop" => {
+            need(1, "time-stop <ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            "stop_timer"
+        }
+        "time-delete" => {
+            need(2, "time-delete <ID> <ENTRY-ID>")?;
+            options.insert("id".into(), json!(positional[0]));
+            options.insert("entry_id".into(), json!(positional[1]));
+            "delete_time"
         }
         "archive" | "restore" => {
             exactly(1, &format!("{command} <ID>"))?;
@@ -3804,6 +4024,10 @@ mod tests {
                 "claim_task",
                 "release_task",
                 "archive_task",
+                "log_time",
+                "start_timer",
+                "stop_timer",
+                "list_time",
                 "restore_task",
                 "link_task",
                 "unlink_task",
@@ -4205,6 +4429,33 @@ mod tests {
     }
 
     #[test]
+    fn next_task_skips_blocked_items() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        store.create_project("Web".into()).unwrap();
+        for (title, priority) in [("Blocker", "low"), ("Blocked", "high")] {
+            call(
+                &store,
+                "create_task",
+                &json!({ "project": "WEB", "title": title, "status": "todo", "priority": priority }),
+            )
+            .unwrap();
+        }
+        call(&store, "link_task", &json!({ "id": "WEB-1", "kind": "blocks", "target": "WEB-2" })).unwrap();
+
+        // The blocker comes first, although its priority is lower
+        assert_eq!(call(&store, "next_task", &json!({ "project": "WEB" })).unwrap()["title"], "Blocker");
+        assert_eq!(call(&store, "next_task", &json!({})).unwrap()["title"], "Blocker");
+
+        // Nothing to suggest while the blocker is being worked on
+        call(&store, "update_task", &json!({ "id": "WEB-1", "status": "doing" })).unwrap();
+        assert_eq!(call(&store, "next_task", &json!({ "project": "WEB" })).unwrap(), Value::Null);
+
+        // Finishing the blocker frees the other one
+        call(&store, "update_task", &json!({ "id": "WEB-1", "status": "done" })).unwrap();
+        assert_eq!(call(&store, "next_task", &json!({ "project": "WEB" })).unwrap()["title"], "Blocked");
+    }
+
+    #[test]
     fn agents_attach_list_detach_and_show_attachments() {
         let root = std::env::temp_dir().join(format!("openboard-agent-attach-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -4434,5 +4685,113 @@ mod tests {
         assert!(command("person-remove WEB Ama").is_err());
         assert_eq!(titles("tasks WEB --assignee none"), ["Mine", "Theirs", "Open"]);
         assert!(command("person-edit WEB Benjamin --back").unwrap().get("removed").is_none());
+    }
+
+    #[test]
+    fn agents_manage_parent_child_tasks() {
+        let store = store();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Epic" })).unwrap();
+        run(&store, "create_task", json!({ "project": "WEB", "title": "Subtask", "parent": "WEB-1" })).unwrap();
+
+        let shown = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(shown["subtasks"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["subtasks"][0]["id"], "WEB-2");
+
+        let children = run(&store, "list_tasks", json!({ "project": "WEB", "parent": "WEB-1" })).unwrap();
+        assert_eq!(children.as_array().unwrap().len(), 1);
+        assert_eq!(children[0]["parent"], "WEB-1");
+
+        // Archiving either one keeps the parent in the lists.
+        run(&store, "archive_task", json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(run(&store, "list_tasks", json!({ "project": "WEB" })).unwrap()[0]["parent"], "WEB-1");
+        run(&store, "restore_task", json!({ "id": "WEB-1" })).unwrap();
+        run(&store, "archive_task", json!({ "id": "WEB-2" })).unwrap();
+        let archived = |parent: &str| {
+            run(&store, "list_tasks", json!({ "project": "WEB", "archived": true, "parent": parent })).unwrap()
+        };
+        assert_eq!(archived("WEB-1")[0]["parent"], "WEB-1");
+        assert_eq!(archived("WEB-2"), json!([]));
+        run(&store, "restore_task", json!({ "id": "WEB-2" })).unwrap();
+
+        run(&store, "update_task", json!({ "id": "WEB-2", "parent": "" })).unwrap();
+        let after = run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap();
+        assert!(after["subtasks"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn oversized_durations_are_rejected_without_writing_entries() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        store.create_project("Web".into()).unwrap();
+        call(&store, "create_task", &json!({ "project": "WEB", "title": "Profile" })).unwrap();
+        for duration in
+            ["9223372036854775807", "9223372036854775807h", "9223372036854775807s1s", "9223372036854775807s"]
+        {
+            assert!(call(&store, "log_time", &json!({ "id": "WEB-1", "duration": duration })).is_err());
+        }
+        assert_eq!(call(&store, "list_time", &json!({ "id": "WEB-1" })).unwrap()["entries"], json!([]));
+        assert_eq!(parse_duration_seconds("30").unwrap(), 1800);
+    }
+
+    #[test]
+    fn mcp_clients_time_work_and_batches_can_too() {
+        let store = store();
+        for title in ["One", "Two"] {
+            run(&store, "create_task", json!({ "project": "WEB", "title": title })).unwrap();
+        }
+        let mcp = |name: &str, arguments: Value| {
+            let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": { "name": name, "arguments": arguments } });
+            let result = handle_mcp(&store, &message).unwrap()["result"].clone();
+            assert_eq!(result["isError"], false, "{result}");
+            serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        assert!(mcp("start_timer", json!({ "id": "WEB-1", "note": "Fix" }))["entry"]["ended_at"].is_null());
+        assert!(mcp("stop_timer", json!({ "id": "WEB-1" }))["entry"]["ended_at"].is_number());
+        assert!(mcp("stop_timer", json!({ "id": "WEB-1" }))["entry"].is_null());
+
+        // A batch is one transaction already; timers start and stop inside it, or not at all.
+        let calls = |last: &str| {
+            [
+                json!({ "tool": "start_timer", "args": { "id": "WEB-1" } }),
+                json!({ "tool": "start_timer", "args": { "id": "WEB-2" } }),
+                json!({ "tool": "stop_timer", "args": { "id": last } }),
+            ]
+        };
+        assert!(run_batch(&store, &calls("WEB-9")).is_err());
+        assert_eq!(mcp("list_time", json!({ "id": "WEB-2" }))["entries"], json!([]));
+        assert_eq!(run_batch(&store, &calls("WEB-2")).unwrap().len(), 3);
+        assert_eq!(mcp("list_time", json!({ "id": "WEB-1" }))["entries"].as_array().unwrap().len(), 2);
+
+        // Deleting is for the command: on the entry's own item, and only outside a batch.
+        let entry = mcp("list_time", json!({ "id": "WEB-2" }))["entries"][0]["id"].clone();
+        let Command::Tool(tool, args) =
+            parse_command(&["time-delete".into(), "WEB-2".into(), entry.as_str().unwrap().into()]).unwrap()
+        else {
+            panic!()
+        };
+        assert!(!TOOLS.iter().any(|listed| listed.name == tool));
+        assert!(run_batch(&store, &[json!({ "tool": tool, "args": args })]).is_err());
+        assert!(run(&store, tool, json!({ "id": "WEB-1", "entry_id": entry })).is_err());
+        run(&store, tool, args).unwrap();
+        assert_eq!(mcp("list_time", json!({ "id": "WEB-2" }))["total_seconds"], 0);
+    }
+
+    #[test]
+    fn time_tracking_logs_starts_and_stops_locally() {
+        let store = ProjectStore::open(":memory:".into()).unwrap();
+        store.create_project("Web".into()).unwrap();
+        call(&store, "create_task", &json!({ "project": "WEB", "title": "Profile" })).unwrap();
+
+        let logged =
+            call(&store, "log_time", &json!({ "id": "WEB-1", "duration": "1h30m", "note": "Deep dive" })).unwrap();
+        assert_eq!(logged["entry"]["seconds"], 5400);
+
+        call(&store, "start_timer", &json!({ "id": "WEB-1", "note": "Fix" })).unwrap();
+        let stopped = call(&store, "stop_timer", &json!({ "id": "WEB-1" })).unwrap();
+        assert!(stopped["entry"]["seconds"].as_i64().unwrap() >= 1);
+
+        let listed = call(&store, "list_time", &json!({ "id": "WEB-1" })).unwrap();
+        assert_eq!(listed["entries"].as_array().unwrap().len(), 2);
+        assert!(listed["total_seconds"].as_i64().unwrap() >= 5401);
     }
 }

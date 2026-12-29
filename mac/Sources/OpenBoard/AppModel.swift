@@ -145,6 +145,8 @@ final class AppModel {
             boardDrag.leaveProject(model: self)
             selectedTaskID = nil
             addingTaskInLaneID = nil
+            newTaskTitles = [:]
+            lanesFoldedWhileTyping = []
             clearFilters()
             news.startOver()
             if projectTab == .activity { projectTab = .workItems }
@@ -166,12 +168,20 @@ final class AppModel {
     var selectedTaskID: String? {
         didSet {
             if renamingTaskID != nil && renamingTaskID != selectedTaskID { renamingTaskID = nil }
+            if panelTitleTaskID != nil && panelTitleTaskID != selectedTaskID { panelTitleTaskID = nil }
             if selectedTaskID != oldValue { lookAtSelected() }
         }
     }
     /// The task whose title is being edited in place on its card or row.
     var renamingTaskID: String?
+    /// The task whose title the side panel should select for typing, on pages whose rows have no field
+    /// of their own (Home and Overview).
+    var panelTitleTaskID: String?
     var addingTaskInLaneID: String?
+    /// Titles being typed for new tasks, by lane, kept while a lane is folded.
+    var newTaskTitles: [String: String] = [:]
+    /// Lanes folded while their new-task field was open: unfolded, they open it again.
+    var lanesFoldedWhileTyping: Set<String> = []
     var dragging: DraggedTask?
     /// The task that was just dropped; its card skips the move animation for a moment.
     var settlingTaskID: String?
@@ -231,6 +241,10 @@ final class AppModel {
     }
 
     var isSidebarVisible = true
+    /// The hidden sidebar is slid in over the page while the pointer is on it (`ContentView`).
+    @ObservationIgnored var isSidebarPeeking = false
+    /// How far each project's sidebar page is scrolled (`SpacePage`).
+    @ObservationIgnored var sidebarScrollOffsets: [String: CGFloat] = [:]
     var isFullScreen = false
     /// In full screen, the center line of the traffic lights while the menu bar shows them.
     var fullScreenLightsY: CGFloat?
@@ -433,6 +447,8 @@ final class AppModel {
     }
 
     @ObservationIgnored private var seenDataVersion: Int64 = 0
+    /// The tiles' turns of the last project shown, and what they were worked out from (`tileTurns(for:)`).
+    @ObservationIgnored var tileTurnsCache: (key: Int, turns: TileTurns)?
 
     /// The `openboard` command and agents write to the same store. Once a second, if another connection
     /// committed since the last look, reload, unless a card is being dragged or a title edited; those
@@ -462,6 +478,8 @@ final class AppModel {
                 if self.sharing.isOutOfDate { self.sharing.reload() }
                 guard let version = try? self.store.dataVersion(), version != self.seenDataVersion else { continue }
                 self.seenDataVersion = version
+                // Archived items may have changed too, which the tiles' turns count.
+                self.tileTurnsCache = nil
                 self.reload()
             }
         }
@@ -668,6 +686,10 @@ final class AppModel {
         projectTab = .workItems
         clearFilters()
         selectedTaskID = task.id
+        // Its card shows, so a folded lane opens.
+        if let lane = lanes.first(where: { $0.id == task.laneId }), isFolded(lane) {
+            setFolded(false, lanes: [lane], reopensField: false)
+        }
     }
 
     // MARK: Filters

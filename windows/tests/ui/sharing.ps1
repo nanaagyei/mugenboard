@@ -34,8 +34,8 @@ function Start-Person([string] $name, [string] $seed) {
     As $person
     # Ended with the others, whatever fails from here on.
     $script:people += $person
-    # A board without projects has no greeting.
-    Wait $(if ($seed) { 'home-greeting' } else { 'home-new-project' }) 30000
+    # Someone who starts Mugen for the first time is welcomed.
+    Wait $(if ($seed) { 'home-greeting' } else { 'welcome-view' }) 30000
     $person.process.Refresh()
     [OpenBoardTests.Window]::ShowWindowAsync($person.process.MainWindowHandle, 3) | Out-Null
     return $person
@@ -158,6 +158,7 @@ foreach ($theme in 'light', 'dark') {
             Shot 'share-join'
             Press-Main
             Wait 'sharing-code' 30000
+            Gone 'welcome-view'
             $script:code = Named 'sharing-code'
             Shot 'share-joining'
         }

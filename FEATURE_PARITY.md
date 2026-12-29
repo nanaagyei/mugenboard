@@ -22,25 +22,25 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (163 feature rows; a cell's first
+Counts generated mechanically from the tables below (166 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 140 | 11 | 12 | 163 |
-| Windows | 131 | 25 | 7 | 163 |
-| Linux | 77 | 55 | 31 | 163 |
+| macOS | 140 | 11 | 15 | 166 |
+| Windows | 137 | 22 | 7 | 166 |
+| Linux | 77 | 55 | 34 | 166 |
 
 Headline gaps:
 
 - **macOS** is the most complete GUI (connectors, GitHub, agents, and sharing all have screens;
-  notes with drawn diagrams and tables like Linux). Board
+  notes with drawn diagrams and tables like Linux). It has no subtasks or first-run welcome yet. Board
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
   projects. Its notes don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
-  management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
+  management, commits, menu bar, subtasks, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
 - **Cycles are missing in all three GUIs and in the CLI/MCP**: the core store has full CRUD
   (reachable only through UniFFI/FFI, called by no GUI); cycle data round-trips through
@@ -51,6 +51,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
+| First-run onboarding | ❌ | ✅ Welcome screen, data import and first-project guidance | ❌ |
 | Single main window, custom chrome | ✅ hidden titlebar, traffic lights over sidebar | ✅ tall titlebar with menu bar and search button | ◐ hidden titlebar; only the sidebar top drags the window (own colored window-control dots, hidden with the sidebar) |
 | Sidebar resize by dragging its edge | ✅ 210–320pt, persisted | ✅ 210–320pt, persisted on release | ❌ fixed 240px minimum, no handle |
 | Hide/show sidebar | ✅ ⌘S, animated | ✅ title bar button or Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
@@ -76,7 +77,7 @@ Headline gaps:
 | Manage projects (list, reorder, archive/restore, delete) | ✅ sheet, drag reorder | ✅ drag reorder, or ↑↓ buttons | ◐ no manage page; restore only inside Settings |
 | Archive / restore project | ✅ | ✅ | ◐ restore via Settings list only |
 | Delete project with confirmation | ✅ cascading-delete warning | ✅ | ✅ |
-| Project Settings | ◐ name/key/notes/repo/icon/label renames/new label atomic on Save; label color and delete write immediately | ◐ labels write immediately; refused key does not roll them back | ◐ name/key/icon/theme only; no notes, repo, or label editing |
+| Project Settings | ◐ name/key/notes/repo/icon/label renames/new label atomic on Save; label color and delete write immediately | ✅ name/key/notes/icon and label names, colors, new and deleted labels atomic on Save; a refused key writes none of it | ◐ name/key/icon/theme only; no notes, repo, or label editing |
 | Git repository linking in GUI | ✅ path field + folder chooser | ✅ Git Repository… in the project menu, path field | ✅ Git repository… in the project menu, path field + folder chooser |
 | Project color as its own picker | ❌ color token assigned by rotation at creation, never editable; theme colors are separate | ◐ theme's first color becomes the project color | ❌ color token assigned by rotation at creation, never editable; theme colors are separate |
 | Project icon picker (emoji + symbols + clear) | ◐ search in emoji tab only; 111 SF Symbols (mostly filled) | ◐ search in both tabs; 19 symbols drawn from vector paths, rest mapped to Segoe glyphs (some shared) | ◐ search in emoji tab only; 111 symbols redrawn from Phosphor paths |
@@ -94,16 +95,16 @@ Headline gaps:
 | Drag card between lanes / reorder in lane | ✅ live lifted overlay, glides into slot | ✅ ghost card, 185ms landing glide | ◐ GTK system drag, snapshot icon, hovered column tinted; no insertion indicator or reflow |
 | Swimlanes None/Module/Priority/Label, collapsible | ✅ (collapse state session-only) | ✅ (collapse state in-memory) | ✅ Display options, collapse state per project for the session |
 | Swimlane drag reassigns module/priority/label | ✅ | ✅ reassigns and reorders relative to visible cards | ✅ atomic lane and row change, including same-lane reorder |
-| Inline new-task field per lane | ◐ top/bottom position setting, stays open after each task; header "+" opens the New Work Item sheet when swimlanes are on | ◐ position setting, stays open after each task; no field with swimlanes on (header "+" does nothing there) | ◐ inline entry at the bottom, closes after each task. With swimlanes, header "+" opens the new work item dialog; no setting |
+| Inline new-task field per lane | ◐ top/bottom position setting, stays open after each task; header "+" opens the New Work Item sheet when swimlanes are on | ✅ position setting, stays open after each task; with swimlanes on it opens under the lane header | ◐ inline entry at the bottom, closes after each task. With swimlanes, header "+" opens the new work item dialog; no setting |
 | Add lane | ✅ starts In Progress | ✅ starts In Progress | ◐ only from a lane's "…" menu (backlog's included); starts To Do, change via its "Type: …" items |
 | Lane rename / retype (Counts As) / move / delete | ✅ "…" and right-click menus; delete sends tasks to the previous board lane, else next, else Backlog | ✅ same | ◐ "…" menu only (no right-click); delete sends tasks to Backlog |
 | Empty-lane hints | ✅ "Drop tasks here" / "No matching tasks"; "Empty" in swimlane cells | ✅ "Drop tasks here" / "No matching tasks" on lanes; "Empty" in swimlane cells | ◐ empty swimlane cells only |
 | List layout grouped by lane | ◐ no drag; always shows backlog, ignores swimlanes | ◐ no drag; always shows backlog, ignores swimlanes; all labels shown | ◐ no drag; always shows backlog; opening a row clears active filters |
 | Task context menu (card and row) | ✅ rename, pin, status/priority/type/labels, copy ID, release, archive, delete | ✅ same + Open…, Add Link… | ◐ Move to lane (lands at its end), pin, copy ID, release, archive, delete; no rename or field pickers |
-| Delete key deletes selected task, Esc deselects | ✅ ⌫ on board and List (honours confirm setting); Esc on board and in panel | ◐ board: Delete (honours confirm setting) and Esc; no Esc in List or panel | ◐ Esc closes the panel; no Delete key |
+| Delete key deletes selected task, Esc deselects | ✅ ⌫ on board and List (honours confirm setting); Esc on board and in panel | ✅ Delete (honours confirm setting) on board and List; Esc on board, List, and in panel | ◐ Esc closes the panel; no Delete key |
 | Keyboard move to top of previous/next lane, mark done | ✅ `[` `]` and ⌘↩ | ✅ Ctrl+`[`/`]` and Ctrl+Enter | ✅ Ctrl+`[`/`]` and Ctrl+Enter |
 | Done lanes time window (7d/30d/all) | ✅ | ✅ | ✅ |
-| Done lanes collapse/hide (Expanded / Collapsed rail / Hidden) | ◐ any lane folds to a strip (header click, lane menu, ⌥⌘B for the backlog), also with swimlanes, and takes drops; remembered per lane; no Hidden, and List doesn't fold | ✅ per-project setting, animated rail & List drawer, drag-to-Done drop target, Ctrl+Shift+D | ❌ |
+| Done lanes collapse/hide (Expanded / Collapsed rail / Hidden) | ◐ any lane folds to a strip (header click, lane menu, ⌘K, ⌥⌘B for the backlog, ⌥⇧⌘B to unfold all), also with swimlanes, and takes drops; remembered per lane; opening an item unfolds its lane; no Hidden, and List doesn't fold | ✅ per-project setting, animated rail & List drawer, drag-to-Done drop target, Ctrl+Shift+D | ❌ |
 
 ## 4. Task detail & creation
 
@@ -163,9 +164,9 @@ Headline gaps:
 | Display menu: card fields, backlog, density, done window | ✅ | ✅ (+ swimlanes here, not in Settings) | ✅ (+ card glass/solid and swimlanes) |
 | Board display settings per project | ❌ one global UserDefaults set for every project | ✅ layout, backlog, density, swimlanes, done window, card fields, and card style under `boardPrefs` in `settings.json`; a project with none starts from the previous global value | ❌ one global key=value set for every project |
 | Modules tab: cards, progress, editor | ✅ name + description in one sheet | ✅ name + description in one editor | ◐ create asks name only; description via separate prompt |
-| Archive and unarchive modules | ✅ Archived section on Modules; archived modules and their pins are hidden from the sidebar | ❌ | ❌ |
+| Archive and unarchive modules | ✅ Archived section on Modules; archived modules and their pins are hidden from the sidebar | ✅ Archived section with Restore, hidden sidebar entries and pins | ❌ |
 | Module delete confirmation | ❌ immediate | ✅ confirms | ✅ confirms |
-| Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
+| Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings, or right-click a label in the sidebar or on the tab (Delete confirms); tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
 | Cycles tab/page/picker/pins | ❌ | ❌ | ❌ (core store CRUD exists, no CLI either; see Appendix A) |
@@ -184,6 +185,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
+| Parent and child work items | ❌ | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ❌ |
 | Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
@@ -199,6 +201,7 @@ Headline gaps:
 | Commit details (full `git show`, open on GitHub/GitNav) | ✅ local sheet + external destinations (setting), Open Commit ⌥⌘O | ✅ dialog with the full text, open on GitHub | ❌ |
 | History tab per task | ✅ who (“Ama”, “Claude for Ama”) + sync outcome (applied/older/refused) | ◐ the tool only, not the person; relative time, and sync outcome (applied/older/refused/renumbered) | ✅ who and sync outcome when recorded |
 | Restore a single history change in GUI | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ◐ task changes (`t<seq>`) only; no project-level (`e<seq>`) | ❌ CLI (`restore-change`) |
+| Time tracking (log time, one running timer, delete an entry) | ❌ GUI · ✅ CLI (`time…`) | ❌ GUI · ✅ CLI (`time…`) | ❌ GUI · ✅ CLI (`time…`) |
 | Archive/restore task + archived-items view | ✅ sheet per project | ✅ dialog per project | ✅ page per project (rows cannot be opened) |
 | Delete archived task for good | ✅ always confirms (ignores the delete setting) | ✅ inline confirm | ✅ confirms |
 | Your name, emoji picture, and color | ✅ Settings › General | ✅ Settings › General | ✅ Settings › You |
@@ -284,6 +287,9 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 - **Sync feed:** `changes` (with `--follow`, `--connector`), `apply`, hybrid clocks and
   per-field last-writer-wins are `pub(crate)` in the core — CLI and connectors only. GUIs
   instead poll `data_version()` once a second.
+- **Time tracking:** logged time and one running timer per device (`log_time`, `start_timer`,
+  `stop_timer`, `list_time` in the CLI, MCP, and C ABI). Deleting an entry (`time-delete`) is on the
+  command only. Entries sync between your own devices (never in a shared project), export, and can be restored; no GUI shows or starts them.
 - **Batch:** `openboard batch` (one transaction, `$N.field` references) — CLI/connector only.
 - **Agent-only tools:** `claim_task`, `set_agent_session` (Working/Blocked). No shipped GUI
   calls them: macOS uses `claim_task` only in seed data and never calls
@@ -311,7 +317,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 
 ## Appendix B — Windows implementation and checks
 
-- All three apps use [JSON export format 14](core/src/transfer.rs) and can import older exports.
+- All three apps use [JSON export format 18](core/src/transfer.rs) and can import older exports.
 - The window opens at 1320×840 scaled to the display, with an 800×560 minimum.
   It responds to fullscreen changes but has no F11 toggle. Store errors appear in an InfoBar.
 - The sidebar pager switches projects past 30% or on a flick. Folding a section affects

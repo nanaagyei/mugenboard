@@ -25,6 +25,9 @@ public sealed class ProjectStore : IDisposable
 
     public static string DefaultPath() => Native.DefaultStorePath();
 
+    public string CheckProjectKey(string key) =>
+        Call<string>("check_project_key", new System.Text.Json.Nodes.JsonObject { ["key"] = key });
+
     public static string AgentGuide() => Native.Guide();
 
     /// A call on the connector hub.
@@ -155,7 +158,7 @@ public sealed class ProjectStore : IDisposable
 
 
     public List<TaskItem> Tasks(string projectId) => Call<List<TaskItem>>("tasks", new { project_id = projectId });
-    public TaskItem CreateTask(string laneId, string title, bool atTop) => Call<TaskItem>("create_task", new { lane_id = laneId, title, at_top = atTop });
+    public TaskItem CreateTask(string laneId, string title, bool atTop, string? parentId = null) => Call<TaskItem>("create_task", new { lane_id = laneId, title, at_top = atTop, parent_id = parentId });
     public TaskItem UpdateTask(TaskItem task) => Call<TaskItem>("update_task_preserving_commit", new { task });
     public string Repository(string projectId) => Call<string>("project_repository", new { project_id = projectId });
     public void SetRepository(string projectId, string? path) => Run("set_project_repository", new { project_id = projectId, path });
@@ -177,6 +180,7 @@ public sealed class ProjectStore : IDisposable
     public List<TaskItem> ArchivedTasks(string projectId) => Call<List<TaskItem>>("archived_tasks", new { project_id = projectId });
     public List<TaskChange> TaskHistory(string taskId) => Call<List<TaskChange>>("task_history", new { task_id = taskId });
     public void RestoreChange(string change) => Run("restore_change", new { change });
+    public List<TaskItem> Subtasks(string taskId) => Call<List<TaskItem>>("subtasks", new { task_id = taskId });
 
     public List<OutsideLink> OutsideLinks(string taskId) =>
         Call<List<OutsideLink>>("outside_links", new { task_id = taskId, connector = (string?)null });
@@ -209,6 +213,7 @@ public sealed class ProjectStore : IDisposable
     public List<Module> Modules(string projectId) => Call<List<Module>>("modules", new { project_id = projectId });
     public Module CreateModule(string projectId, string name, string description) => Call<Module>("create_module", new { project_id = projectId, name, description });
     public Module UpdateModule(Module module) => Call<Module>("update_module", new { module });
+    public Module SetModuleArchived(string id, bool archived) => Call<Module>("set_module_archived", new { id, archived });
     public void DeleteModule(string id) => Run("delete_module", new { id });
 
 

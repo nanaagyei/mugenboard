@@ -443,6 +443,8 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "projects" => to_json(store.projects(a.get("include_archived")?)),
         "create_project" => to_json(store.create_project(a.get("name")?)),
         "create_project_from" => to_json(store.create_project_from(a.get::<NewProject>("draft")?)),
+        // A key being typed, before there is a project to save it on.
+        "check_project_key" => to_json(crate::model::normalized_key(&a.get::<String>("key")?)),
         "suggest_project_key" => to_json(store.suggest_project_key(a.get("name")?)),
         "rename_project" => to_json(store.rename_project(a.get("id")?, a.get("name")?)),
         "update_project" => to_json(store.update_project(a.get::<Project>("project")?)),
@@ -536,7 +538,12 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "delete_lane" => to_json(store.delete_lane(a.get("id")?, a.get("move_tasks_to")?)),
 
         "tasks" => to_json(store.tasks(a.get("project_id")?)),
-        "create_task" => to_json(store.create_task(a.get("lane_id")?, a.get("title")?, a.get("at_top")?)),
+        "create_task" => to_json(store.create_task_with_parent(
+            a.get("lane_id")?,
+            a.get("title")?,
+            a.get("at_top")?,
+            a.optional("parent_id")?,
+        )),
         "update_task" => {
             // Older clients (including the Windows UI) do not serialize commit fields.
             // Omission preserves the stored reference; explicit null still unlinks it.
@@ -565,6 +572,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
         "restore_change" => to_json(store.restore_change(a.get("change")?)),
+        "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
 
         "item_links" => to_json(store.item_links(a.get("task_id")?)),
         "create_item_link" => to_json(store.create_item_link(
@@ -615,6 +623,7 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "modules" => to_json(store.modules(a.get("project_id")?)),
         "create_module" => to_json(store.create_module(a.get("project_id")?, a.get("name")?, a.get("description")?)),
         "update_module" => to_json(store.update_module(a.get::<Module>("module")?)),
+        "set_module_archived" => to_json(store.set_module_archived(a.get("id")?, a.get("archived")?)),
         "delete_module" => to_json(store.delete_module(a.get("id")?)),
 
         "pins" => to_json(store.pins(a.get("project_id")?)),
@@ -632,6 +641,11 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "export_project_bundle" => to_json(store.export_project_bundle(a.get("project_id")?, a.get("destination")?)),
         "import_bundle" => to_json(store.import_bundle(a.get("source")?, a.get::<ImportMode>("mode")?)),
         "import_external" => to_json(store.import_external(a.get("project_id")?, a.get("content")?)),
+        "start_timer" => to_json(store.start_timer(a.get("task_id")?, a.get("note")?)),
+        "stop_timer" => to_json(store.stop_timer(a.get("task_id")?)),
+        "log_time" => to_json(store.log_time(a.get("task_id")?, a.get("seconds")?, a.get("note")?)),
+        "time_entries" => to_json(store.time_entries(a.get("task_id")?)),
+        "delete_time_entry" => to_json(store.delete_time_entry(a.get("id")?)),
         _ => return Err(format!("Unknown store method '{method}'.")),
     })
 }
@@ -800,6 +814,24 @@ mod tests {
     }
 
     #[test]
+    fn archives_and_restores_a_module() {
+        let store = store();
+        let project = ok(call(&store, "create_project", &json!({"name": "Mobile"})));
+        let module = ok(call(
+            &store,
+            "create_module",
+            &json!({"project_id": project["id"], "name": "Launch", "description": ""}),
+        ));
+        assert_eq!(module["archived"], false);
+        for archived in [true, false] {
+            let saved = ok(call(&store, "set_module_archived", &json!({"id": module["id"], "archived": archived})));
+            assert_eq!(saved["archived"], archived);
+            let modules = ok(call(&store, "modules", &json!({"project_id": project["id"]})));
+            assert_eq!(modules[0]["archived"], archived);
+        }
+    }
+
+    #[test]
     fn links_items_to_each_other_and_to_outside_items() {
         let store = store();
         let project = ok(call(&store, "create_project", &json!({ "name": "Website" })));
@@ -872,6 +904,16 @@ mod tests {
         assert_eq!(project["key"], "AM");
         assert_eq!(project["theme_colors"], json!(["#F2A65A"]));
         assert_eq!(project["theme_mode"], "dark");
+    }
+
+    #[test]
+    fn checks_a_project_key_before_there_is_a_project() {
+        let store = store();
+        assert_eq!(ok(call(&store, "check_project_key", &json!({ "key": " web2 " }))), "WEB2");
+        for key in ["", "1AB", "A!", "TOOLONG"] {
+            let answer = call(&store, "check_project_key", &json!({ "key": key }));
+            assert_eq!(answer["error"]["kind"], "invalid_input", "{key}");
+        }
     }
 
     #[test]

@@ -294,11 +294,15 @@ private struct GlassSurface<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         switch style ?? interfaceStyle {
         case .glass:
+            #if canImport(SwiftUI, _version: 7.0)
             if #available(macOS 26, *) {
                 content.glassEffect(Glass.regular.tint(tint).interactive(isInteractive), in: shape)
             } else {
                 content.background(.regularMaterial, in: shape)
             }
+            #else
+            content.background(.regularMaterial, in: shape)
+            #endif
         case .solid:
             // The hairline is the rim of a second fill, not a stroke: a cached window image
             // (`tools/snap.sh`) draws a stroked capsule's curves fainter than its straight runs.

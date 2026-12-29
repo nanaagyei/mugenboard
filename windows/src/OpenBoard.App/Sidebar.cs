@@ -215,7 +215,7 @@ public sealed class SidebarView
                 parts.Append("P").Append(item.Pin.Id).Append(':').Append(title).Append(':').Append(kind).Append(selected ? '*' : '.');
             }
             foreach (var v in Model.ViewsFor(currentId)) parts.Append("V").Append(v.Id).Append(':').Append(v.Name).Append(v.IsPartial).Append(';');
-            foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Id).Append(':').Append(m.Name).Append(';');
+            foreach (var m in Model.ModulesFor(currentId)) parts.Append("M").Append(m.Archived).Append(m.Id).Append(':').Append(m.Name).Append(';');
             foreach (var l in Model.LabelsFor(currentId)) parts.Append("L").Append(l.Id).Append(':').Append(l.Name).Append(':').Append(l.Color).Append(';');
         }
         return parts.ToString();
@@ -344,7 +344,7 @@ public sealed class SidebarView
         }
         if (shell.Settings.Bool(SettingKey.SidebarShowsPlanning))
         {
-            var modules = Model.ModulesFor(project.Id);
+            var modules = Model.ModulesFor(project.Id).Where(module => !module.Archived).ToList();
             if (modules.Count > 0)
             {
                 column.Children.Add(Section("modules", "Modules", modules.Select(module =>
@@ -365,11 +365,14 @@ public sealed class SidebarView
                 column.Children.Add(Section("labels", "Labels", labels.Select(label =>
                 {
                     var selected = isCurrent && Model.ProjectTab == ProjectTab.WorkItems && Model.LabelFilter.Count == 1 && Model.LabelFilter.Contains(label.Id) && Model.OpenView is null;
-                    return NavItem("", label.Name, selected, () =>
+                    var row = NavItem("", label.Name, selected, () =>
                     {
                         Model.Destination = Destination.Project(project.Id);
                         Model.ShowWorkItems(label: label);
                     }, $"sidebar-label-{label.Name}", icon: new Grid { Width = 16, Children = { Ui.Dot(Ui.Token(label.Color), 9).Center() } });
+                    // Without its own menu a right-click falls through to the project's, and its Delete.
+                    row.ContextFlyout = Parts.LabelMenu(shell, label);
+                    return row;
                 }).ToList()));
             }
         }

@@ -393,11 +393,14 @@ enum AttachmentThumbnailCache {
             scale: scale,
             representationTypes: .thumbnail
         )
-        return await withCheckedContinuation { continuation in
+        let thumbnail: CGImage? = await withCheckedContinuation { continuation in
             QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, _ in
-                continuation.resume(returning: representation?.nsImage)
+                continuation.resume(returning: representation?.cgImage)
             }
         }
+        guard let thumbnail else { return nil }
+        let size = CGSize(width: CGFloat(thumbnail.width) / scale, height: CGFloat(thumbnail.height) / scale)
+        return NSImage(cgImage: thumbnail, size: size)
     }
 
     nonisolated private static func downsampleImage(url: URL, maxPixelSize: Int) -> NSImage? {

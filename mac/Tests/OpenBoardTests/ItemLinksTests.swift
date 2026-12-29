@@ -13,7 +13,7 @@ final class ItemLinksTests: XCTestCase {
         return (model, store, project, { defaults.removePersistentDomain(forName: suite) })
     }
 
-    @MainActor func testBlockedFilterAndReadyNotice() throws {
+    @MainActor func testBlockedFilterAndReadyNotice() async throws {
         let (model, store, project, cleanup) = try makeModel()
         defer { cleanup() }
         let todo = try XCTUnwrap(model.lanes(forProject: project.id).first { $0.status == .todo })
@@ -33,7 +33,7 @@ final class ItemLinksTests: XCTestCase {
         XCTAssertEqual(model.readyTasks.map(\.id), [waits.id])
     }
 
-    @MainActor func testCreateDeleteBlockedAndCrossProjectLookup() throws {
+    @MainActor func testCreateDeleteBlockedAndCrossProjectLookup() async throws {
         let (model, store, project, cleanup) = try makeModel()
         defer { cleanup() }
 
@@ -69,7 +69,7 @@ final class ItemLinksTests: XCTestCase {
         XCTAssertTrue(model.links(for: blocked.id).isEmpty)
     }
 
-    @MainActor func testOpenLinkCandidatesExcludesDoneArchivedAndSelfAndFilters() throws {
+    @MainActor func testOpenLinkCandidatesExcludesDoneArchivedAndSelfAndFilters() async throws {
         let (model, store, project, cleanup) = try makeModel()
         defer { cleanup() }
 
@@ -111,7 +111,7 @@ final class ItemLinksTests: XCTestCase {
         XCTAssertFalse(model.isBlocked(downstream.id))
     }
 
-    @MainActor func testAddLinkSheetHonorsSingleModalRule() throws {
+    @MainActor func testAddLinkSheetHonorsSingleModalRule() async throws {
         let (model, store, project, cleanup) = try makeModel()
         defer { cleanup() }
 
