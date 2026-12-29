@@ -10,10 +10,11 @@ public class UpdateTests
     {
         using var temp = new TempStore();
         var model = temp.Model();
-        // This build is from source: nothing to compare, so nothing shows and nobody is asked.
+        // Nothing to compare: nothing shows and nobody is asked.
         Assert.Equal("", model.Update.Current);
         Assert.False(model.AsksAboutUpdates);
-        Assert.Contains("built from source", await model.CheckForUpdate());
+        // A release runs these tests on a core that has a version, and that one would ask GitHub.
+        if (temp.Store.UpdateState().Current == "") Assert.Contains("built from source", await model.CheckForUpdate());
 
         model.Update = new() { Current = "0.3.0" };
         Assert.True(model.AsksAboutUpdates);
