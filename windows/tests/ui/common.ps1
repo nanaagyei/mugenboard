@@ -48,6 +48,14 @@ function Open-Menu([string] $button, [string] $item) {
         Wait $item
     }
 }
+# Opens a menu and picks from it. The board may reload in between, which closes the menu: then once more.
+function Pick([string] $button, [string] $item) {
+    Open-Menu $button $item
+    try { Invoke-Ui $item } catch {
+        Open-Menu $button $item
+        Invoke-Ui $item
+    }
+}
 function Keys([string] $keys) { Ui focus | Out-Null; Ui send-keys $keys --via send-input | Out-Null; Start-Sleep -Milliseconds 400 }
 function Set-UiValue([string] $selector, [string] $text) { Ui set-value $selector $text | Out-Null }
 # Types into a field that saves when it loses focus.
