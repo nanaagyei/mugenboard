@@ -2640,7 +2640,8 @@ fn looks_like_option(value: &str) -> bool {
 pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
     let Some((command, rest)) = args.split_first() else { return Ok(Command::Help) };
     if command == "quick" {
-        if rest.is_empty() {
+        // Asking for help must not become a work item.
+        if rest.is_empty() || matches!(rest, [word] if word == "--help" || word == "-h") {
             return Err(CoreError::invalid("Usage: quick <LINE>"));
         }
         return Ok(Command::Tool("quick_add", json!({"line":rest.join(" ")})));

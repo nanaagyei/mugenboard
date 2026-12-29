@@ -217,6 +217,10 @@ mod tests {
 
     #[test]
     fn command_uses_the_only_project_and_returns_the_reading() {
+        for words in [vec!["quick"], vec!["quick", "--help"], vec!["quick", "-h"]] {
+            let words: Vec<String> = words.into_iter().map(String::from).collect();
+            assert!(agent::parse_command(&words).is_err());
+        }
         let store = board();
         let agent::Command::Tool(tool, args) =
             agent::parse_command(&["quick".into(), "--draft *Bug !high".into()]).unwrap()
