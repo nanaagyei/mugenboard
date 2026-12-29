@@ -1,13 +1,17 @@
-# <img src="site/shared/icons/mugen-dark.png" alt="" width="40" height="40" align="top"> Mugen
+<div align="center">
+
+<img src="site/shared/icons/mugen-dark.png" alt="" width="96" height="96">
+
+# Mugen
+
+**A project board that lives on your computer.<br>
+Work alone, invite a few people, or hand a card to an AI agent and review what it did.**
 
 [![Latest version](https://img.shields.io/github/v/release/nanaagyei/mugenboard?label=version&color=46a758)](https://github.com/nanaagyei/mugenboard/releases/latest)
 [![Quality checks](https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml/badge.svg?branch=dev)](https://github.com/nanaagyei/mugenboard/actions/workflows/quality.yml?query=branch%3Adev)
 
-**A project board that lives on your computer. Work alone, invite a few people, or hand a card to an AI agent
-and review what it did.**
-
-Mugen is a free, native app for Mac, Windows, and Linux. There is no account and no Mugen server: a board
-is a file you own.
+A free, native app for Mac, Windows, and Linux.<br>
+There is no account and no Mugen server: a board is a file you own.
 
 [Install](#install) · [What it does](#what-it-does) · [The `mugen` command](#the-mugen-command) ·
 [Your data](#your-data) · [Website](https://nanaagyei.github.io/mugenboard/)
@@ -16,6 +20,8 @@ is a file you own.
   <source media="(prefers-color-scheme: dark)" srcset="site/shared/shots/mugen-dark.webp">
   <img src="site/shared/shots/mugen-light.webp" alt="A board for a night market in Mugen on Linux: lanes with work items, saved views and modules in the sidebar, and an open item with its details and a flowchart in its notes.">
 </picture>
+
+</div>
 
 > [!NOTE]
 > The download is still 0.3.0. What is marked **new** below was added after it and comes with the next
@@ -29,10 +35,15 @@ is a file you own.
   priority, labels, a module, a due date, attachments, and links to what blocks them.
 - **Home** gathers what is late, due this week, and in progress from every project.
 - **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
+- **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window on
+  Windows and Linux, and `mugen quick` on all three. **new**
 - **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
   diagrams, tables, and images right in the note. **new**
 - **Saved views** keep a filter under a name in the sidebar, for one project or all of them. **new**
 - **Reminders** each morning for what is due, or for a single item at a time you pick. **new**
+- **Repeating items** come back every day, week, or month, or some days after you finish them. **new**
+- **Subtasks** split an item up, and a line of a checklist can become one. **new**
+- **Dependencies** draws what waits for what, and marks the longest chain still open. **new**
 - **History** keeps every change to an item: what it was, what it became, and who did it. Any of them can be
   set back.
 - **A look per project**: up to three colors, light or dark, grain, and an icon or emoji.
@@ -44,6 +55,9 @@ is a file you own.
 - **Follow it** on the Agents page and on the card: working, waiting for you, or done. **new**
 - **Review it** in Mugen: its summary, the changed lines, and your project's own checks. Then accept, ask for
   changes, or discard. **new**
+- **Planning helpers** break an item into subtasks, draft one from a rough line, tidy the backlog, write a weekly
+  update, or answer a question about the board. They use the AI provider you choose, with your own key, or a model on your computer. You see
+  the suggestion before anything is added, and they stay off in shared projects. **new**
 - **Claims** keep two agents off the same item. Agents read and change the board through the
   [`mugen` command or its MCP server](#the-mugen-command), and everything they do is in History.
 
@@ -160,6 +174,7 @@ online only for what you turn on:
 | connect GitHub | GitHub, about the repositories you link |
 | share a project | the Git repository or relay you chose, with encrypted changes |
 | allow update checks | GitHub, once a day, with nothing about you |
+| use a planning helper | the AI provider you chose, with what the helper needs from your board |
 | turn on a connector | whatever that connector is for |
 
 An agent you start is a program of its own and uses the network the way it always does.
