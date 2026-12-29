@@ -11,6 +11,7 @@ struct AgentsSettings: View {
     var body: some View {
         Form {
             if let agents = model?.agents {
+                if let model { ProviderSettings(store: model.store) }
                 Section {
                     list(agents)
                         .settingAnchor(.agentTools)

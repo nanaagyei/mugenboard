@@ -147,7 +147,7 @@ fn answer(sent: Result<Response<ureq::Body>, ureq::Error>) -> Result<Answer, Cor
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn tls() -> TlsConfig {
+pub(crate) fn tls() -> TlsConfig {
     TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -155,6 +155,6 @@ fn tls() -> TlsConfig {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn tls() -> TlsConfig {
+pub(crate) fn tls() -> TlsConfig {
     TlsConfig::default()
 }

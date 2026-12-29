@@ -165,6 +165,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         "gitHubProjects", SettingsTab.GitHub, "Linked projects",
         Keywords: "github repository repositories issues sync import");
 
+    public static readonly SettingEntry Providers = new("providers", SettingsTab.Agents, "Add Provider", Keywords: "model API key Anthropic Google OpenAI OpenRouter local");
     public static readonly SettingEntry AgentTools = new(
         "agentTools", SettingsTab.Agents, "Agents on this computer",
         Keywords: "ai claude code codex opencode gemini cli installed version command add");
@@ -195,7 +196,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, ShowSubtasks, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
-            GitHubAccount, GitHubProjects, AgentTools, DefaultAgent, AgentTerminal, AgentOffer, AppIconLook, AppIcon,
+            GitHubAccount, GitHubProjects, Providers, AgentTools, DefaultAgent, AgentTerminal, AgentOffer, AppIconLook, AppIcon,
         })
         .ToList();
 

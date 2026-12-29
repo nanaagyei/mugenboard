@@ -218,6 +218,11 @@ mugen share let-in WEB CODE [--as Ben]          let in the one with this code, a
 mugen share remove WEB Ben | leave WEB          take someone out | leave, and keep a copy of your own
 mugen updates [--on | --off | --check]          whether a newer Mugen is out, as last seen. --on lets the app ask
                                                     GitHub once a day, --check asks now; both are for the user to say
+mugen provider list | use ID | remove ID        local planning providers (for the user only)
+mugen provider test NAME | add NAME MODEL       pipe a key or blank line on stdin. Test lists models,
+                                                    add verifies and selects one. NAME is Anthropic, OpenAI,
+                                                    Google, OpenRouter or an OpenAI-compatible API base URL.
+                                                    HTTP is unencrypted, for localhost and private IPs only.
 mugen agents [--again]                          the AI tools on this computer: installed, missing, or not
                                                     working, with versions, and which one each project
                                                     uses (--again looks everywhere afresh)
@@ -347,6 +352,7 @@ changes keep merging: don't rename them, and give new text people read the name 
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
+  - `src/ai/` handles providers for planning helpers. One system password item per key, no file fallback. Only the settings screens and user command manage providers. Test on loopback only.
   - `src/people.rs` who is in a project, who a task is assigned to, and who made a change. A person sets a name once (`profile`, this device only) and is a member of each project under a random id of its own; they join with their first change there (`author`, called where the feed and History are written) or when they set the name. Members and assignees are change lines of their own kinds, never fields of a task, so an older version refuses just those. `change_member` says who made a row of the feed or of History; names are looked up when shown (`TaskChange.who`). A removed person keeps their row. Lines of a kind this version doesn't know wait in `waiting_line` and are applied after an update.
   - `src/news.rs` what others changed since the person here last looked (`news`, by task and person: only what is still so, and never their own), and a project's activity by day. Both come from the change feed, in words made here so the apps show the same. How far someone looked is theirs alone: `news_seen` and `news_seen_task` never go into the feed or an export. The first look at a project sets the mark, so a board that was just joined has no news.
   - `src/comments.rs` comments on tasks, mentions, and the Inbox. A comment is a row and a kind of change of its own (`comment`), and only its author changes it, on every way in (`check_mine` here, `judge_comment` in `share/scope.rs`). A mention is stored as `<@member id>` and people only ever see `@Ben` (`to_stored`, `to_shown`; not inside code), so the apps insert a name and never an id. It belongs to the project it was written in and stays home when its task moves to another. The Inbox is worked out from the feed; `inbox` and `inbox_read` (what was read and told) are for this device only, never in the feed or an export. `inbox_to_tell` answers each entry once, for a notification.

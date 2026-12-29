@@ -217,6 +217,9 @@ extension SettingEntry {
         keywords: "github repository repositories issues sync pull requests")
 
     // Agents
+    static let providers = SettingEntry(
+        id: "providers", pane: .agents, title: "Add Provider",
+        keywords: "model API key Anthropic Google OpenAI OpenRouter local")
     static let agentTools = SettingEntry(
         id: "agentTools", pane: .agents, title: "Agents on this Mac",
         keywords: "ai claude code codex opencode gemini cli installed version command add")
@@ -258,7 +261,7 @@ extension SettingEntry {
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, showSubtasks, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
         gitHubAccount, gitHubProjects,
-        agentTools, defaultAgent, agentTerminal, agentOffer,
+        providers, agentTools, defaultAgent, agentTerminal, agentOffer,
         appIconLook, appIcon,
     ]
 }

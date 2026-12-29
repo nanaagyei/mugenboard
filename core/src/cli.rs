@@ -84,6 +84,13 @@ pub fn run(mut args: Vec<String>) -> i32 {
             store.set_actor(cli_actor());
             batch_stdin(&store, connector.as_ref())
         }
+        Command::Provider(words) => match crate::ai::command(&store, &words) {
+            Ok(value) => {
+                println!("{value}");
+                0
+            }
+            Err(e) => fail(&e.to_string()),
+        },
         Command::Agents(words) => match crate::agents::command::run(&store, &words) {
             Ok(Value::Null) => 0,
             Ok(Value::String(text)) => {
@@ -183,6 +190,7 @@ fn check_command(manifest: &crate::connector::Manifest, command: &Command) -> Re
         Command::Apply => guard::check_apply(manifest),
         Command::Mcp => Err(guard::refuse(manifest, "serve MCP")),
         Command::Connector(_) => Err(guard::refuse(manifest, "add, change, or run connectors")),
+        Command::Provider(_) => Err(guard::refuse(manifest, "manage providers")),
         Command::Agents(_) => Err(guard::refuse(manifest, "see or choose the agents on this computer")),
         Command::GitHub(_) => Err(guard::refuse(manifest, "use the GitHub sign-in")),
         Command::Share(_) => Err(guard::refuse(manifest, "see who projects are shared with")),

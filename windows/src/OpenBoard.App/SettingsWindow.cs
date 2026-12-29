@@ -455,6 +455,7 @@ public sealed class SettingsWindow : Window
     {
         var agents = Model.Agents;
         agents.Reload();
+        yield return Card(SettingEntry.Providers, "For planning helpers on this computer. Test requests the model list only.", new ProviderView(Model.Store), stacked: true);
         yield return Card(SettingEntry.AgentTools, null, new AgentToolsView(agents), stacked: true);
         yield return Card(SettingEntry.DefaultAgent, "Projects use it unless they choose another in their Project Settings.", new DefaultAgentView(agents), AgentParts.Glyph);
         yield return Heading(SettingEntry.StartingSection);
