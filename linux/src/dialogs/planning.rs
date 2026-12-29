@@ -108,7 +108,10 @@ fn show(app: &A, project: &str, preview: PlanPreview) {
         notes.buffer().set_text(&row.notes);
         list.append(&area);
         if !row.blocks.is_empty() {
-            list.append(&ui::lbl(&format!("Blocks {}", row.blocks.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")), "dim"))
+            list.append(&ui::lbl(
+                &format!("Blocks {}", row.blocks.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")),
+                "dim",
+            ))
         }
         for id in &row.references {
             if let Some(t) = s.tasks.iter().find(|t| t.project_id == project && format!("{prefix}-{}", t.number) == *id)
