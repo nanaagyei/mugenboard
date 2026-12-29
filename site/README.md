@@ -13,11 +13,14 @@ app's theme editor sits in the opening screen, and the whole page wears the them
 - `edges.js`: where two sections meet. Each is a sheet of paper with an edge of its own: torn, zigzag, cut by
   scissors that follow the scroll, or the mark's arches, with pencil shading in between. The edges give way to
   the pointer, the scroll, and the card; with reduced motion they hold still.
+- `night.js`: light and dark. The page starts light, whatever the system says, and remembers the choice in this
+  browser. The switch is a card on a string that pulls a blind of dark paper over the page (a view transition;
+  a plain change where the browser has none, or with reduced motion).
 - `shared/vendor/`: GSAP 3.15.1 and its ScrollTrigger, unchanged, served from here. They are free to use
   under [GSAP's own license](https://gsap.com/standard-license), not the MIT license of the rest.
 - `theme.js`: the theme editor, with the app's math, over a small window with three projects. The page's
   colors are worked out from the theme in OKLCH: lightness is fixed per role, so text stays readable in
-  every hue. The page is always light; the editor's light and dark buttons
+  every hue. The editor's light and dark buttons
   change the small window, as they do in the app. `styles.css` starts with the first project's colors for the moment before it runs; when you
   change that theme or `pageColors`, copy the new values there.
 - `shared/facts.js`: the version and links. The Pages workflow writes the latest release's version

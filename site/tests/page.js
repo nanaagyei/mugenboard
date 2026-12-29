@@ -181,6 +181,7 @@ const ok = (n, v, x = "") => {
       r = fld.getBoundingClientRect();
     fld.setPointerCapture = () => {};
     for (const m of ["light", "dark"]) {
+      document.documentElement.dataset.theme = m;
       document.querySelector(`[data-mode=${m}]`).click();
       for (let i = 0; i < 300; i++) {
         for (const t of ["pointerdown", "pointerup"])
@@ -208,6 +209,59 @@ const ok = (n, v, x = "") => {
   ok("no old icon", !(await p.evaluate(() => document.documentElement.outerHTML.includes("columns-"))));
   for (const [k, x] of Object.entries(c)) ok("contrast " + k, x >= 4.5, x.toFixed(1));
   ok("no errors", !p.errs.length, p.errs.join());
+  // Light and dark
+  const theme = () => p.evaluate(() => document.documentElement.dataset.theme);
+  p = await mk({ colorScheme: "dark" });
+  ok("light first, whatever the system says", (await theme()) === "light");
+  await p.click("#cord");
+  await p.waitForFunction(
+    () => !document.documentElement.classList.contains("pulling") && document.documentElement.dataset.theme === "dark",
+  );
+  await p.waitForFunction(() => !document.documentElement.classList.contains("pulling"));
+  ok(
+    "the cord turns it dark, clips and pictures too",
+    (await p.getAttribute("#cord", "aria-checked")) === "true" &&
+      (await p.evaluate(() => document.querySelector("video").poster.includes("-dark"))) &&
+      (await p.getAttribute("#linux-shot", "src")).includes("-dark"),
+  );
+  await p.reload();
+  await p.waitForTimeout(300);
+  ok("it stays dark after a reload", (await theme()) === "dark");
+  ok(
+    "CSS night colors match first theme",
+    await p.evaluate(() => {
+      const e = document.documentElement,
+        names = [...e.style].filter((x) => x.startsWith("--") && x !== "--grain"),
+        set = names.map((n) => e.style.getPropertyValue(n).trim());
+      e.removeAttribute("style");
+      return names.length > 10 && names.every((n, i) => getComputedStyle(e).getPropertyValue(n).trim() === set[i]);
+    }),
+  );
+  await p.waitForTimeout(400);
+  const tag = await p.locator("#cord .tag").boundingBox();
+  await p.mouse.move(tag.x + 15, tag.y + 15);
+  await p.mouse.down();
+  await p.mouse.move(tag.x + 15, tag.y + 25, { steps: 3 });
+  await p.mouse.up();
+  await p.waitForTimeout(100);
+  ok("a small tug does nothing", (await theme()) === "dark");
+  await p.mouse.move(tag.x + 15, tag.y + 15);
+  await p.mouse.down();
+  await p.mouse.move(tag.x + 20, tag.y + 90, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(1500);
+  ok("pulled by hand: light again, once", (await theme()) === "light");
+  await p.focus("#cord");
+  await p.keyboard.press("Space");
+  await p.keyboard.press("Space");
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(1800);
+  ok(
+    "three quick presses end dark, with nothing left over",
+    (await theme()) === "dark" && !(await p.evaluate(() => document.documentElement.classList.contains("pulling"))),
+  );
+  ok("light and dark: no errors", !p.errs.length, p.errs.join());
+
   // The card's trip
   p = await mk();
   const lane = () =>

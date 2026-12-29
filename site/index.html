@@ -6,9 +6,12 @@
   <title>Mugen · A project board for Mac, Windows, and Linux</title>
   <meta name="description" content="A free, open-source project board for Mac, Windows, and Linux. Work alone, invite a few people, or hand a card to an AI agent. It lives on your computer, with no account.">
   <meta name="color-scheme" content="light">
+  <!-- The page has a dark mode of its own; Dark Reader leaves it alone. -->
+  <meta name="darkreader-lock">
   <link rel="icon" type="image/png" href="shared/icons/mugen-dark.png">
   <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <script src="night.js"></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -28,6 +31,10 @@
       <nav aria-label="Sections"><a href="#people">People</a><a href="#agents">Agents</a><a href="#apps">The apps</a><a href="#yours">Your data</a><a href="#faq">Questions</a></nav>
       <a class="gh" data-link="repo" href="https://github.com/nanaagyei/mugenboard" aria-label="Mugen on GitHub"><svg><use href="#i-github"/></svg></a>
       <a class="btn btn-line btn-sm" href="#download">Download</a>
+      <button class="cord" id="cord" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+        <svg class="string" width="60" height="140" aria-hidden="true"><path d="M30 0V24"/></svg>
+        <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2m0 15v2M5.3 5.3l1.4 1.4m10.6 10.6 1.4 1.4M2.5 12h2m15 0h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g><path class="moon" fill="currentColor" d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></span>
+      </button>
     </div>
   </header>
 
@@ -209,7 +216,7 @@ Left it for you to review.</pre></div>
       <article class="panel wide f3">
         <div><h2>On Linux, with notes that draw.</h2>
         <p>Write Markdown and see it formatted. Flowcharts and tables show up as pictures, on Mac too. <span class="soon">Comes with the next release.</span></p></div>
-        <div class="shot"><img src="shared/shots/mugen-light.webp" width="1440" height="1000" loading="lazy" alt="Mugen on Linux: a board for a night market, with an open item whose notes show a flowchart."></div>
+        <div class="shot"><img id="linux-shot" src="shared/shots/mugen-light.webp" width="1440" height="1000" loading="lazy" alt="Mugen on Linux: a board for a night market, with an open item whose notes show a flowchart."></div>
       </article>
     </section>
 
@@ -293,6 +300,7 @@ cd mugenboard
     </footer>
   </section>
 
+  <div class="blind" id="blind" aria-hidden="true"></div>
   <div class="traveler" id="traveler" aria-hidden="true"><div class="carried"><div class="side front"></div><div class="side back"></div><i class="blank"></i></div></div>
 
   <script src="shared/facts.js"></script>
