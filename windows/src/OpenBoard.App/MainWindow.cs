@@ -137,6 +137,8 @@ public sealed class MainWindow : Window
     };
     private (int AtWork, bool IsStopping, bool IsDark) queueLineShows;
     private readonly LinkDoor links;
+    private readonly GlobalShortcut quickAddShortcut;
+    private QuickAddWindow? quickAdd;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
     private Windows.Foundation.TypedEventHandler<object, WindowEventArgs>? hiddenSecondaryClosedHandler;
@@ -221,6 +223,9 @@ public sealed class MainWindow : Window
         // A test run shows nobody's desktop anything.
         if (!launch.IsTest) notices = new Notices(this);
         links = new LinkDoor(model.StorePath, link => DispatcherQueue.TryEnqueue(() => OpenLink(link)));
+        model.QuickAddAsked += ShowQuickAdd;
+        quickAddShortcut = new GlobalShortcut(this, () => DispatcherQueue.TryEnqueue(ShowQuickAdd));
+        UseQuickAddShortcut();
         var agentsShown = model.Agents.Revision;
         model.Agents.Changed += () =>
         {
@@ -239,6 +244,8 @@ public sealed class MainWindow : Window
             sidebarMotion.Stop();
             inspectorMotion.Stop();
             settingsWindow?.Close();
+            quickAddShortcut.Dispose();
+            quickAdd?.Close();
             links.Dispose();
             notices?.Dispose();
             // Last, after what was still being typed in Settings is saved.
@@ -466,6 +473,13 @@ public sealed class MainWindow : Window
         Grid.SetRow(partsDone, 1);
         Root.Children.Add(partsDone);
         SyncShortcuts();
+        // A focused button takes Space for itself, before any shortcut with it is looked at.
+        Root.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Space || !ShiftIsDown() || !IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu)) return;
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown) Model.BeginQuickAdd();
+        };
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => UpdateProjectScrollSurface(ShiftIsDown())), true);
         Root.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((_, e) => TrackPointer(e.GetCurrentPoint(Root).Position)), true);
@@ -496,6 +510,8 @@ public sealed class MainWindow : Window
             }
         }), true);
     }
+
+    private static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     internal static bool ShiftIsDown() =>
         InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down) ||
@@ -961,6 +977,11 @@ public sealed class MainWindow : Window
             titleBarIcon.Source = AppIcon.Source(Settings);
             return;
         }
+        if (key == SettingKey.QuickAddShortcut)
+        {
+            UseQuickAddShortcut();
+            return;
+        }
         if (key is SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.WindowBounds or SettingKey.SidebarWidth or SettingKey.InspectorWidth or SettingKey.OnboardingVersion) return;
         Invalidate();
     }
@@ -1101,6 +1122,21 @@ public sealed class MainWindow : Window
         Activate();
         Program.BringToFront(this);
     }
+
+    private void ShowQuickAdd()
+    {
+        if (IsClosing) return;
+        if (quickAdd is null)
+        {
+            quickAdd = new QuickAddWindow(this);
+            quickAdd.Closed += (_, _) => quickAdd = null;
+        }
+        quickAdd.ComeForward();
+    }
+
+    internal bool IsQuickAddShortcutTaken => quickAddShortcut.IsTaken;
+
+    internal void UseQuickAddShortcut() => quickAddShortcut.Use(Settings.Choice(SettingKey.QuickAddShortcut, QuickAddShortcut.Off));
 
     /// Who the selected item goes to, as a menu beside the page.
     internal void ShowAssign(TaskItem task) =>
