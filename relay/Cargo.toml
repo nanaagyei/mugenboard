@@ -1,0 +1,42 @@
+[package]
+name = "mugen-relay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+license = "MIT"
+description = "Stores shared Mugen projects, encrypted, and hands them out"
+
+[lib]
+name = "mugen_relay"
+
+[[bin]]
+name = "mugen-relay"
+path = "src/main.rs"
+
+[dependencies]
+httparse = "1.10"
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+# What core/src/share/crypto.rs and its neighbors use (src/share.rs builds those files in). The same
+# versions as in core/Cargo.toml.
+base64 = "0.22"
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+ed25519-dalek = { version = "3.0", default-features = false, features = ["fast", "zeroize"] }
+getrandom = "0.4"
+hpke = { version = "0.15", default-features = false, features = ["alloc", "x25519", "chacha", "getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+zeroize = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

@@ -66,6 +66,11 @@ impl Link {
         Signer::from_seed(&crypto::hash(SECRET, &[self.secret.as_slice()]).0)
     }
 
+    /// Signs for whoever has the link and isn't in yet, so a relay shows them the member list.
+    pub(super) fn signer(&self) -> Signer {
+        self.key()
+    }
+
     /// The public half, which stands in the member list.
     pub(super) fn id(&self) -> Public {
         self.key().public()
@@ -171,7 +176,9 @@ pub(super) fn made_with(request: &str) -> Option<Public> {
     serde_json::from_str::<Stored>(request).ok().map(|stored| stored.invite)
 }
 
-pub(super) fn read(members: &Members, keys: &DeviceKeys, text: &str) -> Result<Request, CoreError> {
+/// A request that was made with the invitation it names, by the computer it names. This much a relay
+/// can tell too; the name in it only the computers in the project can read.
+fn proven(members: &Members, text: &str) -> Result<(Public, Body), CoreError> {
     if text.len() > MAX_REQUEST {
         return Err(crypto::unreadable());
     }
@@ -188,16 +195,28 @@ pub(super) fn read(members: &Members, keys: &DeviceKeys, text: &str) -> Result<R
     if !crypto::verify(&body.computer.sign, JOIN, &parts, &stored.signature) {
         return Err(CoreError::invalid("This request wasn't made by the computer it names."));
     }
+    Ok((stored.invite, body))
+}
+
+/// The open invitation and the computer of a genuine request, for a relay.
+#[allow(dead_code)] // for relay/
+pub(crate) fn made_by(members: &Members, text: &str) -> Option<(Public, Device)> {
+    let (invite, body) = proven(members, text).ok()?;
+    members.invites.contains_key(&invite).then_some((invite, body.computer))
+}
+
+pub(super) fn read(members: &Members, keys: &DeviceKeys, text: &str) -> Result<Request, CoreError> {
+    let (invite, body) = proven(members, text)?;
     // Someone who came in after the request was made can't read the name, and still sees the code.
     let id = keys.device().id();
     let name = body
         .names
         .get(&id)
-        .and_then(|locked| keys.opener.open(NAME, &name_parts(&members.number, &stored.invite, &id), locked).ok())
+        .and_then(|locked| keys.opener.open(NAME, &name_parts(&members.number, &invite, &id), locked).ok())
         .and_then(|name| String::from_utf8(name.to_vec()).ok())
         .and_then(|name| checked_name(&name).ok())
         .unwrap_or_default();
-    Ok(Request { invite: stored.invite, computer: body.computer, name })
+    Ok(Request { invite, computer: body.computer, name })
 }
 
 /// Twelve letters that are the same on both screens only if nobody put their own keys in between.

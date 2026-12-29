@@ -128,6 +128,18 @@ foreach ($theme in 'light', 'dark') {
             Press-Main
             Wait 'sharing-problem' 30000
             Shot 'share-problem'
+            # The other way: its own fields, and nothing goes out without https.
+            Invoke-Ui 'share-way-relay'
+            Wait 'share-relay'
+            Wait 'share-password'
+            Set-UiValue 'share-relay' 'http://relay.example.invalid'
+            Set-UiValue 'share-password' 'not-a-real-password'
+            Press-Main
+            Wait 'sharing-problem' 30000
+            if ((Named 'sharing-problem') -notmatch 'https') { throw 'The relay was not refused for its address' }
+            Shot 'share-relay'
+            Invoke-Ui 'share-way-git'
+            Wait 'share-address'
             Set-UiValue 'share-address' $remote
             Press-Main
             Wait 'share-what' 30000

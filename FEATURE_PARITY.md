@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (173 feature rows; a cell's first
+Counts generated mechanically from the tables below (174 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 147 | 11 | 15 | 173 |
-| Windows | 144 | 22 | 7 | 173 |
-| Linux | 84 | 56 | 33 | 173 |
+| macOS | 148 | 11 | 15 | 174 |
+| Windows | 145 | 22 | 7 | 174 |
+| Linux | 85 | 56 | 33 | 174 |
 
 Headline gaps:
 
@@ -224,6 +224,7 @@ Headline gaps:
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
 | Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ✅ Share Project Ctrl+Shift+S, Ctrl+K; invite, let in, remove, owners, and leave in People | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
+| Share a project through a relay of your own, without a Git repository | ✅ Share Project, Relay; changes arrive within seconds | ✅ same | ✅ same |
 | Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ✅ Ctrl+Alt+J, Ctrl+K; Windows opens the links with Mugen, which Settings › General turns off | ✅ Ctrl+K |
 | Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ✅ header, sidebar, People; syncs by itself, or Ctrl+Alt+S | ✅ header, sidebar, People; syncs by itself, or Sync Now |
 | Attached files in a shared project | ✅ up to 10 MB each; the row says when one is on its way, waits to be sent, or isn't shared | ✅ same | ✅ same |

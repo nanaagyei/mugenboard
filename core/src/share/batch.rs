@@ -179,7 +179,10 @@ pub(crate) fn open(
 }
 
 /// What a batch says about itself, for where it's stored. Nothing of it is checked here.
+#[allow(dead_code)] // relay/ reads all of it
 pub(crate) struct About {
+    pub project: String,
+    pub kind: Kind,
     pub by: String,
     pub n: u64,
     pub entry: u64,
@@ -188,7 +191,20 @@ pub(crate) struct About {
 pub(crate) fn about(text: &str) -> Option<About> {
     let stored: Stored = serde_json::from_str(text).ok()?;
     let header: Header = serde_json::from_slice(&crypto::bytes(&stored.header).ok()?).ok()?;
-    crate::clock::is_device_id(&stored.by).then_some(About { by: stored.by, n: header.n, entry: header.entry })
+    let Header { project, kind, n, entry, .. } = header;
+    crate::clock::is_device_id(&stored.by).then_some(About { project, kind, by: stored.by, n, entry })
+}
+
+/// Whether the computer a batch names, with this key, really signed it. A relay asks this: it can
+/// open nothing.
+#[allow(dead_code)] // for relay/
+pub(crate) fn is_signed(by: &Public, text: &str) -> bool {
+    let check = || -> Option<bool> {
+        let stored: Stored = serde_json::from_str(text).ok()?;
+        let (header, contents) = (crypto::bytes(&stored.header).ok()?, crypto::bytes(&stored.contents).ok()?);
+        Some(crypto::verify(by, BATCH, &[stored.by.as_bytes(), &header, &contents], &stored.signature))
+    };
+    check().unwrap_or_default()
 }
 
 /// The computer a batch says it's from, before anything is checked.
