@@ -8,8 +8,37 @@ public sealed record SubtasksQuestion(TaskItem Task, int Open, bool Archives, Fu
     public string AllButton => $"{(Archives ? "Archive" : "Finish")} {(Open == 1 ? "It" : "Them")} Too";
 }
 
+/// An open `- [ ]` line in an item's notes.
+public sealed record ChecklistStep(uint Line, string Text);
+
 public sealed partial class AppModel
 {
+    private readonly HashSet<string> unfolded = new();
+
+    /// Whether the item's card lists its subtasks. Forgotten when the app closes.
+    public bool IsUnfolded(string taskId) => unfolded.Contains(taskId);
+
+    public void ToggleUnfolded(TaskItem task)
+    {
+        if (!unfolded.Remove(task.Id)) unfolded.Add(task.Id);
+        Changed(nameof(IsUnfolded));
+    }
+
+    /// Whether subtasks are hidden on the board and this one's parent stands for it. An open subtask of a finished
+    /// parent, or of one still in the backlog, keeps its card: that lane can be out of sight.
+    private bool IsOnParentOnly(TaskItem task) =>
+        !Settings.Bool(SettingKey.ShowSubtasks) && LoadedParentOf(task) is { } parent && MatchesFilters(parent)
+        && (parent.Status is TaskStatus.Todo or TaskStatus.Doing || parent.Status == task.Status);
+
+    public IReadOnlyList<ChecklistStep> OpenSteps(string notes) => Attempt(() => Store.OpenSteps(notes)) ?? new();
+
+    public bool MakeSubtask(TaskItem parent, ChecklistStep step)
+    {
+        if (Attempt(() => Store.SubtaskFromStep(parent.Id, step)) is null) return false;
+        ReloadTasks();
+        return true;
+    }
+
     private SubtasksQuestion? subtasksAsking;
     public SubtasksQuestion? SubtasksAsking
     {

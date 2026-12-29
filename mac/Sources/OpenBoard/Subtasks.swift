@@ -61,6 +61,35 @@ extension AppModel {
         return true
     }
 
+    /// The parent, unless it's archived.
+    func loadedParent(of task: TaskItem) -> TaskItem? {
+        task.parentId.flatMap { loadedParents[$0] }
+    }
+
+    /// Whether the parent's card stands for this subtask while subtasks are hidden. An open subtask of a finished
+    /// parent, or of one still in the backlog, keeps its card: that lane can be out of sight.
+    func isOnParentOnly(_ task: TaskItem) -> Bool {
+        guard let parent = loadedParent(of: task), matchesFilters(parent) else { return false }
+        return parent.status == .todo || parent.status == .doing || parent.status == task.status
+    }
+
+    /// The subtasks to list on the item's card, `nil` while they're folded away.
+    func unfoldedParts(of task: TaskItem) -> [TaskItem]? {
+        guard unfoldedTaskIDs.contains(task.id), subtaskCounts[task.id] != nil else { return nil }
+        return tasks.filter { $0.parentId == task.id }
+    }
+
+    func toggleUnfolded(_ task: TaskItem) {
+        if unfoldedTaskIDs.remove(task.id) == nil { unfoldedTaskIDs.insert(task.id) }
+    }
+
+    /// Makes a subtask of a checklist line in the notes, which takes the line out of them.
+    func makeSubtask(of task: TaskItem, from step: ChecklistStep) -> Bool {
+        guard attempt({ try store.subtaskFromStep(taskId: task.id, step: step) }) != nil else { return false }
+        reloadTasks()
+        return true
+    }
+
     /// Opens the link sheet at "Part of".
     func chooseParent(of task: TaskItem) {
         isChoosingParent = true
@@ -161,17 +190,57 @@ struct PartsDoneBar: View {
     }
 }
 
+/// How many subtasks are done. On a card, a click lists them there.
 struct SubtaskChip: View {
     let count: SubtaskCount
+    var isUnfolded = false
+    var onUnfold: (() -> Void)?
 
     var body: some View {
-        Chip {
+        let chip = Chip {
             Image(systemName: "checklist")
             Text("\(count.done)/\(count.total)").monospacedDigit()
+            if onUnfold != nil {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .semibold))
+                    .rotationEffect(.degrees(isUnfolded ? 90 : 0))
+            }
         }
         .foregroundStyle(.secondary)
         .help("\(count.done) of \(count.total) subtasks done")
         .accessibilityLabel("\(count.done) of \(count.total) subtasks done")
+        // A tap like the title's, not a button: a card is drawn as one picture while it moves.
+        if let onUnfold {
+            chip
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onUnfold)
+                .accessibilityAddTraits(.isButton)
+        } else {
+            chip
+        }
+    }
+}
+
+/// A subtask listed on its parent's card.
+struct CardPart: View {
+    let part: TaskItem
+    let open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            StatusIcon(status: part.status)
+                .font(.system(size: 11))
+                .frame(width: 14)
+            Text(part.title)
+                .font(.system(size: 12))
+                .foregroundStyle(part.status == .done ? .secondary : .primary)
+                .lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .help(part.title)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -183,6 +252,9 @@ struct TaskSubtasksSection: View {
     let task: TaskItem
     /// Goes up each time the field is asked for.
     let focusRequest: Int
+    /// The open checklist lines of the notes, saved or not, and what makes a subtask of one.
+    let steps: [ChecklistStep]
+    let onStep: (ChecklistStep) -> Void
     @ViewState private var title = ""
     /// The field keeps the keyboard after Return, for the next one.
     @ViewState private var added = 0
@@ -214,6 +286,17 @@ struct TaskSubtasksSection: View {
                 )
             }
             .help("Add Subtask… (⌘J)")
+            if !steps.isEmpty {
+                Menu("From the Checklist") {
+                    ForEach(steps, id: \.line) { step in
+                        Button(step.text) { onStep(step) }
+                    }
+                }
+                .glassMenu()
+                .controlSize(.small)
+                .fixedSize()
+                .help("Make a subtask of a checklist line in the notes")
+            }
             if !subtasks.isEmpty, model.isShared(model.project(of: task)) {
                 Text("The others see these as ordinary work items: what belongs to what stays on this Mac.")
                     .font(.caption)

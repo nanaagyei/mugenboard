@@ -5,7 +5,10 @@ use crate::{
 };
 use gtk::prelude::*;
 use gtk4 as gtk;
-use openboard_core::{Lane, TaskItem, TaskStatus};
+use openboard_core::{
+    Lane, TaskItem, TaskStatus,
+    checklist::{ChecklistStep, open_steps},
+};
 use std::collections::{HashMap, HashSet};
 
 pub fn progress(tasks: &[TaskItem]) -> HashMap<String, (usize, usize)> {
@@ -43,6 +46,7 @@ fn choices<'a>(task: &TaskItem, tasks: &'a [TaskItem]) -> Vec<&'a TaskItem> {
 struct Family {
     parents: Vec<(String, String)>,
     children: Vec<(String, String, TaskStatus, String)>,
+    steps: Vec<ChecklistStep>,
     shared: bool,
 }
 
@@ -69,7 +73,12 @@ impl Family {
                 (item.id.clone(), name(item), item.status, lane)
             })
             .collect();
-        Self { parents, children, shared: sharing::of(&s, &task.project_id).is_some() }
+        Self {
+            parents,
+            children,
+            steps: open_steps(task.notes.clone()),
+            shared: sharing::of(&s, &task.project_id).is_some(),
+        }
     }
 }
 
@@ -162,6 +171,25 @@ impl Section {
                     a.open_task(&child)
                 }
             }));
+        }
+        // Leaving the notes for this button saves them, which draws it again with what they say now.
+        if !family.steps.is_empty() {
+            let items = family.steps.iter().map(|step| {
+                let (a, id, step) = (app.clone(), task.id.clone(), step.clone());
+                let mut text: String = step.text.chars().take(48).collect();
+                if text.len() < step.text.len() {
+                    text.push('…');
+                }
+                ui::item(&text, move || {
+                    a.act(a.store.subtask_from_step(id.clone(), step.clone()));
+                })
+            });
+            let label = ui::hbox(6);
+            label.append(&ui::glyph(Glyph::Icon("list"), 14));
+            label.append(&ui::lbl("From the checklist", "small"));
+            let button = ui::menu_button(&label, "Make a subtask of a checklist line in the notes", items.collect());
+            button.set_halign(gtk::Align::Start);
+            self.rows.append(&button);
         }
         self.shown = Some(family);
     }

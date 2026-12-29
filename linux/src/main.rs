@@ -182,6 +182,10 @@ pub struct State {
     /// What cards show: id, priority, due date, labels, module, assignee.
     pub show: [bool; 6],
     pub backlog_column: bool,
+    /// Subtasks have cards of their own; without, they show only on their parent's.
+    pub subtask_cards: bool,
+    /// Items whose card lists their subtasks, until the app closes.
+    pub unfolded: HashSet<String>,
     pub swimlanes: usize,
     pub collapsed_rows: Vec<(String, SwimlaneMove)>,
     pub dense: bool,
@@ -567,13 +571,14 @@ impl App {
         let (width, height) = self.win.default_size();
         let maximized = self.win.is_maximized();
         let text = format!(
-            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nnotify={}\nicon={}\n",
+            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\nsubtasks={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nnotify={}\nicon={}\n",
             s.pid,
             s.list,
             s.appearance,
             s.accent,
             s.sidebar,
             s.backlog_column,
+            s.subtask_cards,
             s.dense,
             s.solid,
             s.done_days,
@@ -728,6 +733,33 @@ impl App {
         self.move_to(&task_id, &lane_id, index);
     }
 
+    /// Lists the subtasks of an item on its card, or folds them away again.
+    pub fn unfold(self: &Rc<Self>, id: &str) {
+        {
+            let mut s = self.st.borrow_mut();
+            if !s.unfolded.remove(id) {
+                s.unfolded.insert(id.into());
+            }
+        }
+        self.refresh();
+    }
+
+    pub fn unfold_selected(self: &Rc<Self>) {
+        let selected = self.st.borrow().selected.clone();
+        if let Some(id) = selected.filter(|id| self.st.borrow().progress.contains_key(id)) {
+            self.unfold(&id);
+        }
+    }
+
+    pub fn toggle_subtask_cards(self: &Rc<Self>) {
+        {
+            let mut s = self.st.borrow_mut();
+            s.subtask_cards = !s.subtask_cards;
+        }
+        self.save_settings();
+        self.refresh();
+    }
+
     pub fn done_selected(self: &Rc<Self>) {
         let selected = self.st.borrow().selected.clone();
         if let Some(id) = selected {
@@ -807,6 +839,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
     state.accent = "blue".into();
     state.show = [true; 6];
     state.backlog_column = true;
+    state.subtask_cards = true;
     state.done_days = 30;
     state.back_up_files = true;
     state.notify = true;
@@ -828,6 +861,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
             "show" => value.chars().zip(state.show.iter_mut()).for_each(|(c, on)| *on = c != '0'),
             "swimlanes" => state.swimlanes = value.parse().ok().filter(|n| *n < 4).unwrap_or_default(),
             "backlog" => state.backlog_column = value != "false",
+            "subtasks" => state.subtask_cards = value != "false",
             "dense" => state.dense = value == "true",
             "solid" => state.solid = value == "true",
             "done" => state.done_days = value.parse().unwrap_or(30),
@@ -1060,6 +1094,8 @@ fn build(application: &gtk::Application) {
         match (name.as_str(), ctrl, shift, alt) {
             ("k", true, false, false) => dialogs::palette(&a),
             ("l", true, false, false) => dialogs::links::show(&a),
+            ("j", true, false, false) => a.unfold_selected(),
+            ("h", true, false, false) => a.toggle_subtask_cards(),
             ("n", true, true, false) => dialogs::edit_project(&a, None),
             ("n", true, false, false) => dialogs::new_task(&a, None),
             ("n", true, false, true) => dialogs::quick::show(&a),

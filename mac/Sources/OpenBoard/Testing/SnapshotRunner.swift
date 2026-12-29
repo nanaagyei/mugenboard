@@ -1717,6 +1717,17 @@ enum SnapshotRunner {
             NSApp.appearance = NSAppearance(named: .aqua)
         }
         await shoot("subtasks")
+        press("u", [.command, .control])
+        try? await Task.sleep(for: .milliseconds(400))
+        let isUnfolded = model.unfoldedParts(of: parent)?.count == 2
+        await shoot("subtasks-on-card")
+        press("h", [.command, .control])
+        try? await Task.sleep(for: .milliseconds(400))
+        let isHidden = model.defaults.object(forKey: SettingKey.showSubtasks) as? Bool == false
+        await shoot("subtasks-hidden")
+        model.defaults.set(true, forKey: SettingKey.showSubtasks)
+        model.unfoldedTaskIDs = []
+        check(isUnfolded && isHidden, "SUBTASKS ⌃⌘U -> listed on the card \(isUnfolded), ⌃⌘H -> own cards hidden \(isHidden)")
         // One part is open: finishing the parent asks, and finishing the part offers the parent.
         await captureSheets(window: window, output: output) {
             model.setStatus(.done, of: parent)

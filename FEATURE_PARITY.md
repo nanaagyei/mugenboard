@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (168 feature rows; a cell's first
+Counts generated mechanically from the tables below (170 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 142 | 11 | 15 | 168 |
-| Windows | 138 | 22 | 8 | 168 |
-| Linux | 79 | 56 | 33 | 168 |
+| macOS | 144 | 11 | 15 | 170 |
+| Windows | 140 | 22 | 8 | 170 |
+| Linux | 81 | 56 | 33 | 170 |
 
 Headline gaps:
 
@@ -188,6 +188,8 @@ Headline gaps:
 |---|---|---|---|
 | Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ✅ Searchable Parent picker, subtasks in the panel with a field to add one, progress on cards and rows (stays on this computer in a shared project) |
 | Questions about open subtasks | ✅ asked before a parent is finished or archived (menus, keys, drag): do the same to them, leave them, or cancel; a bar offers the parent when its last subtask is done | ✅ same, the bar stays until closed | ✅ same as macOS |
+| Subtasks on cards | ✅ the parent's name on a subtask's card; the parent's card lists its subtasks (click the count, ⌃⌘U); "Subtasks as cards" in the display options hides their own cards (⌃⌘H) | ✅ same (Ctrl+J, Ctrl+Alt+D) | ✅ same (Ctrl+J, Ctrl+H) |
+| Subtask from a checklist line | ✅ "From the Checklist" in the task panel; the line and what is indented below it leave the notes | ✅ same | ✅ same |
 | Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |

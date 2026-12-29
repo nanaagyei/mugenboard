@@ -123,10 +123,15 @@ final class AppModel {
         didSet {
             let counts = SubtaskCount.byParent(tasks)
             if counts != subtaskCounts { subtaskCounts = counts }
+            let parents = counts.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: tasks.filter { counts[$0.id] != nil }.map { ($0.id, $0) })
+            if parents != loadedParents { loadedParents = parents }
         }
     }
     /// Subtasks of the loaded tasks, by parent. Every card asks, so they're counted once per change.
     private(set) var subtaskCounts: [String: SubtaskCount] = [:]
+    private(set) var loadedParents: [String: TaskItem] = [:]
+    /// Items whose card lists their subtasks, until the app quits.
+    var unfoldedTaskIDs: Set<String> = []
     @ObservationIgnored private(set) var taskRevision: UInt64 = 0
     /// Bumped by every reload. Lookups for a project that isn't open read the store directly, which
     /// SwiftUI can't watch, so they read this too and their views redraw when the data changes.
@@ -545,9 +550,9 @@ final class AppModel {
     }
 
     /// The lane's tasks that pass the filters; Done lanes also hide tasks finished before `doneCutoff`.
-    func visibleTasks(in lane: Lane, doneCutoff: Int64? = nil) -> [TaskItem] {
+    func visibleTasks(in lane: Lane, doneCutoff: Int64? = nil, showsSubtasks: Bool = true) -> [TaskItem] {
         tasks(in: lane).filter { task in
-            guard matchesFilters(task) else { return false }
+            guard matchesFilters(task), showsSubtasks || !isOnParentOnly(task) else { return false }
             guard lane.status == .done, let doneCutoff, let completedAt = task.completedAt else { return true }
             return completedAt >= doneCutoff
         }

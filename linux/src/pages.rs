@@ -2,6 +2,7 @@
 //! Modules, Labels, and archived items.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -154,11 +155,25 @@ fn percent(done: usize, total: usize) -> String {
 fn shown<'a>(s: &'a State, lane: &Lane) -> Vec<&'a TaskItem> {
     let cutoff = (lane.status == TaskStatus::Done && s.done_days > 0)
         .then(|| glib::real_time() / 1000 - s.done_days * 24 * 60 * 60 * 1000);
+    let passes = |t: &TaskItem| s.passing.as_ref().is_none_or(|ids| ids.contains(&t.id));
+    let mut parents: HashMap<&str, &TaskItem> = HashMap::new();
+    if !s.subtask_cards {
+        parents = s.tasks.iter().filter(|t| s.progress.contains_key(&t.id) && passes(t)).map(|t| (&*t.id, t)).collect();
+    }
+    let is_on_parent = |t: &TaskItem| {
+        t.parent_id.as_ref().and_then(|id| parents.get(id.as_str())).is_some_and(|parent| stands_for(parent, t))
+    };
     s.tasks
         .iter()
-        .filter(|t| t.lane_id == lane.id && s.passing.as_ref().is_none_or(|ids| ids.contains(&t.id)))
+        .filter(|t| t.lane_id == lane.id && passes(t) && !is_on_parent(t))
         .filter(|t| cutoff.is_none_or(|cutoff| t.completed_at.is_none_or(|at| at >= cutoff)))
         .collect()
+}
+
+/// Whether the parent's card is enough while subtasks are hidden. An open subtask of a finished parent, or of
+/// one still in the backlog, keeps its card: that lane can be out of sight.
+fn stands_for(parent: &TaskItem, subtask: &TaskItem) -> bool {
+    matches!(parent.status, TaskStatus::Todo | TaskStatus::Doing) || parent.status == subtask.status
 }
 
 fn is_overdue(task: &TaskItem, today: &str) -> bool {
@@ -167,9 +182,18 @@ fn is_overdue(task: &TaskItem, today: &str) -> bool {
 
 /// Priority, labels, module, and due date as chips. Labels and modules are looked up in the current
 /// project, so Home (every project) shows only priority and date.
-fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
+fn chips(app: &A, s: &State, task: &TaskItem, on_card: bool) -> Vec<(gtk::Box, i32)> {
     let mut chips = Vec::new();
-    if let Some((done, total)) = s.progress.get(&task.id) {
+    if let Some((done, total)) = s.progress.get(&task.id).filter(|_| on_card) {
+        let is_open = s.unfolded.contains(&task.id);
+        let (chip, width) = ui::chip(Some(ui::glyph(Glyph::Icon("list"), 12)), &format!("{done}/{total}"), "");
+        chip.append(&ui::glyph(Glyph::Icon(if is_open { "minus" } else { "chevron" }), 10));
+        let tip = format!("{done} of {total} subtasks done. Click to {} them", if is_open { "fold" } else { "show" });
+        let (a, id) = (app.clone(), task.id.clone());
+        let holder = ui::hbox(0);
+        holder.append(&ui::button(&chip, "bare tight", &tip, move || a.unfold(&id)));
+        chips.push((holder, width + 14));
+    } else if let Some((done, total)) = s.progress.get(&task.id) {
         let (chip, width) = ui::chip(Some(ui::glyph(Glyph::Icon("list"), 12)), &format!("{done}/{total}"), "");
         chip.set_tooltip_text(Some(&format!("{done} of {total} subtasks done")));
         chips.push((chip, width));
@@ -327,10 +351,33 @@ fn card(app: &A, s: &State, key: &str, task: &TaskItem, row: Option<&SwimlaneMov
         top.append(&crate::people::avatar(person, 20));
     }
     card.append(&top);
+    if let Some(parent) = task.parent_id.as_ref().and_then(|id| s.tasks.iter().find(|t| &t.id == id)) {
+        let name = ui::lbl(&parent.title, "dim small");
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        name.set_tooltip_text(Some(&format!("Part of {} {}", task_id(key, parent), parent.title)));
+        card.append(&name);
+    }
     card.append(&ui::wrapped(&task.title, "card-title", 30));
-    let chips = chips(s, task);
+    let chips = chips(app, s, task, true);
     if !chips.is_empty() {
         card.append(&ui::flow(chips, 264));
+    }
+    if s.unfolded.contains(&task.id) {
+        let list = ui::vbox(2);
+        for part in s.tasks.iter().filter(|t| t.parent_id.as_ref() == Some(&task.id)) {
+            let row = ui::hbox(6);
+            row.append(&ui::glyph(Glyph::Status(part.status), 12));
+            let title = ui::lbl(&part.title, if part.status == TaskStatus::Done { "dim small" } else { "small" });
+            title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            row.append(&title);
+            let (a, t) = (app.clone(), part.clone());
+            let button = ui::button(&row, "bare tight", &format!("{} {}", task_id(key, part), part.title), move || {
+                a.open_task(&t)
+            });
+            button.set_halign(gtk::Align::Start);
+            list.append(&button);
+        }
+        card.append(&list);
     }
     if let Some(said) = crate::runs::current(s, task).map(crate::runs::gist).filter(|said| !said.is_empty()) {
         let said = ui::wrapped(&said, "dim small", 34);
@@ -714,6 +761,7 @@ fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
     show[5].set_visible(crate::people::in_use(s));
     let backlog = check(&list, "Backlog column", s.backlog_column);
     backlog.set_margin_top(8);
+    let subtasks = check(&list, "Subtasks as cards", s.subtask_cards);
     list.append(&ui::lbl("Swimlanes", "section"));
     let groups = picker(&list, &["None", "Module", "Priority", "Label"], s.swimlanes);
     list.append(&ui::lbl("Cards", "section"));
@@ -734,6 +782,7 @@ fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
         let new = (
             flags,
             backlog.is_active(),
+            subtasks.is_active(),
             groups.selected() as usize,
             density.selected() == 1,
             cards.selected() == 1,
@@ -741,12 +790,12 @@ fn display_menu(app: &A, s: &State) -> gtk::MenuButton {
         );
         let old = {
             let s = a.st.borrow();
-            (s.show, s.backlog_column, s.swimlanes, s.dense, s.solid, s.done_days)
+            (s.show, s.backlog_column, s.subtask_cards, s.swimlanes, s.dense, s.solid, s.done_days)
         };
         if new != old {
             {
                 let mut s = a.st.borrow_mut();
-                (s.show, s.backlog_column, s.swimlanes, s.dense, s.solid, s.done_days) = new;
+                (s.show, s.backlog_column, s.subtask_cards, s.swimlanes, s.dense, s.solid, s.done_days) = new;
             }
             a.save_settings();
             a.refresh();
@@ -969,7 +1018,7 @@ pub(crate) fn line(app: &A, s: &State, key: &str, task: &TaskItem, extra: Option
     if let Some(dot) = crate::news::dot(app, s, &task.id) {
         row.append(&dot);
     }
-    for (chip, _) in chips(s, task) {
+    for (chip, _) in chips(app, s, task, false) {
         row.append(&chip);
     }
     if let Some(person) = crate::people::assignee(s, task) {
@@ -1347,4 +1396,24 @@ fn archived(app: &A, project: &Project) -> gtk::Widget {
         body.append(&row);
     }
     scrolled(app, "archived", &body)
+}
+
+#[cfg(test)]
+mod subtask_cards {
+    use super::*;
+
+    #[test]
+    fn an_open_subtask_keeps_its_card_when_its_parent_can_be_out_of_sight() {
+        let store = openboard_core::ProjectStore::open(":memory:".into()).unwrap();
+        let project = store.create_project("Website".into()).unwrap();
+        let lanes = store.lanes(project.id).unwrap();
+        let item = |status| {
+            let lane = lanes.iter().find(|lane| lane.status == status).unwrap();
+            store.create_task(lane.id.clone(), "Item".into(), false).unwrap()
+        };
+        let (backlog, todo) = (item(TaskStatus::Backlog), item(TaskStatus::Todo));
+        let (doing, done) = (item(TaskStatus::Doing), item(TaskStatus::Done));
+        assert!(stands_for(&doing, &todo) && stands_for(&todo, &done) && stands_for(&done, &done));
+        assert!(!stands_for(&done, &todo) && !stands_for(&backlog, &doing));
+    }
 }

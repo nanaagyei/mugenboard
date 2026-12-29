@@ -575,6 +575,11 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
         "open_subtasks" => to_json(store.open_subtasks(a.get("task_id")?)),
         "close_subtasks" => to_json(store.close_subtasks(a.get("task_id")?)),
+        "open_steps" => to_json(Ok(crate::checklist::open_steps(a.get("notes")?))),
+        "subtask_from_step" => to_json(store.subtask_from_step(
+            a.get("task_id")?,
+            crate::checklist::ChecklistStep { line: a.get("line")?, text: a.get("text")? },
+        )),
         "waiting_parents" => to_json(store.waiting_parents()),
         "parts_finished" => to_json(store.parts_finished(a.get("waiting_before")?)),
 

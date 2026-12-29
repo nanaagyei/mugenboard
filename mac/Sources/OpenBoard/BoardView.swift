@@ -140,6 +140,8 @@ private struct LaneColumn: View, @MainActor Equatable {
     @Namespace private var placeholderSpace
     @Environment(\.laneWidth) private var laneWidth
 
+    @AppStorage(SettingKey.showSubtasks) private var showsSubtasks = true
+
     /// Where the dragged card would land, counted among the lane's other cards. `nil` when no drag is over this lane.
     private var dropSlot: Int? {
         guard let target = dragging?.target, target.laneID == lane.id else { return nil }
@@ -147,7 +149,7 @@ private struct LaneColumn: View, @MainActor Equatable {
     }
 
     private var tasks: [TaskItem] {
-        model.visibleTasks(in: lane, doneCutoff: doneWindow.cutoffMillis)
+        model.visibleTasks(in: lane, doneCutoff: doneWindow.cutoffMillis, showsSubtasks: showsSubtasks)
     }
 
     private var isAdding: Bool {
@@ -444,6 +446,10 @@ private struct BoardCard: View, @MainActor Equatable {
             isSelected: model.selectedTaskID == task.id,
             isBlocked: model.isBlocked(task.id),
             subtasks: model.subtaskCounts[task.id],
+            parent: model.loadedParent(of: task),
+            parts: model.unfoldedParts(of: task),
+            onUnfold: { model.toggleUnfolded(task) },
+            onOpenPart: { model.open($0) },
             gitHub: model.gitHub.tasks[task.id],
             agentRun: model.agents.current(on: task),
             assignee: model.assignee(of: task),
@@ -797,6 +803,7 @@ private struct SwimlanesBoardView: View {
     @ViewState private var nativeScroll = BoardLaneScroll()
     @ViewState private var scrollPosition = ScrollPosition(edge: .top)
     @ViewState private var scrollMetrics = BoardScrollMetrics()
+    @AppStorage(SettingKey.showSubtasks) private var showsSubtasks = true
 
     private var rows: [SwimlaneRow] {
         SwimlaneRow.rows(for: mode, modules: model.modules, labels: model.labels)
@@ -804,7 +811,7 @@ private struct SwimlanesBoardView: View {
 
     private var tasksByLane: [String: [TaskItem]] {
         Dictionary(uniqueKeysWithValues: columns.map { lane in
-            (lane.id, model.visibleTasks(in: lane, doneCutoff: doneCutoff))
+            (lane.id, model.visibleTasks(in: lane, doneCutoff: doneCutoff, showsSubtasks: showsSubtasks))
         })
     }
 

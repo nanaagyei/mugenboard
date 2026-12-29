@@ -20,6 +20,7 @@ public static class SettingKey
     /// Whether Mugen opens `mugen://` links.
     public const string OpensLinks = "opensLinks";
     public const string NotifiesInbox = "notifiesInbox";
+    public const string ShowSubtasks = "showSubtasks";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
     public const string WorkLayout = "workLayout";
@@ -99,6 +100,7 @@ public static class BoardSettings
         SettingKey.ShowModule,
         SettingKey.ShowAssignee,
         SettingKey.ShowBacklogColumn,
+        SettingKey.ShowSubtasks,
         SettingKey.DoneDisplay,
         SettingKey.WorkLayout,
         SettingKey.DoneWindow,
@@ -128,6 +130,7 @@ public sealed class AppSettings
         [SettingKey.OpensLinks] = true,
         [SettingKey.NotifiesInbox] = true,
         [SettingKey.ShowBacklogColumn] = true,
+        [SettingKey.ShowSubtasks] = true,
         [SettingKey.DoneDisplay] = "expanded",
         [SettingKey.WorkLayout] = "kanban",
         [SettingKey.DoneWindow] = "month",

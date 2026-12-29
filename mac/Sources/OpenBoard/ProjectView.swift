@@ -554,12 +554,14 @@ private struct DisplayOptions: View {
     @AppStorage(SettingKey.doneWindow) private var doneWindow: DoneWindow = .month
     @AppStorage(SettingKey.swimlanes) private var swimlanes: SwimlaneGroup = .none
     @AppStorage(SettingKey.showBacklogColumn) private var showsBacklog = true
+    @AppStorage(SettingKey.showSubtasks) private var showsSubtasks = true
 
     var body: some View {
         Section("Show on cards") {
             CardPropertyToggles()
         }
         Toggle("Backlog column", isOn: $showsBacklog)
+        Toggle("Subtasks as cards", isOn: $showsSubtasks)
         Picker("Swimlanes", selection: $swimlanes) {
             ForEach(SwimlaneGroup.allCases) { Text($0.title).tag($0) }
         }
@@ -576,11 +578,12 @@ private struct DisplayOptions: View {
 struct ListLayoutView: View {
     @Bindable var model: AppModel
     @AppStorage(SettingKey.doneWindow) private var doneWindow: DoneWindow = .month
+    @AppStorage(SettingKey.showSubtasks) private var showsSubtasks = true
 
     var body: some View {
         List(selection: $model.selectedTaskID) {
             ForEach(model.lanes, id: \.id) { lane in
-                let tasks = model.visibleTasks(in: lane, doneCutoff: doneWindow.cutoffMillis)
+                let tasks = model.visibleTasks(in: lane, doneCutoff: doneWindow.cutoffMillis, showsSubtasks: showsSubtasks)
                 Section {
                     ForEach(tasks, id: \.id) { task in
                         WorkItemRow(model: model, task: task)

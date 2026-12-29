@@ -63,6 +63,11 @@ struct TaskCard: View {
     let isSelected: Bool
     var isBlocked = false
     var subtasks: SubtaskCount?
+    var parent: TaskItem?
+    /// The subtasks listed on the card; `nil` while they're folded away.
+    var parts: [TaskItem]?
+    var onUnfold: (() -> Void)?
+    var onOpenPart: ((TaskItem) -> Void)?
     var gitHub: GitHubTask?
     var agentRun: AgentRun?
     var assignee: Member?
@@ -132,6 +137,14 @@ struct TaskCard: View {
                     }
                 }
             }
+            if let parent {
+                Text(parent.title)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("Part of \(parent.title)")
+                    .accessibilityLabel("Part of \(parent.title)")
+            }
             if isRenaming, let onRename {
                 TitleField(title: task.title, font: .system(size: 13, weight: .medium), commit: onRename)
             } else {
@@ -150,7 +163,7 @@ struct TaskCard: View {
                         BlockedChip()
                     }
                     if let subtasks {
-                        SubtaskChip(count: subtasks)
+                        SubtaskChip(count: subtasks, isUnfolded: parts != nil, onUnfold: onUnfold)
                     }
                     if priorityShown {
                         Chip { PriorityIcon(priority: task.priority) }
@@ -183,6 +196,13 @@ struct TaskCard: View {
                         AgentRunChip(run: agentRun)
                     } else if task.agentSession.holds {
                         AgentChip(task: task)
+                    }
+                }
+            }
+            if let parts {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(parts, id: \.id) { part in
+                        CardPart(part: part) { onOpenPart?(part) }
                     }
                 }
             }
@@ -271,6 +291,9 @@ struct TaskMenu: View {
             model.taskAddingLink = task
         }
         Button("Add Subtask…") { model.beginSubtask(of: task) }
+        if model.subtaskCounts[task.id] != nil {
+            Button(model.unfoldedTaskIDs.contains(task.id) ? "Fold Subtasks on Card" : "Show Subtasks on Card") { model.toggleUnfolded(task) }
+        }
         Button(task.parentId == nil ? "Set Parent…" : "Change Parent…") { model.chooseParent(of: task) }
         if model.canStartWork(task) {
             Button("Start Work…") { model.taskStartingWork = task }

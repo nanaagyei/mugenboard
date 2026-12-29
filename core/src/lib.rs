@@ -4,6 +4,7 @@ pub mod agent;
 pub mod agents;
 mod apply;
 mod attachments;
+pub mod checklist;
 pub mod cli;
 mod clock;
 pub mod command_setup;
