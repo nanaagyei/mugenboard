@@ -375,6 +375,12 @@ public class SharingTests
                 Assert.True(await LinkDoor.Send(model.StorePath, link));
                 Assert.Equal(link, await opened.Reader.ReadAsync());
             }
+            // One that calls and says nothing doesn't keep the next one out.
+            await using var silent = new System.IO.Pipes.NamedPipeClientStream(".", LinkDoor.Name(model.StorePath),
+                System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            await silent.ConnectAsync(5000);
+            Assert.True(await LinkDoor.Send(model.StorePath, "mugen://join#2"));
+            Assert.Equal("mugen://join#2", await opened.Reader.ReadAsync());
         }
 
         var project = temp.Store.CreateProject("Launch");
