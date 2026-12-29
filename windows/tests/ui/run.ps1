@@ -180,6 +180,9 @@ foreach ($theme in @('light', 'dark')) {
         Invoke-Ui 'panel-tab-history'
         Wait 'panel-history'
         Shot 'task-history'
+        # Add Subtask goes back to Details, into its field.
+        Keys 'ctrl+shift+o'
+        Until 'the subtask field has the focus' { (Ui get-property 'panel-new-subtask' --property HasKeyboardFocus) -match 'true' }
         Invoke-Ui 'panel-tab-details'
     }
 
@@ -537,8 +540,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'rename a lane' {
-        Open-Menu 'lane-menu-Review' 'lane-rename'
-        Invoke-Ui 'lane-rename'
+        Pick 'lane-menu-Review' 'lane-rename'
         Wait 'rename-lane-name'
         Set-UiValue 'rename-lane-name' 'QA'
         Shot 'rename-lane' -Screen
