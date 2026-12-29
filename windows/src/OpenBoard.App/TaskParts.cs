@@ -224,6 +224,7 @@ public static class Parts
             }, pinned ? "" : "", "task-menu-pin"),
             model.CanStartWork(task) ? Ui.Item("Start Work…", () => model.TaskStartingWork = task, "\uE768", "task-menu-start-work") : null,
             model.CanStartAgent(task) ? Ui.Item("Start with Agent…", () => model.TaskStartingAgent = task, AgentParts.Glyph, "task-menu-start-agent") : null,
+            model.CanQueue(task) ? Ui.Item("Add to Queue…", () => model.TasksBeingQueued = new[] { task }, QueueParts.Glyph, "task-menu-queue") : null,
             model.RunToReview(task) is { } run ? Ui.Item("Review Agent’s Work…", () => model.RunBeingReviewed = run, "\uE9D5", "task-menu-review-agent") : null,
             model.CanCreateGitHubIssue(task) ? Ui.Item("Create GitHub Issue…", () => model.TaskBecomingIssue = task, GitHubParts.Glyph, "task-menu-create-issue") : null,
             task.AgentSession.Holds() ? Ui.Item($"Release from {task.Agent}", () => model.ReleaseTask(task), "\uE945", "task-menu-release") : null,
@@ -244,6 +245,7 @@ public static class Parts
                 model.Destination = Destination.Project(module.ProjectId);
                 model.ShowWorkItems(module: module);
             }, ""),
+            model.CanQueue(module) ? Ui.Item("Add to Agents’ Queue…", () => model.QueueModule(module), QueueParts.Glyph, "module-menu-queue") : null,
             Ui.Item("Edit…", () => model.ModuleBeingEdited = module, ""),
             Ui.Item(pinned ? "Unpin from Sidebar" : "Pin to Sidebar", () =>
             {

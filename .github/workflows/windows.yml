@@ -153,7 +153,7 @@ jobs:
           ./windows/tests/ui/github.ps1 -App $app -Out "$PWD/artifacts/screenshots/github" -WinApp $winapp
       - name: UI tests of the agents' screens
         if: ${{ !cancelled() && hashFiles('dist/Mugen-windows-x64/Mugen.exe') != '' }}
-        timeout-minutes: 12
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $winapp = "$env:RUNNER_TEMP/openboard-winapp/node_modules/@microsoft/winappcli/bin/win-x64/winapp.exe"

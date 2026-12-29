@@ -1,3 +1,4 @@
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using OpenBoard.Core;
@@ -15,6 +16,7 @@ internal sealed class AgentReviewDialog
     private readonly AppModel model;
     private readonly AgentRun run;
     private readonly ContentDialog dialog;
+    private readonly ContentControl changes = Host();
     private readonly ContentControl checks = Host();
     private readonly ContentControl body = Host();
     private readonly ContentControl bottom = Host();
@@ -25,6 +27,8 @@ internal sealed class AgentReviewDialog
     private readonly HashSet<int> openChecks = new();
     private AgentReview? review;
     private Step step = Step.Looking;
+    /// The changes of the task as they were put into the comment, which the person may have edited since.
+    private string prefilled = "";
     private string? path;
     private string? doing;
     private bool isChecking;
@@ -56,8 +60,8 @@ internal sealed class AgentReviewDialog
         branch.FontFamily = Ui.Mono;
         body.Content = GitHubParts.Waiting("Looking at what changed…");
         var summary = run.Summary.Length == 0 ? null : new ScrollViewer { Content = MarkdownEditor.Shown(shell, run.Summary, run.TaskId), MaxHeight = 150 };
-        var content = Ui.Rows("auto,auto,auto,*,auto,auto",
-            Ui.Columns("*,auto", branch, AgentParts.OpenFolder(run.Folder)), summary, checks, body, problem, bottom);
+        var content = Ui.Rows("auto,auto,auto,auto,*,auto,auto",
+            Ui.Columns("*,auto", branch, AgentParts.OpenFolder(run.Folder)), summary, changes, checks, body, problem, bottom);
         content.RowSpacing = 10;
         // As much of the window as there is, so the lines have room.
         content.Width = Math.Clamp(shell.Root.ActualWidth - 120, 460, 940);
@@ -105,6 +109,7 @@ internal sealed class AgentReviewDialog
     private void Go(Step to)
     {
         step = to;
+        if (to == Step.Asking) Prefill();
         bottom.Content = null;
         bottom.Content = to switch
         {
@@ -125,6 +130,15 @@ internal sealed class AgentReviewDialog
             if (!isClosed) box.Focus(FocusState.Programmatic);
         }
         box.Loaded += Take;
+    }
+
+    private void Prefill()
+    {
+        if (comment.Text != prefilled) return;
+        comment.Text = review?.ChangesAsComment ?? "";
+        // The box turns line breaks into its own.
+        prefilled = comment.Text;
+        comment.SelectionStart = comment.Text.Length;
     }
 
     private void Buttons()
@@ -190,6 +204,13 @@ internal sealed class AgentReviewDialog
             // Left on Close, the focus would take the highlight from the main button.
             var first = step == Step.Committing ? message : step == Step.Asking ? comment : (bottom.Content as Grid)?.Children[0] as Control;
             first?.Focus(FocusState.Programmatic);
+            // It may be refused because the task changed a moment ago: then this shows how.
+            try
+            {
+                var found = await model.Agents.Review(run);
+                if (!isClosed) Show(found);
+            }
+            catch (CoreException) { }
         }
         model.Reload();
     }
@@ -227,9 +248,31 @@ internal sealed class AgentReviewDialog
     {
         var before = review;
         review = found;
+        // The core counts them as seen from now on, so they have to be drawn.
+        if (before is null || !Json.Same(before.TaskChanges, found.TaskChanges)) ShowChanges(found);
         if (before is null || !Json.Same(before.Checks, found.Checks)) ShowChecks();
         if (before is null || !Json.Same(before.Files, found.Files)) ShowFiles(found);
         if (before is null) Buttons();
+    }
+
+    /// What others wrote in the task while the agent worked, which it doesn't know.
+    private void ShowChanges(AgentReview found)
+    {
+        if (step == Step.Asking) Prefill();
+        changes.Content = null;
+        if (found.TaskChanges.Count == 0) return;
+        var list = Ui.Column(2);
+        foreach (var line in found.TaskChanges)
+        {
+            var isGone = line.Kind == AgentDiffKind.Removed;
+            var mark = Ui.Text(isGone ? "−" : "+", 13, FontWeights.SemiBold, isGone ? Ui.Critical : Ui.Success).Tip(isGone ? "Not any more" : "New");
+            mark.VerticalAlignment = VerticalAlignment.Top;
+            list.Children.Add(Ui.Columns("20,*", mark, Ui.Text(line.Text, 13, wrap: true)));
+        }
+        changes.Content = Ui.Card(Ui.Column(6,
+            Ui.Row(8, Ui.Icon("\uE7BA", 14, Ui.Caution), Ui.BodyStrong("The task changed while the agent worked").Id("review-task-changes")),
+            new ScrollViewer { Content = list, MaxHeight = 96 },
+            Ui.Text("It worked from the text before this. Accept the work as it is, or tell the agent with Ask for Changes.", 12, null, Ui.TextSecondary, wrap: true)), 12);
     }
 
     private void ShowChecks()
@@ -279,7 +322,12 @@ internal sealed class AgentReviewDialog
         try
         {
             await model.Agents.RunChecks(run, byHand: true);
-            review = await model.Agents.Review(run);
+            // Asked for once the dialog is gone, changes of the task would count as seen.
+            if (!isClosed)
+            {
+                var found = await model.Agents.Review(run);
+                if (!isClosed) Show(found);
+            }
         }
         catch (CoreException error) { failure = error.UserMessage; }
         isChecking = false;

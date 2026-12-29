@@ -1329,7 +1329,7 @@ public sealed class ProjectView
         {
             var progress = Parts.Progress(Model.TasksInModule(module));
             var more = Ui.IconButton("", "More", () => { }, 14);
-            more.Flyout = Parts.ModuleMenu(shell, module);
+            more.Id($"module-more-{module.Name}", $"More about {module.Name}").Flyout = Parts.ModuleMenu(shell, module);
             var view = Ui.Button("View on Board", () => Model.ShowWorkItems(module: module));
             view.HorizontalAlignment = HorizontalAlignment.Stretch;
             view.Id($"module-view-{module.Name}");

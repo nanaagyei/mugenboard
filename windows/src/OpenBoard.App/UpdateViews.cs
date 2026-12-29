@@ -33,7 +33,7 @@ internal static class UpdateParts
             Ui.Button("What’s new…", () => model.VersionBeingRead = found).Id("updates-whats-new")));
     }
 
-    private static Border Card(UIElement content) => new()
+    public static Border Card(UIElement content) => new()
     {
         Child = content,
         Padding = new Thickness(12, 10, 12, 12),

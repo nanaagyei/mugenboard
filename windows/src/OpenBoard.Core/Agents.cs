@@ -137,6 +137,8 @@ public sealed record AgentReview
     public string Branch { get; init; } = "";
     public string Folder { get; init; } = "";
     public string Summary { get; init; } = "";
+    /// What others changed in the title and notes since the agent started: lines that went and that came.
+    public List<AgentDiffLine> TaskChanges { get; init; } = new();
     public List<AgentReviewFile> Files { get; init; } = new();
     public List<AgentCheck> Checks { get; init; } = new();
     /// Files the agent changed that say what the checks do.
@@ -148,6 +150,10 @@ public sealed record AgentReview
 
     public bool ChecksWait => Checks.Any(check => check.State == AgentCheckState.Waiting);
     public bool ChecksRun => Checks.Any(check => check.State == AgentCheckState.Running);
+
+    /// The changes as the start of a comment, for the person to edit. Empty when there are none.
+    public string ChangesAsComment => TaskChanges.Count == 0 ? "" : "The task changed while you worked:\n"
+        + string.Concat(TaskChanges.Select(line => $"- {(line.Kind == AgentDiffKind.Removed ? "Not any more" : "New")}: {line.Text}\n"));
 
     /// What the person agrees to before the folder goes.
     public string DiscardMessage
@@ -225,7 +231,7 @@ public static class AgentNames
 /// The AI tools on this computer as the window shows them, and every start of one. The rules live in
 /// the core. What starts programs or asks Git goes through `ProjectStore.RunAsync`, and tools are looked
 /// for only when a screen shows them.
-public sealed class AgentsModel
+public sealed partial class AgentsModel
 {
     private readonly ProjectStore store;
     private int looks;
@@ -253,7 +259,7 @@ public sealed class AgentsModel
     public IReadOnlyList<AgentRun> Runs { get; private set; } = Array.Empty<AgentRun>();
     /// Runs whose terminal is being opened again.
     public HashSet<string> Resuming { get; } = new();
-    /// Counts the changes to `Runs` and `Resuming`, so a view knows to draw again.
+    /// Counts the changes to `Runs`, `Resuming`, and `Queue`, so a view knows to draw again.
     public int Revision { get; private set; }
 
     public event Action? Changed;
@@ -353,13 +359,15 @@ public sealed class AgentsModel
     public void ReloadRuns()
     {
         List<AgentRun> found;
+        var isNew = ReloadQueue();
         try { found = Ask<List<AgentRun>>("runs", new { task_id = (string?)null }); }
-        catch (CoreException) { return; }
+        catch (CoreException) { found = Runs.ToList(); }
         if (!found.SequenceEqual(Runs))
         {
             Runs = found;
-            Revise();
+            isNew = true;
         }
+        if (isNew) Revise();
         // One that can't run at all must not be tried each second.
         foreach (var run in found.Where(run => run.Checks == AgentCheckSummary.Due))
             if (checkedRuns.Add($"{run.Id} {run.EndedAt} {run.Summary}")) _ = RunDueChecks(run);
@@ -386,7 +394,8 @@ public sealed class AgentsModel
         // How long they have been at it shows on cards.
         if (now != minute && Runs.Any(run => run.IsRunning)) Revise();
         minute = now;
-        if (Runs.Any(run => run.IsAtWork || run.Checks is AgentCheckSummary.Due or AgentCheckSummary.Running)) ReloadRuns();
+        if (Queue.IsGoing || Queue.AtWork > 0
+            || Runs.Any(run => run.IsAtWork || run.Checks is AgentCheckSummary.Due or AgentCheckSummary.Running)) ReloadRuns();
     }
 
     public List<AgentRun> RunsOn(string taskId) =>
