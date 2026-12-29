@@ -3,6 +3,7 @@
 mod changed;
 pub(crate) mod github;
 mod related;
+pub(crate) mod subtasks;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -67,6 +68,7 @@ pub struct Key {
     /// Issue, pull request, and branch, redrawn in place as a sync or Start Work changes them.
     github: github::Shown,
     github_slot: gtk::Box,
+    family: Option<subtasks::Section>,
     related: Vec<related::Related>,
     related_slot: gtk::Box,
     /// What someone else changed at the same time.
@@ -601,6 +603,9 @@ pub fn build(app: &A) {
         _ => None,
     };
     if let Some((agent_changed, attachments_changed)) = same {
+        if let Some(section) = app.panel_key.borrow_mut().as_mut().and_then(|key| key.family.as_mut()) {
+            section.refresh(app, &what.task, &what.key);
+        }
         // A connector refresh must not replace an editor with unsaved notes.
         if let Some(shown) = app.panel_key.borrow_mut().as_mut()
             && shown.links != links
@@ -674,6 +679,7 @@ pub fn build(app: &A) {
 
     let body = ui::vbox(10);
     let agent_slot = ui::vbox(0);
+    let mut family = None;
     let attachments_slot = ui::vbox(6);
     attachments_slot.add_css_class("ob-attachments");
     attachments_slot.set_margin_top(6);
@@ -886,6 +892,7 @@ pub fn build(app: &A) {
                 a.edit_task(&tid, |t| t.module_id = module);
             }),
         ));
+        family = Some(subtasks::Section::append(app, &body, &task, &what.key, &what.lanes));
         fill_agent(app, &agent_slot, &task);
         body.append(&agent_slot);
         github::fill(app, &github_slot, &task, &github);
@@ -945,6 +952,7 @@ pub fn build(app: &A) {
         link_slot,
         github,
         github_slot,
+        family,
         related,
         related_slot,
         changed,

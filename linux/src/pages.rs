@@ -169,6 +169,11 @@ fn is_overdue(task: &TaskItem, today: &str) -> bool {
 /// project, so Home (every project) shows only priority and date.
 fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
     let mut chips = Vec::new();
+    if let Some((done, total)) = s.progress.get(&task.id) {
+        let (chip, width) = ui::chip(Some(ui::glyph(Glyph::Icon("list"), 12)), &format!("{done}/{total}"), "");
+        chip.set_tooltip_text(Some(&format!("{done} of {total} subtasks done")));
+        chips.push((chip, width));
+    }
     if s.show[1] && task.priority != Priority::NoPriority {
         let (chip, width) = ui::chip(Some(ui::glyph(Glyph::Prio(task.priority), 14)), "", "");
         chip.set_tooltip_text(Some(ui::prio_title(task.priority)));
