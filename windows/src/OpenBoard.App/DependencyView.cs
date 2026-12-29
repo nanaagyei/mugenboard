@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -13,8 +15,9 @@ internal static class DependencyView
 {
     public static FrameworkElement Page(AppModel model, string project)
     {
-        var canvas = new Canvas { Background = Ui.Transparent, IsTabStop = true }.Id("dependency-canvas");
-        var status = Ui.Caption("");
+        var canvas = new Map { Background = Ui.Transparent, IsTabStop = true }.Id("dependency-canvas", "Dependencies");
+        var status = Ui.Caption("").Id("dependency-status");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         CanvasFrame? frame = null;
         bool dragging = false;
         void Send(string action, Point point = default)
@@ -29,6 +32,7 @@ internal static class DependencyView
             }
             if (action == "open" && frame.SelectedId.Length > 0) model.SelectedTaskId = frame.SelectedId;
             status.Text = frame.Message;
+            AutomationProperties.SetHelpText(canvas, frame.Message);
             Draw(canvas, frame);
             if (action is "connect" or "release" || action.StartsWith("remove-", StringComparison.Ordinal)) model.ReloadTasks();
         }
@@ -80,6 +84,12 @@ internal static class DependencyView
             if (op is not null) { e.Handled = true; Send(op); }
         };
         return Ui.Rows("auto,*", Ui.Column(6, tools, status, Ui.Caption("Drag a dot to link · Arrows select · Shift + arrows move · Bold lines show the longest open chain")).Margin(16, 8, 12, 8), canvas);
+    }
+
+    /// A plain canvas isn't there for a screen reader, though the keyboard works in it.
+    private sealed partial class Map : Canvas
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 
     private static void Draw(Canvas canvas, CanvasFrame frame)
