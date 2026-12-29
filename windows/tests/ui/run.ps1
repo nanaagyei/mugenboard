@@ -459,6 +459,7 @@ foreach ($theme in @('light', 'dark')) {
         Gone "card-part-$($part.id)"
         Agent edit $part.id --status todo | Out-Null
         Wait "card-$($part.id)"
+        Gone 'parts-done-finish'
         Keys 'ctrl+alt+d'
         Gone "card-$($part.id)"
         Shot 'subtasks-hidden'
