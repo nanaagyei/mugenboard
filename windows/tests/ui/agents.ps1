@@ -27,6 +27,7 @@ function Start-Shown {
 foreach ($theme in 'light', 'dark') {
     $script:theme = $theme
     $script:shot = 0
+    $script:third = $script:fourth = $null
     $folder = Join-Path $env:TEMP "mugen agents $theme $([Guid]::NewGuid().ToString('N'))"
     $site = Join-Path $folder 'site'
     New-Item -ItemType Directory -Force -Path $site | Out-Null
@@ -225,8 +226,82 @@ foreach ($theme in 'light', 'dark') {
             Invoke-Git -C $site rev-parse --verify --quiet "refs/heads/$($script:run.branch)"
             Shot 'agents-discarded'
         }
+
+        Step 'line up a module' {
+            Agent module-add WEB 'Night work' | Out-Null
+            $script:third = (Agent add WEB 'Keep the address' --notes 'Of the last visit.' --status todo --module 'Night work').id
+            $script:fourth = (Agent add WEB 'Fill in the address' --status todo --module 'Night work').id
+            Agent link $script:third blocks $script:fourth | Out-Null
+            Invoke-Ui 'spacebar-project-WEB'
+            Keys 'ctrl+3'
+            Wait 'modules-page'
+            Until 'the module' { Invoke-Ui 'module-more-Night work'; $true } | Out-Null
+            Wait 'module-menu-queue'
+            Invoke-Ui 'module-menu-queue'
+            Wait 'queue-which'
+            Until 'the brief' { (Ui get-property 'queue-brief' --property Name) -match 'Of the last visit' } | Out-Null
+            Shot 'queue-add'
+            Until 'Add to Queue' { Invoke-Ui 'PrimaryButton'; $true } | Out-Null
+            Gone 'queue-brief'
+            Wait 'queue-go'
+            Shot 'queue-paused'
+            Invoke-Ui 'queue-limits'
+            Wait 'queue-limit-minutes'
+            Shot 'queue-limits'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'queue-limit-minutes'
+            Invoke-Ui "queue-menu-$($script:fourth)"
+            Wait 'queue-move-up'
+            Invoke-Ui 'queue-move-up'
+            Until 'the new order' { @((Agent agents queue).items)[0].task -eq $script:fourth } | Out-Null
+        }
+
+        Step 'the queue works, and Stop All ends it' {
+            Mode 'wait'
+            Remove-Item -LiteralPath (Join-Path $fake 'other') -ErrorAction SilentlyContinue
+            Invoke-Ui 'queue-go'
+            # The first one waits for the second, which blocks it.
+            Wait-Run $script:third 'working' | Out-Null
+            $other = [int](Until 'what it started' { Heard 'other' })
+            Wait 'queue-pause'
+            Wait 'sidebar-stop-all'
+            Shot 'queue-going'
+            Keys 'ctrl+s'
+            Wait 'page-stop-all'
+            Shot 'queue-without-sidebar'
+            Invoke-Ui 'page-stop-all'
+            Wait-Run $script:third 'stopped' | Out-Null
+            Until 'the other program to end' { -not (Get-Process -Id $other -ErrorAction SilentlyContinue) } | Out-Null
+            Gone 'page-stop-all'
+            Keys 'ctrl+s'
+            Wait 'queue-go'
+            Shot 'queue-stopped'
+        }
+
+        Step 'the task changed while the agent worked' {
+            Mode 'finish'
+            Invoke-Ui "queue-menu-$($script:third)"
+            Wait 'queue-add-again'
+            Invoke-Ui 'queue-add-again'
+            Until 'Add to Queue' { Invoke-Ui 'PrimaryButton'; $true } | Out-Null
+            Gone 'queue-brief'
+            Invoke-Ui 'queue-go'
+            Wait-Run $script:third 'review' | Out-Null
+            Agent edit $script:third --notes 'Of the visit before the last.' | Out-Null
+            Wait "queue-review-$($script:third)" 60000
+            Until 'the review' { Invoke-Ui "queue-review-$($script:third)"; $true } | Out-Null
+            Wait 'review-task-changes' 20000
+            Shot 'queue-review-changed'
+            Until 'Ask for Changes' { Invoke-Ui 'SecondaryButton'; $true } | Out-Null
+            Wait 'review-comment'
+            Shot 'queue-ask'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'review-files' 60000
+            Until 'the change to arrive' { (Heard).Contains('New: Of the visit before the last.') } 60 | Out-Null
+            Wait-Run $script:third 'review' | Out-Null
+        }
     } finally {
-        foreach ($id in $item, $second) {
+        foreach ($id in @($item, $second, $script:third, $script:fourth) -ne $null) {
             # Whatever a failed step left open.
             foreach ($run in @(try { Agent agents runs $id } catch { })) { if ($run.is_running) { Write-Host "Still running: $id" } }
         }

@@ -20,7 +20,7 @@ public sealed class SidebarView
     private bool floating;
     private readonly Grid pages = new();
     private readonly Grid spaceBar = new() { Height = 52 };
-    /// The question about updates, or the version that is out.
+    /// Stop All while the queue's agents work, and the question about updates or the version that is out.
     private readonly Border updates = new();
     private readonly StackPanel homeArea = new() { Margin = new Thickness(8, 4, 8, 4) };
     private readonly SolidColorBrush primaryInk = new();
@@ -154,7 +154,8 @@ public sealed class SidebarView
         {
             RenderHome();
             Pager.RenderPages(pages);
-            updates.Child = UpdateParts.Card(shell);
+            var stop = QueueParts.Line(Model, primaryInk, "sidebar-stop-all");
+            updates.Child = Ui.Column(0, stop is null ? null : UpdateParts.Card(stop), UpdateParts.Card(shell));
             RenderSpaceBar();
         }
         finally
@@ -192,7 +193,8 @@ public sealed class SidebarView
             .Append('|').Append(currentId).Append('|').Append(Pager.AnchorId).Append('|').Append(Pager.NeighborId).Append('|').Append(Pager.Direction)
             .Append('|').Append(Model.RenamingProjectId)
             .Append('|').Append(Model.AsksAboutUpdates).Append(Model.NewVersion?.Version)
-            .Append('|').Append(Model.Agents.Runs.Count > 0).Append(AgentsWaiting)
+            .Append('|').Append(HasAgents).Append(AgentsWaiting)
+            .Append('|').Append(Model.Agents.Queue.AtWork).Append(Model.Agents.IsStoppingQueue)
             .Append('|').Append(Model.HasInbox).Append(Model.Inbox.Unread)
             .Append('|').Append(folded).Append('|').Append(showPlanning)
             .Append('|').Append(SharingSignature()).Append('|').Append(Model.News.Entries.Count)
@@ -224,6 +226,8 @@ public sealed class SidebarView
         $"{one.ProjectId}:{one.Number}:{one.Line}:{one.Words}:{one.State}:{one.DisplayName}:"
         + string.Concat(Model.People.Where(member => one.People.Contains(member.Id)).Select(member => $"{member.Name}{member.Color}{member.Icon}{member.IsMe}"))));
 
+    private bool HasAgents => Model.Agents.Runs.Count > 0 || Model.Agents.Queue.Items.Count > 0;
+
     private int AgentsWaiting => Model.Agents.Runs.Count(run => run.NeedsYou);
 
     private void RenderHome()
@@ -242,8 +246,8 @@ public sealed class SidebarView
             homeArea.Children.Add(NavItem(InboxView.Glyph, "Inbox", Model.Destination.IsInbox, () => Model.Destination = Destination.Inbox, "sidebar-inbox",
                 unread == 0 ? null : Ui.Text($"{unread}", 12, null, primaryInk).Tip($"{unread} unread").Id("sidebar-inbox-unread")));
         }
-        // A list of agents is of use once one was started, or while its page is open.
-        if (Model.Agents.Runs.Count == 0 && !Model.Destination.IsAgents) return;
+        // A list of agents is of use once one was started or lined up, or while its page is open.
+        if (!HasAgents && !Model.Destination.IsAgents) return;
         var waiting = AgentsWaiting;
         var count = waiting == 0 ? null : Ui.Text($"{waiting}", 12, null, primaryInk).Tip(waiting == 1 ? "1 agent waits for you" : $"{waiting} agents wait for you").Id("sidebar-agents-waiting");
         homeArea.Children.Add(NavItem(AgentParts.Glyph, "Agents", Model.Destination.IsAgents, () => Model.Destination = Destination.Agents, "sidebar-agents", count));

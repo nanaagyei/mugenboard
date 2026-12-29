@@ -31,18 +31,21 @@ public sealed class AgentsView
         var tasks = Model.Tasks.ToDictionary(task => task.Id, StringComparer.Ordinal);
         var rows = Model.Agents.Runs.Where(run => tasks.ContainsKey(run.TaskId)).Select(run => (Run: run, Task: tasks[run.TaskId])).ToList();
         // A redraw takes the focus away, so only when something shows differently.
-        var now = $"{Ui.IsDark}|{Ui.AccentColor}|{string.Join('|', Model.Agents.Resuming)}|"
+        var queue = Model.Agents.Queue;
+        var now = $"{Ui.IsDark}|{Ui.AccentColor}|{string.Join('|', Model.Agents.Resuming)}|{Model.Agents.IsStoppingQueue}|{Json.Write(queue)}|"
+            + string.Concat(queue.Items.Select(item => tasks.GetValueOrDefault(item.TaskId)).OfType<TaskItem>().Select(task => $"{Model.Identifier(task)}{task.Title}|"))
             + string.Join('|', rows.Select(row => $"{row.Run}{Model.Identifier(row.Task)}{row.Task.Title}{When(row.Run)}"));
         if (now == drawn) return;
         drawn = now;
-        if (rows.Count == 0)
+        if (rows.Count == 0 && queue.Items.Count == 0)
         {
             host.Content = Ui.Unavailable(AgentParts.Glyph, "No Agents Yet",
-                "Choose Start with Agent on a work item. Every start shows here, on this computer only.").Id("agents-empty");
+                "Choose Start with Agent on a work item, or Add to Queue to line up several. Every start shows here, on this computer only.").Id("agents-empty");
             return;
         }
         var column = Ui.Column(20, Ui.Column(4, Ui.Title("Agents").Id("agents-title"),
             Ui.Text("Agents you started on this computer. Nobody else sees this list.", 14, null, Ui.TextSecondary)));
+        column.Children.Add(QueueParts.Block(Model, tasks));
         void Section(string title, string glyph, string id, Func<AgentRun, bool> belongs)
         {
             var own = rows.Where(row => belongs(row.Run)).ToList();

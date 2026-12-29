@@ -75,7 +75,7 @@ public enum Presentation
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
-    StartAgent, AgentReview, StopAgent,
+    StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits,
     AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew,
 }
 
@@ -852,6 +852,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : TaskStartingAgent is not null ? Presentation.StartAgent
         : RunBeingReviewed is not null ? Presentation.AgentReview
         : RunBeingStopped is not null ? Presentation.StopAgent
+        : TasksBeingQueued is not null ? Presentation.QueueTasks
+        : IsSettingQueueLimits ? Presentation.QueueLimits
         : TaskWaitingForName is not null ? Presentation.AskName
         : SharingSheet is not null ? Presentation.Sharing
         : ViewBeingSaved is not null ? Presentation.SaveView
@@ -892,6 +894,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.StartAgent) TaskStartingAgent = null;
             if (kept != Presentation.AgentReview) RunBeingReviewed = null;
             if (kept != Presentation.StopAgent) RunBeingStopped = null;
+            if (kept != Presentation.QueueTasks) TasksBeingQueued = null;
+            if (kept != Presentation.QueueLimits) IsSettingQueueLimits = false;
             if (kept != Presentation.AskName) TaskWaitingForName = null;
             if (kept != Presentation.Sharing) SharingSheet = null;
             if (kept != Presentation.SaveView) ViewBeingSaved = null;
@@ -936,6 +940,8 @@ public sealed partial class AppModel : INotifyPropertyChanged
         TaskStartingAgent = null;
         RunBeingReviewed = null;
         RunBeingStopped = null;
+        TasksBeingQueued = null;
+        IsSettingQueueLimits = false;
         TaskWaitingForName = null;
         SharingSheet = null;
         Changed(nameof(OpenPresentation));

@@ -153,6 +153,110 @@ public class AgentTests
     }
 
     [Fact]
+    public void TasksAreLinedUpMovedAndTakenOut()
+    {
+        using var temp = new TempStore();
+        var (model, project, first) = Desk(temp);
+        var second = temp.Store.CreateTask(first.LaneId, "Read the form", false);
+        model.Reload();
+        Assert.True(model.CanQueue(first));
+        Assert.Contains("queue-task", With(first));
+
+        model.TasksBeingQueued = new[] { first, second };
+        Assert.Equal(Presentation.QueueTasks, model.OpenPresentation);
+        model.IsSettingQueueLimits = true;
+        Assert.Equal((Presentation.QueueLimits, null), (model.OpenPresentation, model.TasksBeingQueued));
+        model.CloseAll();
+        Assert.Null(model.OpenPresentation);
+
+        var agents = model.Agents;
+        var revision = agents.Revision;
+        agents.AddToQueue(new[] { first.Id, second.Id }, "claude");
+        Assert.NotEqual(revision, agents.Revision);
+        Assert.Equal(new[] { first.Id, second.Id }, agents.Queue.Items.Select(item => item.TaskId));
+        Assert.Equal((false, 0, "claude"), (agents.Queue.IsGoing, agents.Queue.AtWork, agents.Queued(first.Id)!.Agent));
+        Assert.False(model.CanQueue(first));
+        Assert.DoesNotContain("queue-task", With(first));
+        // Added again, it keeps its place and takes the new agent.
+        agents.AddToQueue(new[] { first.Id }, "codex");
+        Assert.Equal(("codex", 2), (agents.Queue.Items[0].Agent, agents.Queue.Items.Count));
+
+        agents.MoveInQueue(second.Id, 0);
+        Assert.Equal(second.Id, agents.Queue.Items[0].TaskId);
+        agents.RemoveFromQueue(second.Id);
+        Assert.Equal(first.Id, agents.Queue.Items.Single().TaskId);
+
+        agents.SetQueueLimits(new AgentQueueLimits { AtOnce = 3, Minutes = 30, Tries = 0 });
+        Assert.Equal("Up to 3 at once, 30 minutes each, no second try when checks fail.", agents.Queue.LimitsText);
+        Assert.Throws<CoreException>(() => agents.SetQueueLimits(new AgentQueueLimits { AtOnce = 99 }));
+        Assert.NotEmpty(agents.QueueNotice());
+
+        List<string> With(TaskItem task)
+        {
+            model.SelectedTaskId = task.Id;
+            return PaletteCommands(model);
+        }
+    }
+
+    [Fact]
+    public void AModuleIsLinedUpWithoutWhatIsThereAlready()
+    {
+        using var temp = new TempStore();
+        var (model, project, task) = Desk(temp);
+        var module = temp.Store.CreateModule(project.Id, "Launch", "");
+        model.Save(task with { ModuleId = module.Id }, task);
+        Assert.True(model.CanQueue(module));
+        model.QueueModule(module);
+        Assert.Equal(task.Id, model.TasksBeingQueued!.Single().Id);
+        model.CloseAll();
+
+        model.Agents.AddToQueue(new[] { task.Id }, "claude");
+        model.QueueModule(module);
+        Assert.Null(model.TasksBeingQueued);
+        Assert.Contains("no work items", model.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task OneMugenWorksOnTheQueueAndStopAllLeavesItPaused()
+    {
+        using var temp = new TempStore();
+        var (model, _, _) = Desk(temp);
+        model.Agents.Serve();
+        model.Agents.ReloadRuns();
+        Assert.True(model.Agents.Queue.IsServed);
+        // Empty, so letting it go starts nothing.
+        model.GoOrPauseQueue();
+        Assert.True(model.Agents.Queue.IsGoing);
+        await model.StopQueue();
+        Assert.Equal((false, false, null), (model.Agents.Queue.IsGoing, model.Agents.IsStoppingQueue, model.ErrorMessage));
+    }
+
+    [Fact]
+    public void TheQueueSaysHowItStands()
+    {
+        static AgentQueue Queue(bool isGoing, string paused, params AgentQueueState[] states) => new()
+        {
+            IsGoing = isGoing, Paused = paused, Items = states.Select(state => new AgentQueueItem { State = state }).ToList(),
+        };
+        Assert.Equal("Going, 2 at work", Queue(true, "", AgentQueueState.Working, AgentQueueState.Checking, AgentQueueState.Waiting).Status);
+        Assert.Equal("Going", Queue(true, "", AgentQueueState.Waiting).Status);
+        Assert.Equal("Nothing left to start", Queue(true, "", AgentQueueState.Review, AgentQueueState.NeedsYou).Status);
+        Assert.Equal("Paused, 1 at work", Queue(false, "", AgentQueueState.Starting).Status);
+        Assert.Equal("Paused. Mugen was closed.", Queue(false, "Mugen was closed.", AgentQueueState.Waiting).Status);
+        Assert.Equal("Needs you", Json.Read<AgentQueueItem>("""{"state": "needs_you"}""").Title);
+    }
+
+    [Fact]
+    public void WhatChangedInTheTaskStartsTheComment()
+    {
+        var review = Json.Read<AgentReview>("""
+            {"task_changes": [{"kind": "removed", "number": 0, "text": "Red tiles"}, {"kind": "added", "number": 0, "text": "Blue tiles"}]}
+            """);
+        Assert.Equal("The task changed while you worked:\n- Not any more: Red tiles\n- New: Blue tiles\n", review.ChangesAsComment);
+        Assert.Equal("", new AgentReview().ChangesAsComment);
+    }
+
+    [Fact]
     public void TheAgentsPageIsAPlaceOfItsOwn()
     {
         using var temp = new TempStore();

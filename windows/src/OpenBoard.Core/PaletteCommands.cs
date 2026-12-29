@@ -146,6 +146,8 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
                 commands.Add(C("start-work", $"Start Work on {id}…", "\uE768", "Ctrl+Alt+B", "git branch folder worktree", m => m.TaskStartingWork = task));
             if (model.CanStartAgent(task))
                 commands.Add(C("start-agent", $"Start with Agent on {id}…", "\uE99A", "Ctrl+Shift+B", "ai claude codex brief terminal", m => m.TaskStartingAgent = task));
+            if (model.CanQueue(task))
+                commands.Add(C("queue-task", $"Add {id} to the Agents’ Queue…", "\uE8FD", "Ctrl+Shift+Q", "ai line up claude codex", m => m.TasksBeingQueued = new[] { task }));
             if (model.RunToReview(task) is { } review)
                 commands.Add(C("review-agent", $"Review Agent’s Work on {id}…", "\uE99A", "Ctrl+Shift+Y", "ai accept changes discard", m => m.RunBeingReviewed = review));
             if (model.CanCreateGitHubIssue(task))

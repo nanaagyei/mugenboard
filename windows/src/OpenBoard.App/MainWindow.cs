@@ -128,6 +128,12 @@ public sealed class MainWindow : Window
     private InboxView? inboxView;
     private SavedViewPage? viewPage;
     private readonly Notices? notices;
+    private readonly Border queueLine = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(20),
+        Padding = new Thickness(12, 8, 8, 8), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed,
+    };
+    private (int AtWork, bool IsStopping, bool IsDark) queueLineShows;
     private readonly LinkDoor links;
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
@@ -188,6 +194,7 @@ public sealed class MainWindow : Window
                 model.TellReminders();
                 _ = model.LookForUpdate();
             }
+            if (ticks % 5 == 1) model.Agents.Serve();
             model.PollOutsideChanges();
             model.Connectors.Poll();
             model.Agents.Watch();
@@ -349,6 +356,9 @@ public sealed class MainWindow : Window
         pageCard.BorderThickness = new Thickness(1);
         Grid.SetColumn(pageCard, 1);
         body.Children.Add(pageCard);
+        Grid.SetColumn(queueLine, 1);
+        Canvas.SetZIndex(queueLine, 3);
+        body.Children.Add(queueLine);
 
         Sidebar.Element.KeyDown += (_, e) =>
         {
@@ -617,7 +627,8 @@ public sealed class MainWindow : Window
             "|", task is not null && task.AgentSession.Holds(),
             "|", task is not null && Model.CanMoveTask(task, 1),
             "|", task is not null && Model.CanMoveTask(task, -1),
-            "|", Model.CanStartAgent(task), Model.RunToReview(task)?.Id,
+            "|", Model.CanStartAgent(task), Model.CanQueue(task), Model.RunToReview(task)?.Id,
+            "|", Model.Agents.Queue.IsGoing, Model.Agents.Queue.Items.Count > 0, Model.Agents.Queue.AtWork > 0, Model.Agents.IsStoppingQueue,
             "|", Model.ShowsPageFrame,
             "|", Model.IsSidebarVisible,
             "|", Settings.Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded),
@@ -649,6 +660,7 @@ public sealed class MainWindow : Window
 
         Backdrop.Render();
         Sidebar.Render();
+        SyncQueueLine();
         if (Model.Destination.IsAgents)
         {
             agentsView ??= new AgentsView(this);
@@ -689,6 +701,19 @@ public sealed class MainWindow : Window
         if (Model.OpenPresentation is not null || presenter is not null) EnsurePresenter().Sync();
         palette.Sync();
         UpdateProjectScrollSurface(ShiftIsDown());
+    }
+
+    /// With the sidebar away, Stop All still has to be in sight.
+    private void SyncQueueLine()
+    {
+        var line = (Model.IsSidebarVisible ? 0 : Model.Agents.Queue.AtWork, Model.Agents.IsStoppingQueue, Ui.IsDark);
+        // A button that is made anew under a click misses it.
+        if (line == queueLineShows) return;
+        queueLineShows = line;
+        queueLine.Child = line.Item1 == 0 ? null : QueueParts.Line(Model, Ui.TextPrimary, "page-stop-all");
+        queueLine.Visibility = queueLine.Child is null ? Visibility.Collapsed : Visibility.Visible;
+        queueLine.Background = Ui.SolidLayer;
+        queueLine.BorderBrush = Ui.CardStroke;
     }
 
     private void SyncInspector()
@@ -824,6 +849,7 @@ public sealed class MainWindow : Window
                 return;
             case nameof(AppModel.IsSidebarVisible):
                 UpdateSidebarLayout();
+                SyncQueueLine();
                 SyncMenuBar();
                 return;
             case nameof(AppModel.SelectedTaskId):
