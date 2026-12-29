@@ -503,7 +503,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'rename a lane' {
-        Invoke-Ui 'lane-menu-Review'
+        Open-Menu 'lane-menu-Review' 'lane-rename'
         Invoke-Ui 'lane-rename'
         Wait 'rename-lane-name'
         Set-UiValue 'rename-lane-name' 'QA'

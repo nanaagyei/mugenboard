@@ -31,8 +31,23 @@ function Invoke-WinApp {
 function Ui([string] $verb) { Invoke-WinApp ui $verb @args --app $script:appId }
 function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --timeout $timeout | Out-Null }
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
-function Click([string] $selector) { Ui click $selector | Out-Null }
+# A board that reloads puts new parts in place of the old: nothing was pressed, so press again.
+function Click([string] $selector) {
+    try { Ui click $selector | Out-Null } catch {
+        if ($_.Exception.Message -notmatch 'no longer accessible') { throw }
+        Start-Sleep -Milliseconds 500
+        Ui click $selector | Out-Null
+    }
+}
 function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
+# The same reload closes a menu that has just opened.
+function Open-Menu([string] $button, [string] $item) {
+    Invoke-Ui $button
+    try { Wait $item 3000 } catch {
+        Invoke-Ui $button
+        Wait $item
+    }
+}
 function Keys([string] $keys) { Ui focus | Out-Null; Ui send-keys $keys --via send-input | Out-Null; Start-Sleep -Milliseconds 400 }
 function Set-UiValue([string] $selector, [string] $text) { Ui set-value $selector $text | Out-Null }
 # Types into a field that saves when it loses focus.
