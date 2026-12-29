@@ -604,6 +604,7 @@ public sealed class SettingsWindow : Window
         yield return Card(SettingEntry.ShowAssignee, null, Switch(SettingKey.ShowAssignee, "setting-show-assignee"));
         yield return Heading("Lanes");
         yield return Card(SettingEntry.ShowBacklogColumn, null, Switch(SettingKey.ShowBacklogColumn, "setting-show-backlog"));
+        yield return Card(SettingEntry.ShowSubtasks, "Without, a subtask shows only on its parent’s card.", Switch(SettingKey.ShowSubtasks, "setting-show-subtasks"));
         yield return Card(SettingEntry.DoneDisplay, "Collapse Done lanes into a compact rail or hide them from the board and list.",
             Choice(SettingKey.DoneDisplay, DoneDisplay.Expanded, value => value.Title(), "setting-done-display"));
         yield return Card(SettingEntry.DoneWindow, "Older finished tasks stay in your data and in exports; they are only hidden from the board.",

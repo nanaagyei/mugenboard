@@ -192,6 +192,11 @@ public sealed class ProjectStore : IDisposable
     public List<TaskItem> OpenSubtasks(string taskId) => Call<List<TaskItem>>("open_subtasks", new { task_id = taskId });
     /// Does to them what was done to the item: finishes or archives them.
     public int CloseSubtasks(string taskId) => Call<int>("close_subtasks", new { task_id = taskId });
+    /// The open checklist lines of notes, from the top.
+    public List<ChecklistStep> OpenSteps(string notes) => Call<List<ChecklistStep>>("open_steps", new { notes });
+    /// Makes a subtask of one of them and takes it out of the notes; refused when that line changed meanwhile.
+    public TaskItem SubtaskFromStep(string taskId, ChecklistStep step) =>
+        Call<TaskItem>("subtask_from_step", new { task_id = taskId, line = step.Line, text = step.Text });
     public List<string> WaitingParents() => Call<List<string>>("waiting_parents", new { });
     public List<TaskItem> PartsFinished(List<string> waitingBefore) => Call<List<TaskItem>>("parts_finished", new { waiting_before = waitingBefore });
 

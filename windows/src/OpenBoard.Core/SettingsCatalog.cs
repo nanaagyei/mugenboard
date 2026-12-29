@@ -132,6 +132,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry ShowBacklogColumn = new(
         SettingKey.ShowBacklogColumn, SettingsTab.Board, "Show the Backlog as the first Kanban column", LanesSection,
         Keywords: "lane hide");
+    public static readonly SettingEntry ShowSubtasks = new(
+        SettingKey.ShowSubtasks, SettingsTab.Board, "Subtasks as cards", LanesSection,
+        Keywords: "parent child hide board");
     public static readonly SettingEntry DoneDisplay = new(
         SettingKey.DoneDisplay, SettingsTab.Board, "Done lanes", LanesSection,
         Keywords: "finished completed settled minimize collapse rail hide " + Options<OpenBoard.Core.DoneDisplay>(v => v.Title()));
@@ -190,7 +193,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             You, LaunchPage, NewTaskPosition, ConfirmDeletes, DismissDialogsOnOutsideClick, NotifiesInbox, MorningReminder, Updates, OpensLinks, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
-            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, DoneDisplay, DoneWindow,
+            CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, ShowSubtasks, DoneDisplay, DoneWindow,
             DataFile, AutomaticBackups, BackUpAttachments, LastBackup, Transfer,
             GitHubAccount, GitHubProjects, AgentTools, DefaultAgent, AgentTerminal, AgentOffer, AppIconLook, AppIcon,
         })

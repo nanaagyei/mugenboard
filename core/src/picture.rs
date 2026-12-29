@@ -145,7 +145,7 @@ pub fn note_pictures(notes: String) -> Vec<NotePicture> {
 }
 
 /// What follows the backticks. ```code``` on one line is inline code.
-fn opens_fence(line: &str) -> Option<&str> {
+pub(crate) fn opens_fence(line: &str) -> Option<&str> {
     line.strip_prefix("```").filter(|info| !info.contains("```"))
 }
 

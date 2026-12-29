@@ -214,7 +214,8 @@ extension AppModel {
         guard destination == .project(task.projectId), projectTab == .workItems,
               let lane = lanes.first(where: { $0.id == task.laneId }) else { return false }
         let cutoff = defaults.choice(SettingKey.doneWindow, default: DoneWindow.month).cutoffMillis
-        guard visibleTasks(in: lane, doneCutoff: cutoff).contains(where: { $0.id == task.id }) else { return false }
+        let showsSubtasks = defaults.object(forKey: SettingKey.showSubtasks) as? Bool ?? true
+        guard visibleTasks(in: lane, doneCutoff: cutoff, showsSubtasks: showsSubtasks).contains(where: { $0.id == task.id }) else { return false }
         if defaults.choice(SettingKey.workLayout, default: WorkLayout.kanban) == .list { return true }
         let showsBacklog = defaults.object(forKey: SettingKey.showBacklogColumn) as? Bool ?? true
         return !isFolded(lane) && (lane.status != .backlog || showsBacklog)

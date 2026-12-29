@@ -17,6 +17,7 @@ enum SettingKey {
     static let showModule = "showModule"
     static let showAssignee = "showAssignee"
     static let showBacklogColumn = "showBacklogColumn"
+    static let showSubtasks = "showSubtasks"
     static let foldedLanes = "foldedLanes"
     static let workLayout = "workLayout"
     static let doneWindow = "doneWindow"
@@ -69,6 +70,7 @@ enum SettingKey {
             showModule: true,
             showAssignee: true,
             showBacklogColumn: true,
+            showSubtasks: true,
             foldedLanes: "",
             workLayout: WorkLayout.kanban.rawValue,
             doneWindow: DoneWindow.month.rawValue,

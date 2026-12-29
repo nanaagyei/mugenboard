@@ -451,11 +451,38 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'parts-done-finish'
         Shot 'parts-done'
         if ((Agent show $parent.id).status -ne 'todo') { throw 'The item finished by itself' }
+        # The card lists its subtasks, and names the parent on the subtask's own card.
+        Invoke-Ui "card-subtasks-$($parent.id)"
+        Wait "card-part-$($part.id)"
+        Shot 'subtasks-on-card'
+        Invoke-Ui "card-subtasks-$($parent.id)"
+        Gone "card-part-$($part.id)"
+        Agent edit $part.id --status todo | Out-Null
+        Wait "card-$($part.id)"
+        Keys 'ctrl+alt+d'
+        Gone "card-$($part.id)"
+        Shot 'subtasks-hidden'
+        Keys 'ctrl+alt+d'
+        Wait "card-$($part.id)"
+        # A checklist line becomes a subtask and leaves the notes.
+        Agent edit $parent.id --notes "- [ ] Take a card`n- [ ] Send the receipt" | Out-Null
+        Wait 'panel-steps'
+        Invoke-Ui 'panel-steps'
+        Wait 'step-1'
+        Shot 'checklist-steps'
+        Invoke-Ui 'step-1'
+        Until 'the line is a subtask' { (Agent show $parent.id).notes -eq '- [ ] Send the receipt' }
+        $made = (Agent tasks WEB --parent $parent.id) | Where-Object { $_.title -eq 'Take a card' }
+        if (-not $made) { throw 'No subtask was made of the checklist line' }
+        Agent done $made.id | Out-Null
+        Agent done $part.id | Out-Null
+        Wait 'parts-done-finish'
         Invoke-Ui 'parts-done-finish'
         Gone 'parts-done-finish'
         Until 'the item is done' { (Agent show $parent.id).status -eq 'done' }
         Agent archive $parent.id | Out-Null
         Agent archive $part.id | Out-Null
+        Agent archive $made.id | Out-Null
     }
 
     Step 'rename a lane' {

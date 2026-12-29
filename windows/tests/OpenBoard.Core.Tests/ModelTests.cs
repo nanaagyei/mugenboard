@@ -343,6 +343,33 @@ public class ModelTests
     }
 
     [Fact]
+    public void HiddenSubtasksKeepACardWhenTheirParentCanBeOutOfSight()
+    {
+        using var temp = new TempStore();
+        var model = temp.Model();
+        var project = temp.Store.CreateProject("Website");
+        model.Reload();
+        model.Destination = Destination.Project(project.Id);
+        var todo = model.Lanes.First(lane => lane.Status == TaskStatus.Todo);
+        var parent = temp.Store.CreateTask(todo.Id, "Checkout", false);
+        temp.Store.UpdateTask(parent with { Notes = "- [ ] Form\n- [x] Color" });
+        model.ReloadTasks();
+        var steps = model.OpenSteps(model.Tasks.Single().Notes);
+        Assert.True(model.MakeSubtask(parent, Assert.Single(steps)));
+        var part = model.SubtasksOf(parent).Single();
+        Assert.Equal("Form", part.Title);
+        Assert.Equal("- [x] Color", model.Tasks.Single(task => task.Id == parent.Id).Notes);
+        Assert.Equal("Checkout", model.LoadedParentOf(part)?.Title);
+
+        Assert.Equal(2, model.VisibleTasks(todo).Count);
+        model.Settings.Set(SettingKey.ShowSubtasks, false);
+        Assert.Equal(parent.Id, Assert.Single(model.VisibleTasks(todo)).Id);
+        model.SetTaskStatus(TaskStatus.Done, model.Tasks.Single(task => task.Id == parent.Id));
+        model.AnswerSubtasks(model.SubtasksAsking!, all: false);
+        Assert.Equal(part.Id, Assert.Single(model.VisibleTasks(todo)).Id);
+    }
+
+    [Fact]
     public void FinishingTheLastSubtaskOffersToFinishTheParent()
     {
         using var temp = new TempStore(seeded: true);

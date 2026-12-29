@@ -439,7 +439,11 @@ public sealed class BoardView
                 .Append(Model.AssigneeOf(task)).Append(':')
                 .Append(NewsParts.Told(Model, task.Id)).Append(':')
                 .Append(task.Agent).Append(':').Append(task.AgentSession).Append(':').Append(Model.IsBlocked(task.Id)).Append(':')
-                .Append(Model.SubtaskProgress(task)).Append(':');
+                .Append(Model.SubtaskProgress(task)).Append(':').Append(Model.LoadedParentOf(task)?.Title).Append(':');
+            if (Model.IsUnfolded(task.Id))
+            {
+                foreach (var part in Model.SubtasksOf(task)) sb.Append(part.Id).Append(part.Title).Append(part.Status).Append(',');
+            }
             foreach (var labelId in task.LabelIds) sb.Append(labelId).Append(',');
             sb.Append(';');
         }
@@ -1192,6 +1196,10 @@ public sealed class BoardView
                 assignee is null ? null : PersonParts.Assignee(assignee, 18));
             column.Children.Add(Ui.Columns("*,auto", left, right));
         }
+        if (Model.LoadedParentOf(task) is { } parent)
+        {
+            column.Children.Add(Ui.Text(parent.Title, 11, null, Ui.TextTertiary).Tip($"Part of {Model.Identifier(parent)} {parent.Title}"));
+        }
         if (!isGhost && !preview && Model.RenamingTaskId == task.Id)
         {
             column.Children.Add(TitleField(task));
@@ -1228,7 +1236,7 @@ public sealed class BoardView
             if (isBlocked) chips.Children.Add(Parts.BlockedChip());
             if (showsSubtasks)
             {
-                chips.Children.Add(Parts.Chip(Ui.Icon("\uE8FD", 11, Ui.TextSecondary), $"{subtasks.Done}/{subtasks.Total}", tip: $"{subtasks.Done} of {subtasks.Total} subtasks done"));
+                chips.Children.Add(SubtasksChip(task, subtasks));
             }
             if (showsLabels)
             {
@@ -1250,6 +1258,8 @@ public sealed class BoardView
             // What it said last, in a line.
             if (current is { Gist.Length: > 0 }) column.Children.Add(Ui.Text(current.Gist, 12, null, Ui.TextSecondary).Tip(current.Gist));
         }
+
+        if (showsSubtasks && Model.IsUnfolded(task.Id)) column.Children.Add(SubtaskRows(task));
 
         var style = Settings.Choice(SettingKey.CardStyle, CardStyle.Glass);
         var card = new WorkItemCard
@@ -1299,6 +1309,48 @@ public sealed class BoardView
         }
         list.Add(card);
         return card;
+    }
+
+    /// How many subtasks are done; a click lists them on the card.
+    private Button SubtasksChip(TaskItem task, (int Done, int Total) count)
+    {
+        var isOpen = Model.IsUnfolded(task.Id);
+        var said = $"{count.Done} of {count.Total} subtasks done. {(isOpen ? "Fold" : "Show")} them";
+        var chip = Parts.Chip(Ui.Icon("\uE8FD", 11, Ui.TextSecondary), $"{count.Done}/{count.Total} {(isOpen ? "▴" : "▾")}", tip: said);
+        return OnCard(chip, () => Model.ToggleUnfolded(task)).Id($"card-subtasks-{Model.Identifier(task)}", said);
+    }
+
+    private StackPanel SubtaskRows(TaskItem task)
+    {
+        var rows = new StackPanel { Spacing = 3 };
+        foreach (var part in Model.SubtasksOf(task))
+        {
+            var content = Ui.Columns("18,*", Parts.StatusIcon(part.Status, 11),
+                Ui.Text(part.Title, 12, null, part.Status == TaskStatus.Done ? Ui.TextSecondary : Ui.TextPrimary));
+            var row = OnCard(content, () => Model.Open(part)).Id($"card-part-{Model.Identifier(part)}", $"{Model.Identifier(part)} {part.Title}");
+            row.HorizontalAlignment = HorizontalAlignment.Stretch;
+            row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            rows.Children.Add(row);
+        }
+        return rows;
+    }
+
+    /// A button without a look of its own. It keeps its clicks, so the card under it isn't selected.
+    private static Button OnCard(UIElement content, Action click)
+    {
+        var button = new Button
+        {
+            Content = content,
+            Background = Ui.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            MinWidth = 0,
+            MinHeight = 0,
+        };
+        button.Click += (_, _) => click();
+        button.Tapped += (_, e) => e.Handled = true;
+        button.DoubleTapped += (_, e) => e.Handled = true;
+        return button;
     }
 
     private sealed class WorkItemCard : Grid

@@ -705,7 +705,8 @@ private struct LiftedCardContent: View {
         TaskCard(task: task, identifier: model.identifier(of: task),
                  labels: model.labels(of: task), module: model.module(of: task),
                  isSelected: false, isBlocked: model.isBlocked(task.id),
-                 subtasks: model.subtaskCounts[task.id], gitHub: model.gitHub.tasks[task.id],
+                 subtasks: model.subtaskCounts[task.id], parent: model.loadedParent(of: task),
+                 parts: model.unfoldedParts(of: task), gitHub: model.gitHub.tasks[task.id],
                  agentRun: model.agents.current(on: task), assignee: model.assignee(of: task))
     }
 }

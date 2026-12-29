@@ -771,6 +771,7 @@ public sealed class ProjectView
         foreach (var (key, title) in CardProperties) menu.Items.Add(Ui.Toggle(title, Settings.Bool(key), on => Settings.Set(key, on)));
         menu.Items.Add(Ui.Separator());
         menu.Items.Add(Ui.Toggle("Backlog column", Settings.Bool(SettingKey.ShowBacklogColumn), on => Settings.Set(SettingKey.ShowBacklogColumn, on)));
+        menu.Items.Add(Ui.Toggle("Subtasks as cards", Settings.Bool(SettingKey.ShowSubtasks), on => Settings.Set(SettingKey.ShowSubtasks, on)));
         menu.Items.Add(Ui.Submenu("Done lanes", null,
             Ui.Radio("Expanded", "done-display", doneDisplay == DoneDisplay.Expanded, () => Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Expanded)),
             Ui.Radio("Collapsed", "done-display", doneDisplay == DoneDisplay.Collapsed, () => Settings.Set(SettingKey.DoneDisplay, DoneDisplay.Collapsed)),

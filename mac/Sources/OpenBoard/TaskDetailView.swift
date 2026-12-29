@@ -307,7 +307,8 @@ struct TaskDetailView: View {
                 }
 
                 GlassGroup {
-                    TaskSubtasksSection(model: model, task: task, focusRequest: subtaskFocus)
+                    TaskSubtasksSection(model: model, task: task, focusRequest: subtaskFocus,
+                                        steps: openSteps(notes: draft.notes), onStep: makeSubtask)
                         .padding(12)
                 }
                 .id(TaskSubtasksSection.anchor)
@@ -397,6 +398,14 @@ struct TaskDetailView: View {
     /// The store trims titles, so a trailing space being typed isn't an unsaved change.
     private var isTitleUnsaved: Bool {
         draft.title.trimmingCharacters(in: .whitespacesAndNewlines) != task.title
+    }
+
+    private func makeSubtask(of step: ChecklistStep) {
+        // The line is taken out of what is saved, so typing goes there first.
+        saveText()
+        guard model.makeSubtask(of: task, from: step), let now = model.findTask(byID: task.id) else { return }
+        // Or the draft would count as newer typing and bring the line back.
+        draft.notes = now.notes
     }
 
     private func saveTextAfterPause() {

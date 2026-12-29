@@ -75,6 +75,7 @@ public sealed class TaskPanel
     private readonly StackPanel links = new() { Spacing = 6 };
     private readonly StackPanel subtasks = new() { Spacing = 4 };
     private readonly TextBlock subtasksSummary = Ui.Caption("");
+    private readonly DropDownButton steps = new() { Content = "From the Checklist" };
     private readonly TextBox newSubtask = new() { PlaceholderText = "Add a subtask…", AcceptsReturn = false };
     private readonly StackPanel dates = new() { Spacing = 4 };
     private readonly DispatcherTimer pause = new() { Interval = TypingPause };
@@ -217,6 +218,7 @@ public sealed class TaskPanel
             if (nextParent == task.ParentId) return;
             Model.Save(task with { ParentId = nextParent }, task);
         };
+        steps.Id("panel-steps").Tip("Make a subtask of a checklist line in the notes");
         newSubtask.Id("panel-new-subtask");
         newSubtask.KeyDown += (_, e) =>
         {
@@ -299,7 +301,8 @@ public sealed class TaskPanel
         var subtasksGroup = Ui.Column(6,
             Ui.Columns("*,auto", Ui.BodyStrong("Subtasks"), subtasksSummary),
             subtasks,
-            newSubtask);
+            newSubtask,
+            steps);
         var details = Ui.Column(10, clashesCard, Group(head), Group(properties), gitHubCard, Group(notesGroup), commentsCard, attachmentsCard, outsideLinksCard, Group(subtasksGroup), Group(linksGroup), Group(commit), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
         details.VerticalAlignment = VerticalAlignment.Top;
@@ -563,6 +566,7 @@ public sealed class TaskPanel
             TaskGitHub.Render(shell, gitHubCard, gitHub, task);
             RenderLinks(task);
             RenderSubtasks(task);
+            RenderSteps();
             var history = HistoryFor(task);
             RenderDates(task, history);
             UpdateSaveButtons();
@@ -763,6 +767,35 @@ public sealed class TaskPanel
         }
     }
 
+    /// The open checklist lines of the notes as they are in the field, saved or not.
+    private void RenderSteps()
+    {
+        var found = Model.OpenSteps(notes.Text);
+        steps.Visibility = found.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        steps.Flyout = Ui.Menu(found.Select((step, index) => (MenuFlyoutItemBase)Ui.Item(
+            step.Text.Length > 60 ? step.Text[..59] + "…" : step.Text, () => MakeSubtask(step), null, $"step-{index + 1}")).ToArray());
+    }
+
+    private void MakeSubtask(ChecklistStep step)
+    {
+        // The line is taken out of what is saved, so typing goes there first.
+        SaveText();
+        if (Model.SelectedTask is not { } task || !Model.MakeSubtask(task, step)) return;
+        if (Model.Tasks.FirstOrDefault(item => item.Id == task.Id) is not { } now) return;
+        syncing = true;
+        try
+        {
+            loadedNotes = now.Notes;
+            notes.Text = now.Notes;
+        }
+        finally
+        {
+            syncing = false;
+        }
+        UpdateSaveButtons();
+        RenderSteps();
+    }
+
     private void RenderDates(TaskItem task, IReadOnlyList<TaskChange> history)
     {
         dates.Children.Clear();
@@ -931,6 +964,7 @@ public sealed class TaskPanel
         }
         UpdateSaveButtons();
         RenderNoteImages(notes.Text);
+        RenderSteps();
     }
 
     internal async void AttachImageAsync()

@@ -395,50 +395,11 @@ impl ProjectStore {
         at_top: bool,
         parent_id: Option<String>,
     ) -> Result<TaskItem, CoreError> {
-        let title = required_text(&title, "Task title")?;
         let mut connection = self.connection();
         let transaction = db::write(&mut connection)?;
         let lane = db::lane(&transaction, &lane_id)?;
-        let mut order = db::task_ids_in_lane(&transaction, &lane.id)?;
-        let task = TaskItem {
-            id: db::new_id(),
-            number: db::take_task_number(&transaction, &lane.project_id)?,
-            project_id: lane.project_id,
-            lane_id: lane.id,
-            title,
-            notes: String::new(),
-            status: TaskStatus::Todo,
-            priority: Priority::NoPriority,
-            due_date: None,
-            sort_order: 0,
-            created_at: db::now_millis(),
-            completed_at: None,
-            commit_id: None,
-            commit_date: None,
-            label_ids: Vec::new(),
-            kind: TaskKind::Task,
-            cycle_id: None,
-            module_id: None,
-            archived_at: None,
-            agent: String::new(),
-            agent_session: AgentSession::None,
-            agent_claim: String::new(),
-            assignee_id: None,
-            parent_id,
-        }
-        .with_status(lane.status);
-        if let Some(parent) = &task.parent_id {
-            validate_parent(&transaction, &task.id, &task.project_id, parent)?;
-        }
-        if at_top {
-            order.insert(0, task.id.clone());
-        } else {
-            order.push(task.id.clone());
-        }
-        db::upsert_task(&transaction, &task)?;
-        db::set_task_order(&transaction, &order)?;
-        record(&transaction, &task.id, "created", "", &lane.name, &self.current_actor())?;
-        let created = db::task(&transaction, &task.id)?;
+        let created =
+            insert_task(&transaction, &lane, &title, String::new(), at_top, parent_id, &self.current_actor())?;
         transaction.commit()?;
         Ok(created)
     }
@@ -1734,6 +1695,59 @@ impl ProjectStore {
     }
 }
 
+/// Adds an item to a lane, as a part of `parent_id` when there is one.
+pub(crate) fn insert_task(
+    connection: &Connection,
+    lane: &Lane,
+    title: &str,
+    notes: String,
+    at_top: bool,
+    parent_id: Option<String>,
+    actor: &str,
+) -> Result<TaskItem, CoreError> {
+    let title = required_text(title, "Task title")?;
+    let mut order = db::task_ids_in_lane(connection, &lane.id)?;
+    let task = TaskItem {
+        id: db::new_id(),
+        number: db::take_task_number(connection, &lane.project_id)?,
+        project_id: lane.project_id.clone(),
+        lane_id: lane.id.clone(),
+        title,
+        notes,
+        status: TaskStatus::Todo,
+        priority: Priority::NoPriority,
+        due_date: None,
+        sort_order: 0,
+        created_at: db::now_millis(),
+        completed_at: None,
+        commit_id: None,
+        commit_date: None,
+        label_ids: Vec::new(),
+        kind: TaskKind::Task,
+        cycle_id: None,
+        module_id: None,
+        archived_at: None,
+        agent: String::new(),
+        agent_session: AgentSession::None,
+        agent_claim: String::new(),
+        assignee_id: None,
+        parent_id,
+    }
+    .with_status(lane.status);
+    if let Some(parent) = &task.parent_id {
+        validate_parent(connection, &task.id, &task.project_id, parent)?;
+    }
+    if at_top {
+        order.insert(0, task.id.clone());
+    } else {
+        order.push(task.id.clone());
+    }
+    db::upsert_task(connection, &task)?;
+    db::set_task_order(connection, &order)?;
+    record(connection, &task.id, "created", "", &lane.name, actor)?;
+    db::task(connection, &task.id)
+}
+
 fn task_key(connection: &Connection, task: &TaskItem) -> String {
     db::project(connection, &task.project_id)
         .map(|project| format!("{}-{}", project.key, task.number))
@@ -1877,7 +1891,7 @@ fn record_text(
 
 /// Checks and saves the editable fields of `task` over `saved`, and records what changed. Without
 /// `update_commit` the stored commit link stays as it is.
-fn write_task_edit(
+pub(crate) fn write_task_edit(
     connection: &Connection,
     saved: &TaskItem,
     task: TaskItem,

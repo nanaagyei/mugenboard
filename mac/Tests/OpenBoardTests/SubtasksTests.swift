@@ -118,6 +118,39 @@ final class SubtasksTests: XCTestCase {
         XCTAssertNil(model.subtasksAsking)
     }
 
+    @MainActor func testHiddenSubtasksKeepACardWhenTheirParentCanBeOutOfSight() throws {
+        let (model, store, todo, cleanup) = try makeModel()
+        defer { cleanup() }
+        let parent = try store.createTask(laneId: todo.id, title: "Checkout", atTop: false)
+        model.reloadTasks()
+        model.addSubtask(to: parent, title: "Form")
+        let part = try XCTUnwrap(model.subtasks(of: parent).first)
+        XCTAssertEqual(model.loadedParent(of: part)?.title, "Checkout")
+        XCTAssertEqual(model.visibleTasks(in: todo).count, 2)
+        XCTAssertEqual(model.visibleTasks(in: todo, showsSubtasks: false).map(\.id), [parent.id])
+        XCTAssertNil(model.unfoldedParts(of: parent))
+        model.toggleUnfolded(parent)
+        XCTAssertEqual(model.unfoldedParts(of: parent)?.map(\.id), [part.id])
+
+        model.setStatus(.done, of: parent)
+        model.answer(try XCTUnwrap(model.subtasksAsking), all: false)
+        XCTAssertEqual(model.visibleTasks(in: todo, showsSubtasks: false).map(\.id), [part.id])
+    }
+
+    @MainActor func testAChecklistLineBecomesASubtask() throws {
+        let (model, store, todo, cleanup) = try makeModel()
+        defer { cleanup() }
+        var parent = try store.createTask(laneId: todo.id, title: "Checkout", atTop: false)
+        parent.notes = "- [ ] Form\n- [x] Color"
+        parent = try store.updateTask(task: parent)
+        model.reloadTasks()
+        let steps = openSteps(notes: parent.notes)
+        XCTAssertEqual(steps.map(\.text), ["Form"])
+        XCTAssertTrue(model.makeSubtask(of: parent, from: steps[0]))
+        XCTAssertEqual(model.subtasks(of: parent).map(\.title), ["Form"])
+        XCTAssertEqual(model.findTask(byID: parent.id)?.notes, "- [x] Color")
+    }
+
     @MainActor func testTheLinkSheetOpensAtPartOfOnlyWhenAsked() throws {
         let (model, store, todo, cleanup) = try makeModel()
         defer { cleanup() }

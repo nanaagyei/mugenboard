@@ -18,6 +18,7 @@ struct AppCommands: Commands {
     // Settings, not the model: read here so the menu follows them.
     @AppStorage(SettingKey.workLayout, store: Launch.defaults) private var layout: WorkLayout = .kanban
     @AppStorage(SettingKey.showBacklogColumn, store: Launch.defaults) private var showsBacklog = true
+    @AppStorage(SettingKey.showSubtasks, store: Launch.defaults) private var showsSubtasks = true
     @AppStorage(SettingKey.foldedLanes, store: Launch.defaults) private var folded = FoldedLanes()
 
     // SwiftUI re-reads these when AppKit updates the menus, which it does before matching a key
@@ -210,6 +211,9 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("b", modifiers: [.command, .option, .shift])
             .disabled(!foldable.contains(where: folded.contains))
+            Button(showsSubtasks ? "Hide Subtasks on the Board" : "Show Subtasks on the Board") { showsSubtasks.toggle() }
+                .keyboardShortcut("h", modifiers: [.command, .control])
+                .disabled(model == nil)
             Menu("Project Overview") {
                 ForEach(Array(OverviewStyle.allCases.enumerated()), id: \.element) { index, style in
                     Button {
@@ -284,6 +288,11 @@ struct AppCommands: Commands {
             Button("Add Subtask…") { if let model, let selectedTask { model.beginSubtask(of: selectedTask) } }
                 .keyboardShortcut("j")
                 .disabled(selectedTask == nil)
+            Button(selectedTask.map { model?.unfoldedTaskIDs.contains($0.id) == true } == true ? "Fold Subtasks on Card" : "Show Subtasks on Card") {
+                if let model, let selectedTask { model.toggleUnfolded(selectedTask) }
+            }
+            .keyboardShortcut("u", modifiers: [.command, .control])
+            .disabled(selectedTask.flatMap { model?.subtaskCounts[$0.id] } == nil)
             Button(selectedTask?.parentId == nil ? "Set Parent…" : "Change Parent…") {
                 if let model, let selectedTask { model.chooseParent(of: selectedTask) }
             }

@@ -182,6 +182,8 @@ extension SettingEntry {
     static let showBacklogColumn = SettingEntry(
         id: SettingKey.showBacklogColumn, pane: .board, title: "Show the Backlog as the first Kanban column",
         keywords: "lane hide")
+    static let showSubtasks = SettingEntry(
+        id: SettingKey.showSubtasks, pane: .board, title: "Subtasks as cards", keywords: "parent child hide board")
     static let doneWindow = SettingEntry(
         id: SettingKey.doneWindow, pane: .board, title: "Done lanes show",
         keywords: "finished completed hide old " + options(DoneWindow.self, \.title))
@@ -253,7 +255,7 @@ extension SettingEntry {
         you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
-        cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, swimlanes, doneWindow,
+        cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, showSubtasks, swimlanes, doneWindow,
         dataFile, automaticBackups, backUpAttachments, lastBackup, transfer,
         gitHubAccount, gitHubProjects,
         agentTools, defaultAgent, agentTerminal, agentOffer,

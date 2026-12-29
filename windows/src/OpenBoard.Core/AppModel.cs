@@ -295,7 +295,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
     public List<TaskItem> VisibleTasks(Lane lane, long? doneCutoff = null) =>
         TasksIn(lane).Where(task =>
         {
-            if (!MatchesFilters(task)) return false;
+            if (!MatchesFilters(task) || IsOnParentOnly(task)) return false;
             if (lane.Status != TaskStatus.Done || doneCutoff is not { } cutoff || task.CompletedAt is not { } completed) return true;
             return completed >= cutoff;
         }).ToList();
@@ -369,17 +369,30 @@ public sealed partial class AppModel : INotifyPropertyChanged
         TasksFor(task.ProjectId).Where(other => other.ParentId == task.Id).ToList();
 
     private Dictionary<string, (int Done, int Total)> subtaskProgress = new();
+    private Dictionary<string, TaskItem> loadedParents = new();
     private IReadOnlyList<TaskItem>? subtaskProgressOf;
+
+    private void CountSubtasks()
+    {
+        if (ReferenceEquals(subtaskProgressOf, Tasks)) return;
+        subtaskProgress = Tasks.Where(item => item.ParentId is not null).GroupBy(item => item.ParentId!)
+            .ToDictionary(group => group.Key, group => (group.Count(item => item.Status == TaskStatus.Done), group.Count()));
+        loadedParents = Tasks.Where(item => subtaskProgress.ContainsKey(item.Id)).ToDictionary(item => item.Id);
+        subtaskProgressOf = Tasks;
+    }
+
+    /// The parent, unless it's archived: every card asks.
+    public TaskItem? LoadedParentOf(TaskItem task)
+    {
+        if (task.ParentId is not { } id) return null;
+        CountSubtasks();
+        return loadedParents.GetValueOrDefault(id);
+    }
 
     /// How many subtasks of a loaded task are done; the board asks for every card, so it's counted once per list.
     public (int Done, int Total) SubtaskProgress(TaskItem task)
     {
-        if (!ReferenceEquals(subtaskProgressOf, Tasks))
-        {
-            subtaskProgress = Tasks.Where(item => item.ParentId is not null).GroupBy(item => item.ParentId!)
-                .ToDictionary(group => group.Key, group => (group.Count(item => item.Status == TaskStatus.Done), group.Count()));
-            subtaskProgressOf = Tasks;
-        }
+        CountSubtasks();
         return subtaskProgress.GetValueOrDefault(task.Id);
     }
 

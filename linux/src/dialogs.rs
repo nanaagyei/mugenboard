@@ -1156,10 +1156,12 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 25] = [
+            let commands: [Command; 27] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Edit work item", "Ctrl O", edit_selected),
+                ("Show or fold subtasks on the card", "Ctrl J", |a| a.unfold_selected()),
+                ("Hide or show subtasks on the board", "Ctrl H", |a| a.toggle_subtask_cards()),
                 ("Assign to me", "Ctrl Shift M", people::assign_selected_to_me),
                 ("Assign…", "Ctrl Shift A", people::assign_selected),
                 ("People in this project…", "", people::manage_current),
