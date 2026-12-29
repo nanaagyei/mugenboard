@@ -133,6 +133,7 @@ pub struct State {
     pub saved: Option<String>,
     pub lanes: Vec<Lane>,
     pub tasks: Vec<TaskItem>,
+    pub progress: HashMap<String, (usize, usize)>,
     pub blocked: HashSet<String>,
     /// Items that stopped waiting in the last reload.
     pub ready: Vec<TaskItem>,
@@ -398,6 +399,7 @@ impl App {
         let pid = s.pid.clone();
         s.lanes = self.store.lanes(pid.clone()).unwrap_or_default();
         s.tasks = self.store.tasks(pid.clone()).unwrap_or_default();
+        s.progress = panel::subtasks::progress(&s.tasks);
         // Home also displays tasks from other projects.
         let before = std::mem::take(&mut s.blocked);
         s.blocked = self.store.blocked_task_ids(None).unwrap_or_default().into_iter().collect();

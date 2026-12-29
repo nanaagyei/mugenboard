@@ -29,7 +29,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 |---|---|---|---|---|
 | macOS | 141 | 11 | 14 | 166 |
 | Windows | 137 | 22 | 7 | 166 |
-| Linux | 77 | 55 | 34 | 166 |
+| Linux | 78 | 55 | 33 | 166 |
 
 Headline gaps:
 
@@ -40,7 +40,7 @@ Headline gaps:
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
   projects. Its notes don't draw diagrams and tables yet.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
-  management, commits, menu bar, subtasks, settings search). Its single binary delegates all arguments to the core CLI, so it is
+  management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
 - **Cycles are missing in all three GUIs and in the CLI/MCP**: the core store has full CRUD
   (reachable only through UniFFI/FFI, called by no GUI); cycle data round-trips through
@@ -185,7 +185,7 @@ Headline gaps:
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
-| Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ❌ |
+| Parent and child work items | ✅ Subtasks in the panel (⌘J), Parent row, searchable parent picker (⌃⌘P), progress on cards and rows (stays on this computer in a shared project) | ✅ Parent picker, inline subtasks and board progress (stays on this computer in a shared project) | ✅ Searchable Parent picker, subtasks in the panel with a field to add one, progress on cards and rows (stays on this computer in a shared project) |
 | Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
