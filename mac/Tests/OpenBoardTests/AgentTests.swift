@@ -70,7 +70,7 @@ final class AgentTests: XCTestCase {
     }
 
     @MainActor func testTheQueueSaysHowItStands() {
-        func queue(_ isGoing: Bool, _ paused: String = "", _ states: [AgentQueueState]) -> AgentQueue {
+        func queue(_ isGoing: Bool, paused: String = "", _ states: [AgentQueueState]) -> AgentQueue {
             AgentQueue(isGoing: isGoing, paused: paused, isServed: true, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1),
                        items: states.map {
                            AgentQueueItem(taskId: "", agent: "claude", state: $0, why: "", warning: "", tries: 0, since: 0)
@@ -80,7 +80,7 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(queue(true, [.waiting]).status, "Going")
         XCTAssertEqual(queue(true, [.review, .needsYou]).status, "Nothing left to start")
         XCTAssertEqual(queue(false, [.starting]).status, "Paused, 1 at work")
-        XCTAssertEqual(queue(false, "Mugen was closed.", [.waiting]).status, "Paused. Mugen was closed.")
+        XCTAssertEqual(queue(false, paused: "Mugen was closed.", [.waiting]).status, "Paused. Mugen was closed.")
         XCTAssertEqual(queue(true, []).limits.text, "Up to 2 at once, 45 minutes each, one more try when checks fail.")
     }
 

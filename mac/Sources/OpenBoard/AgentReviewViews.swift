@@ -81,6 +81,7 @@ struct AgentReviewSheet: View {
     @ViewState private var prefilled = ""
     /// The height of what stands above the changed files.
     @ViewState private var heightAbove = 0.0
+    @ViewState private var changesHeight = 0.0
     @ViewState private var doing: String?
     @ViewState private var problem: String?
     @ViewState private var isDiscarding = false
@@ -207,9 +208,9 @@ struct AgentReviewSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: Double.self) { $0.size.height } action: { changesHeight = $0 }
             }
-            .frame(maxHeight: 110)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(height: min(changesHeight, 110))
             Text("It worked from the text before this. Accept the work as it is, or tell the agent with Ask for Changes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
