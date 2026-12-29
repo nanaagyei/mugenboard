@@ -208,6 +208,9 @@ foreach ($theme in @('light', 'dark')) {
             Wait 'quick-add-chip-label'
             Wait 'quick-add-unrecognized'
             Shot 'quick-add'
+            $edges = [int[]]::new(4)
+            [OpenBoardTests.Window]::GetWindowRect([OpenBoardTests.Window]::FindWindow([NullString]::Value, 'Quick Add'), $edges) | Out-Null
+            if ($edges[3] - $edges[1] -lt 130) { throw "Quick Add is cut off: $($edges[3] - $edges[1]) high" }
             Invoke-Ui 'quick-add-chip-priority'
             Gone 'quick-add-chip-priority'
             Shot 'quick-add-kept'
@@ -518,7 +521,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'rename a lane' {
-        Invoke-Ui 'lane-menu-Review'
+        Open-Menu 'lane-menu-Review' 'lane-rename'
         Invoke-Ui 'lane-rename'
         Wait 'rename-lane-name'
         Set-UiValue 'rename-lane-name' 'QA'

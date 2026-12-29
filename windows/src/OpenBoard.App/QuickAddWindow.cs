@@ -25,7 +25,6 @@ internal sealed partial class QuickAddWindow : Window
     private readonly TextBlock hint = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true);
     private readonly TextBlock unrecognized = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true);
     private readonly StackPanel body;
-    private readonly Grid root;
     private bool wasInFront;
     private bool isClosing;
 
@@ -52,7 +51,7 @@ internal sealed partial class QuickAddWindow : Window
         body = Ui.Column(10, line, chips, Ui.Column(2, hint, unrecognized));
         body.Padding = new Thickness(16);
         body.VerticalAlignment = VerticalAlignment.Top;
-        root = new Grid { Background = Ui.SolidBase, RequestedTheme = Ui.IsDark ? ElementTheme.Dark : ElementTheme.Light, Children = { body } };
+        var root = new Grid { Background = Ui.SolidBase, RequestedTheme = Ui.IsDark ? ElementTheme.Dark : ElementTheme.Light, Children = { body } };
         // As tall as it needs to be, also while the window is still smaller.
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Content = root;
@@ -75,7 +74,6 @@ internal sealed partial class QuickAddWindow : Window
         };
         line.Loaded += (_, _) => line.Focus(FocusState.Programmatic);
         body.SizeChanged += (_, _) => Fit();
-        root.SizeChanged += (_, _) => Fit();
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated) wasInFront = true;
@@ -138,14 +136,14 @@ internal sealed partial class QuickAddWindow : Window
 
     private double Scale => Math.Max(1, GetDpiForWindow(handle) / 96.0);
 
-    /// Goes by what the content really got: Windows counts a title bar this window doesn't have.
+    /// Goes by the window's real frame: `ResizeClient` counts a title bar this window doesn't have. And
+    /// not by `root`, which is never less tall than what is in it, however small the window is.
     private void Fit()
     {
-        if (body.ActualHeight <= 0 || root.ActualHeight <= 0) return;
-        var missing = (int)Math.Ceiling((body.ActualHeight - root.ActualHeight) * Scale);
-        if (Math.Abs(missing) <= 1) return;
-        var size = AppWindow.Size;
-        AppWindow.Resize(new SizeInt32(size.Width, size.Height + missing));
+        if (body.ActualHeight <= 0 || !GetWindowRect(handle, out var window) || !GetClientRect(handle, out var client)) return;
+        var frame = window.Bottom - window.Top - (client.Bottom - client.Top);
+        var height = (int)Math.Ceiling(body.ActualHeight * Scale) + frame;
+        if (height != window.Bottom - window.Top) AppWindow.Resize(new SizeInt32(window.Right - window.Left, height));
     }
 
     private void Finish()
@@ -171,4 +169,18 @@ internal sealed partial class QuickAddWindow : Window
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Edges
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Edges edges);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out Edges edges);
 }
