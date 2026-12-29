@@ -6,6 +6,7 @@ mod connector_settings;
 pub(crate) mod github;
 pub(crate) mod links;
 pub(crate) mod people;
+pub(crate) mod quick;
 pub(crate) mod review;
 pub(crate) mod share;
 
@@ -1099,9 +1100,10 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 25] = [
+            let commands: [Command; 26] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
+                ("Quick Add", "Ctrl Alt N", quick::show),
                 ("Edit work item", "Ctrl O", edit_selected),
                 ("Assign to me", "Ctrl Shift M", people::assign_selected_to_me),
                 ("Assign…", "Ctrl Shift A", people::assign_selected),
