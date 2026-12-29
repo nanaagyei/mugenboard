@@ -12,16 +12,22 @@ public sealed class LinkDoor : IDisposable
     /// An invitation is far shorter.
     private const int Longest = 8 * 1024;
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
+    /// How many callers find someone at once. Windows takes a call for a pipe that listens by itself, so
+    /// one that comes while Mugen is busy, or has another caller, isn't sent away.
+    private const int Doors = 4;
 
     private readonly CancellationTokenSource stop = new();
 
     /// `opened` is called on another thread.
-    public LinkDoor(string storePath, Action<string> opened) => _ = Listen(Name(storePath), opened);
+    public LinkDoor(string storePath, Action<string> opened)
+    {
+        for (var door = 0; door < Doors; door++) _ = Listen(Name(storePath), opened);
+    }
 
     public static bool IsLink(string text) => text.StartsWith("mugen:", StringComparison.OrdinalIgnoreCase);
 
     /// One for each store: a test run and the real board don't hear each other.
-    private static string Name(string storePath)
+    internal static string Name(string storePath)
     {
         var path = Path.GetFullPath(storePath);
         if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
@@ -34,25 +40,43 @@ public sealed class LinkDoor : IDisposable
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, Doors, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync(stop.Token);
-                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                patience.CancelAfter(Patience);
-                if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) continue;
-                opened(link);
-                await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
+                while (true)
+                {
+                    await pipe.WaitForConnectionAsync(stop.Token);
+                    await Answer(pipe, opened);
+                    pipe.Disconnect();
+                }
             }
             catch (OperationCanceledException)
             {
-                // Someone who said nothing in time, or the window is closing.
+                // The window is closing.
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                // Another window of the same board listens, or whoever called has gone.
+                // Another window of the same board listens.
                 try { await Task.Delay(TimeSpan.FromSeconds(1), stop.Token); }
                 catch (OperationCanceledException) { }
             }
+        }
+    }
+
+    private async Task Answer(NamedPipeServerStream pipe, Action<string> opened)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        patience.CancelAfter(Patience);
+        try
+        {
+            if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) return;
+            opened(link);
+            await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
+            // The answer is lost if the pipe closes before it's read. The caller hangs up once it has it.
+            _ = await pipe.ReadAsync(new byte[1], patience.Token);
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException)
+        {
+            // Whoever called has gone, or said nothing in time.
         }
     }
 
@@ -80,7 +104,8 @@ public sealed class LinkDoor : IDisposable
             using var patience = new CancellationTokenSource(Patience);
             await using var pipe = new NamedPipeClientStream(".", Name(storePath), PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await pipe.ConnectAsync(300, patience.Token);
+            // Only a Mugen that was started with a link waits here, and a busy window can take a moment.
+            await pipe.ConnectAsync(1000, patience.Token);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(link + "\n"), patience.Token);
             return await pipe.ReadAsync(new byte[1], patience.Token) == 1;
         }
