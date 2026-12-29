@@ -4,7 +4,7 @@
 //! an app only draws. Nothing is loaded and nothing runs: what can't be drawn says why, and the app
 //! goes on showing its text.
 
-mod flow;
+pub(crate) mod flow;
 mod sequence;
 mod snippet;
 mod table;

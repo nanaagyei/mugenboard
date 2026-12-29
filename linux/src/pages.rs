@@ -64,6 +64,9 @@ pub fn build(app: &A) {
             let bar = bar("tag", "Labels", s.labels.len(), vec![add.upcast()]);
             shell(&page, app, p, "tag", "Labels", Some(bar), labels(app, &s))
         }
+        (View::Dependencies, Some(p)) => {
+            shell(&page, app, p, "link", "Dependencies", None, crate::dependencies::page(app, &p.id).upcast())
+        }
         (View::Activity, Some(p)) => {
             let bar = ui::hbox(10);
             bar.add_css_class("ob-page-head");

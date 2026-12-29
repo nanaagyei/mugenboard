@@ -88,6 +88,7 @@ static KINDS: [Kind; 11] = [
             "due_date",
             "repeat_rule",
             "repeat_source",
+            "map_position",
             "repeat_anchor",
             "completed_at",
             "commit_id",

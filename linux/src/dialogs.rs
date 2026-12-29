@@ -1173,7 +1173,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 28] = [
+            let commands: [Command; 29] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Quick Add", "Ctrl Alt N", quick::show),
@@ -1192,6 +1192,7 @@ pub fn palette(app: &A) {
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
+                ("Dependencies", "Ctrl 6", |a| a.go(View::Dependencies)),
                 ("Show inbox", "Ctrl Shift B", |a| a.show_inbox()),
                 ("Show activity", "Ctrl Shift R", |a| a.show_activity()),
                 ("Save view…", "Ctrl Shift V", crate::views::save),

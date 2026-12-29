@@ -1015,3 +1015,20 @@ fn different_offline_days_keep_one_open_occurrence() {
     }
     assert_eq!(board(&a, &p.id), board(&b, &p.id));
 }
+
+#[test]
+fn map_moves_travel_as_one_field_and_tidy_clears_them() {
+    let (a, b, p) = pair();
+    let t = a.tasks(p.id.clone()).unwrap().remove(0);
+    let step = |s: &ProjectStore, op: &str| s.dependencies(p.id.clone(), op.into(), 0., 0., 900., 700.).unwrap();
+    step(&a, "move-right");
+    std::thread::sleep(std::time::Duration::from_millis(4));
+    step(&b, "move-down");
+    let wanted = b.task(t.id.clone()).unwrap().unwrap().map_position.unwrap();
+    send(&b, &a, &p.id, 1000);
+    send(&a, &b, &p.id, 1000);
+    assert_eq!(a.task(t.id.clone()).unwrap().unwrap().map_position, Some(wanted));
+    step(&a, "tidy");
+    send(&a, &b, &p.id, 1000);
+    assert_eq!(b.task(t.id).unwrap().unwrap().map_position, None);
+}

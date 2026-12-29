@@ -329,3 +329,7 @@ public static class Json
 }
 
 public sealed record RepeatChoice(string Title, string? Rule);
+
+public sealed record CanvasBox(string Id, string Caption, string Title, double X, double Y, bool Selected, bool Highlighted, bool Dim);
+public sealed record CanvasLine(double X, double Y, double EndX, double EndY, bool Highlighted, bool Directed);
+public sealed record CanvasFrame(List<CanvasBox> Boxes, List<CanvasLine> Lines, double Zoom, string SelectedId, string Message, string Text, List<string> Removals);

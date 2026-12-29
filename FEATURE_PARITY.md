@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (171 feature rows; a cell's first
+Counts generated mechanically from the tables below (172 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 145 | 11 | 15 | 171 |
-| Windows | 141 | 22 | 8 | 171 |
-| Linux | 82 | 56 | 33 | 171 |
+| macOS | 146 | 11 | 15 | 172 |
+| Windows | 142 | 22 | 8 | 172 |
+| Linux | 83 | 56 | 33 | 172 |
 
 Headline gaps:
 
@@ -116,6 +116,7 @@ Headline gaps:
 | Title/notes autosave with dirty indicator | ✅ 2s pause, Return, blur, or ✓ | ✅ 2s pause, ✓ buttons, Return, blur | ◐ Return or focus-leave only (title, notes, due); no ✓, no timer |
 | Status/Type/Priority/Module editing in panel | ✅ status moves task to top of lane | ✅ status moves task to top of lane | ✅ status moves task to end of lane |
 | Labels editor in panel | ✅ chips + "+" toggle menu | ✅ chips + toggle menu | ✅ checkboxes, saved when popover closes |
+| Dependencies | ✅ Move cards, edit links, highlight longest open chain and copy Mermaid | ✅ same | ✅ same |
 | Due date editing | ✅ calendar picker with Today / No Due Date in panel; quick presets in sheet | ✅ calendar, Today and clear in panel; presets in sheet | ◐ calendar with Today, Clear and keyboard entry in the panel, no sheet presets |
 | Repeating tasks | ✅ Repeat in the panel and form, card mark | ✅ same | ✅ same |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |

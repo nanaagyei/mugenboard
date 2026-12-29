@@ -581,6 +581,14 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "subtasks" => to_json(store.subtasks(a.get("task_id")?)),
         "open_subtasks" => to_json(store.open_subtasks(a.get("task_id")?)),
         "close_subtasks" => to_json(store.close_subtasks(a.get("task_id")?)),
+        "dependencies" => to_json(store.dependencies(
+            a.get("project_id")?,
+            a.get("action")?,
+            a.get("x")?,
+            a.get("y")?,
+            a.get("width")?,
+            a.get("height")?,
+        )),
         "repeat_choices" => to_json(Ok(crate::repeat::repeat_choices(a.optional("current")?))),
         "open_steps" => to_json(Ok(crate::checklist::open_steps(a.get("notes")?))),
         "subtask_from_step" => to_json(store.subtask_from_step(

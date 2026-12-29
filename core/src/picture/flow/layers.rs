@@ -8,7 +8,7 @@ const ITEM_GAP: f64 = 26.0;
 /// Items and the places where edges pass a layer. More would be slow to draw while typing.
 const MAX_CELLS: usize = 2_000;
 
-pub(super) struct Edge {
+pub(crate) struct Edge {
     pub from: usize,
     pub to: usize,
     /// The main and cross size of its words.
@@ -16,9 +16,9 @@ pub(super) struct Edge {
 }
 
 /// Where an edge bends, from its start, and the middle of its words.
-pub(super) type Bends = (Vec<(f64, f64)>, Option<(f64, f64)>);
+pub(crate) type Bends = (Vec<(f64, f64)>, Option<(f64, f64)>);
 
-pub(super) struct Layers {
+pub(crate) struct Layers {
     pub size: (f64, f64),
     pub middles: Vec<(f64, f64)>,
     pub bends: Vec<Bends>,
@@ -34,7 +34,7 @@ struct Cell {
     after: Vec<usize>,
 }
 
-pub(super) fn layers(sizes: &[(f64, f64)], edges: &[Edge]) -> Result<Layers, String> {
+pub(crate) fn layers(sizes: &[(f64, f64)], edges: &[Edge]) -> Result<Layers, String> {
     let count = sizes.len();
     let is_back = back_edges(count, edges);
     let ends = |at: usize| {

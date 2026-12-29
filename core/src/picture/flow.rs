@@ -1,7 +1,7 @@
 //! `flowchart` and `graph`: read into nodes, groups, and edges, then laid out in layers. A group is
 //! laid out by itself and takes part in its parent as one box, so an edge into it runs to the node.
 
-mod layers;
+pub(crate) mod layers;
 mod read;
 
 use super::{

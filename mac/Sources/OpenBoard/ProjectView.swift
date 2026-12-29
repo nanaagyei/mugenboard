@@ -17,6 +17,7 @@ struct ProjectView: View {
                 case .workItems: WorkItemsView(model: model)
                 case .modules: ModulesView(model: model)
                 case .labels: LabelsView(model: model)
+                case .dependencies: DependencyView(model: model, project: project).id(project.id)
                 case .activity: ActivityPage(model: model)
                 }
             }
@@ -177,6 +178,7 @@ private struct TabActions: View {
         case .modules:
             Button("New Module") { model.isCreatingModule = true }
                 .glassButton(prominent: true)
+        case .dependencies: EmptyView()
         case .activity:
             ActivityPersonMenu(model: model, project: project)
         case .labels:

@@ -18,11 +18,11 @@ public sealed record Destination(string? ProjectId, bool IsAgents = false, bool 
 }
 
 /// Activity shows only for a project with others in it (`AppModel.HasActivity`).
-public enum ProjectTab { Overview, WorkItems, Modules, Labels, Activity }
+public enum ProjectTab { Overview, WorkItems, Modules, Labels, Activity, Dependencies }
 
 public static class ProjectTabs
 {
-    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Activity };
+    public static readonly ProjectTab[] All = { ProjectTab.Overview, ProjectTab.WorkItems, ProjectTab.Modules, ProjectTab.Labels, ProjectTab.Activity, ProjectTab.Dependencies };
 
     public static string Title(this ProjectTab tab) => tab switch
     {
@@ -30,6 +30,7 @@ public static class ProjectTabs
         ProjectTab.WorkItems => "Board",
         ProjectTab.Modules => "Modules",
         ProjectTab.Activity => "Activity",
+        ProjectTab.Dependencies => "Dependencies",
         _ => "Labels",
     };
 
@@ -39,6 +40,7 @@ public static class ProjectTabs
         ProjectTab.WorkItems => "",
         ProjectTab.Modules => "",
         ProjectTab.Activity => "\uE81C",
+        ProjectTab.Dependencies => "\uE71B",
         _ => "",
     };
 }
