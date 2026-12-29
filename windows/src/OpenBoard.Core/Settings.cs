@@ -20,6 +20,7 @@ public static class SettingKey
     /// Whether Mugen opens `mugen://` links.
     public const string OpensLinks = "opensLinks";
     public const string NotifiesInbox = "notifiesInbox";
+    public const string QuickAddShortcut = "quickAddShortcut";
     public const string ShowSubtasks = "showSubtasks";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
@@ -129,6 +130,7 @@ public sealed class AppSettings
         [SettingKey.ShowAssignee] = true,
         [SettingKey.OpensLinks] = true,
         [SettingKey.NotifiesInbox] = true,
+        [SettingKey.QuickAddShortcut] = "off",
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.ShowSubtasks] = true,
         [SettingKey.DoneDisplay] = "expanded",
@@ -410,6 +412,13 @@ public static class SettingTitles
     public static string Title(this CardStyle value) => value == CardStyle.Solid ? "Solid" : "Acrylic";
     public static string Title(this FullScreenFrame value) => value == FullScreenFrame.Hide ? "Hide frame" : "Keep frame";
     public static string Title(this NewTaskPosition value) => value == NewTaskPosition.Top ? "Top of the lane" : "Bottom of the lane";
+    public static string Title(this QuickAddShortcut value) => value switch
+    {
+        QuickAddShortcut.CtrlShiftSpace => "Ctrl+Shift+Space",
+        QuickAddShortcut.CtrlAltSpace => "Ctrl+Alt+Space",
+        QuickAddShortcut.CtrlAltT => "Ctrl+Alt+T",
+        _ => "Off",
+    };
     public static string Title(this ThemeTint value) => value switch { ThemeTint.Sidebar => "Sidebar only", ThemeTint.Off => "Off", _ => "Sidebar and window" };
     public static string Title(this AppIconLook value) => value == AppIconLook.Dark ? "Dark" : "Light";
     public static string Title(this AppIconStyle value) => value switch
