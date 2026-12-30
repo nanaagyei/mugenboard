@@ -370,7 +370,7 @@ public class SharingTests
         {
             Assert.False(await LinkDoor.Send(model.StorePath, "https://example.com"));
             Assert.False(await LinkDoor.Send(model.StorePath + "2", "mugen://join#1"));
-            foreach (var link in new[] { "mugen://join#1", "MUGEN://join#é" })
+            foreach (var link in new[] { "mugen://join#1", "MUGEN://join#é", LinkDoor.Show })
             {
                 Assert.True(await LinkDoor.Send(model.StorePath, link));
                 Assert.Equal(link, await opened.Reader.ReadAsync());
