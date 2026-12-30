@@ -19,6 +19,8 @@ use crate::store::ProjectStore;
 
 /// How long an agent has to put its things in order once it's asked to end.
 const TIME_TO_END: Duration = Duration::from_secs(5);
+/// How often a run says it's still open.
+const SEEN_EVERY: Duration = Duration::from_secs(60);
 
 /// A brief that stands in a file while its agent runs, and how the agent is told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +141,7 @@ impl Launch {
             return Err(failed(error));
         }
         let mut asked: Option<Instant> = None;
+        let mut seen = Instant::now();
         #[cfg(unix)]
         let mut family = Family::default();
         loop {
@@ -172,7 +175,18 @@ impl Launch {
                 Some(at) if at.elapsed() > TIME_TO_END => child.kill()?,
                 _ => {}
             }
+            if seen.elapsed() > SEEN_EVERY {
+                seen = Instant::now();
+                self.say_seen();
+            }
             std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// Its time so far. A store that is busy hears of it a minute later.
+    fn say_seen(&self) {
+        if let Some(Ok(store)) = self.store.clone().map(ProjectStore::open) {
+            let _ = crate::usage::run_seen(&store, &self.run, crate::db::now_millis());
         }
     }
 

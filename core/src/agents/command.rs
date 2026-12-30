@@ -22,6 +22,7 @@ const USAGE: &str = "mugen agents [--again] | default NAME|none [--project WEB] 
                      accept ID [--commit MESSAGE] | ask ID COMMENT | discard ID --yes | \
                      queue [add ID… | add KEY --module NAME | remove ID | move ID PLACE | go | pause | stop | \
                      limits [--at-once N] [--minutes N] [--tries N]] | serve | \
+                     usage [--week YYYY-MM-DD] | limits [--tokens N|none] [--hours N|none] | \
                      finish ID --agent NAME --claim KEY [--summary TEXT]";
 
 /// `mugen agents open FILE`, in the terminal the app opened. The file says which store it's for.
@@ -60,6 +61,24 @@ pub fn run(store: &Arc<ProjectStore>, args: &[String]) -> Result<Value, CoreErro
             require_terminal()?;
             hub.start_here(&planned(store, &hub, id, options)?)?;
             Ok(Value::Null)
+        }
+        ["usage"] => Ok(json!(store.agent_usage(None)?)),
+        ["usage", "--week", day] => Ok(json!(store.agent_usage(Some(day.into()))?)),
+        ["limits", ref options @ ..] => {
+            let mut limits = store.agent_usage(None)?.limits;
+            for pair in options.chunks(2) {
+                match *pair {
+                    ["--tokens", value] => limits.tokens = limit(value)?,
+                    ["--hours", value] => limits.hours = limit(value)?,
+                    _ => return Err(CoreError::invalid(format!("Use: {USAGE}"))),
+                }
+            }
+            // An agent must not raise the limit it works under.
+            if !options.is_empty() {
+                require_terminal()?;
+                store.set_agent_usage_limits(limits)?;
+            }
+            Ok(json!(limits))
         }
         ["runs"] => shown(store, hub.runs(None)?),
         ["runs", id] => shown(store, hub.runs(Some(task_by_key(store, id)?.1.id))?),
@@ -196,6 +215,14 @@ fn shown(store: &ProjectStore, runs: Vec<AgentRun>) -> Result<Value, CoreError> 
         shown.push(value);
     }
     Ok(Value::Array(shown))
+}
+
+/// A number, or `none` for no limit.
+fn limit(word: &str) -> Result<Option<i64>, CoreError> {
+    match word {
+        "none" => Ok(None),
+        _ => word.parse().map(Some).map_err(|_| CoreError::invalid(format!("'{word}' isn't a number or none."))),
+    }
 }
 
 /// The queue with the ids people use for their tasks.

@@ -361,6 +361,12 @@ pub(super) fn step(store: &ProjectStore, desk: &impl Desk) -> Result<(), CoreErr
     if all.is_empty() {
         return Ok(());
     }
+    // Those at work finish within their own time.
+    if is_going(store)?
+        && let Some(why) = crate::usage::queue_limit(store, desk.now())?
+    {
+        pause(store, &why)?;
+    }
     let limits = limits(store)?;
     let runs = newest(desk)?;
     for line in all {

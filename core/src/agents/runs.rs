@@ -66,6 +66,9 @@ pub struct AgentRun {
     pub can_resume: bool,
     /// How the project's checks went, once it says it's finished.
     pub checks: AgentCheckSummary,
+    /// How long its program was open, the time it waited for the person included. Nothing for a run
+    /// from before this was counted.
+    pub minutes: Option<i64>,
 }
 
 /// A run as written down.
@@ -161,7 +164,7 @@ pub(super) fn put_back(store: &ProjectStore, run: &Kept) -> Result<(), CoreError
 pub(super) fn opened(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
     let now = db::now_millis();
     store.connection().execute("UPDATE agent_run SET opened_at = ?2 WHERE id = ?1", params![id, now])?;
-    Ok(())
+    crate::usage::run_opened(store, id, now)
 }
 
 /// The program ended. `problem` is kept unless the agent said something itself.
@@ -172,7 +175,7 @@ pub(super) fn ended(store: &ProjectStore, id: &str, code: Option<i32>, problem: 
          WHERE id = ?1",
         params![id, db::now_millis(), code, problem],
     )?;
-    Ok(())
+    crate::usage::run_seen(store, id, db::now_millis())
 }
 
 pub(super) fn stopped(store: &ProjectStore, id: &str) -> Result<(), CoreError> {
@@ -242,6 +245,7 @@ pub(super) fn list(store: &ProjectStore, task_id: Option<&str>) -> Result<Vec<Ag
             }
             _ => AgentCheckSummary::None,
         };
+        let minutes = crate::usage::run_minutes(&connection, &run.id)?;
         let is_over = !is_running && !matches!(state, Starting | Done);
         runs.push(AgentRun {
             needs_you: is_newest && matches!(state, Waiting | Review | Failed | Lost),
@@ -262,6 +266,7 @@ pub(super) fn list(store: &ProjectStore, task_id: Option<&str>) -> Result<Vec<Ag
             note,
             is_running,
             checks,
+            minutes,
         });
     }
     if task_id.is_none() {

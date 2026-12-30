@@ -36,6 +36,7 @@ pub mod share;
 mod store;
 mod transfer;
 pub mod updates;
+pub mod usage;
 pub mod views;
 pub mod worktree;
 

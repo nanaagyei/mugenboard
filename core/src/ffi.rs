@@ -120,6 +120,9 @@ impl Core {
             "ai_plan_add" => to_json(self.store.add_plan(a.get("token")?, a.get("rows")?)),
             "ai_plan_undo" => to_json(self.store.undo_plan(a.get("token")?).map(|()| true)),
             "ai_providers" => to_json(self.store.ai_providers()),
+            "ai_usage" => to_json(self.store.agent_usage(a.optional("day")?)),
+            "ai_usage_limits" => to_json(self.store.set_agent_usage_limits(a.get("limits")?).map(|()| true)),
+            "ai_usage_to_tell" => to_json(self.store.agent_usage_to_tell()),
             "ai_test" => to_json(self.store.ai_models(a.get("name")?, a.get("key")?, &job.stop)),
             "ai_add" => to_json(self.store.ai_save(a.get("name")?, a.get("key")?, a.get("model")?, &job.stop)),
             "ai_select" => to_json(self.store.ai_select(a.get("id")?, a.get("remove")?).map(|()| true)),
@@ -1317,6 +1320,17 @@ mod tests {
         // Windows doesn't remove a file that is still open, or one of Git's read-only ones.
         drop((ama, ben));
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn usage_and_its_limits_go_over_the_bridge() {
+        let h = StoreHandle::open(IN_MEMORY.to_owned()).unwrap();
+        assert_eq!(h.call("ai_usage_limits", &json!({"limits":{"tokens":5000,"hours":null}}))["ok"], json!(true));
+        let week = h.call("ai_usage", &json!({"day":"2026-12-30"}))["ok"].clone();
+        assert_eq!((&week["week"], &week["limits"]["tokens"]), (&json!("2026-12-28"), &json!(5000)));
+        assert_eq!(week["token_words"], "0 of 5,000 tokens for planning helpers");
+        assert!(h.call("ai_usage_limits", &json!({"limits":{"tokens":1}})).get("error").is_some());
+        assert_eq!(h.call("ai_usage_to_tell", &json!({}))["ok"], json!([]));
     }
 
     #[test]
