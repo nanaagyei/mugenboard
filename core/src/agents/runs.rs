@@ -66,8 +66,8 @@ pub struct AgentRun {
     pub can_resume: bool,
     /// How the project's checks went, once it says it's finished.
     pub checks: AgentCheckSummary,
-    /// How long its program was open, the time it waited for the person included. Nothing for a run
-    /// from before this was counted.
+    /// How long its program was open, the time it waited for the person included. Nothing while
+    /// it is open, and for a run from before this was counted.
     pub minutes: Option<i64>,
 }
 
@@ -245,7 +245,7 @@ pub(super) fn list(store: &ProjectStore, task_id: Option<&str>) -> Result<Vec<Ag
             }
             _ => AgentCheckSummary::None,
         };
-        let minutes = crate::usage::run_minutes(&connection, &run.id)?;
+        let minutes = if is_running { None } else { crate::usage::run_minutes(&connection, &run.id)? };
         let is_over = !is_running && !matches!(state, Starting | Done);
         runs.push(AgentRun {
             needs_you: is_newest && matches!(state, Waiting | Review | Failed | Lost),

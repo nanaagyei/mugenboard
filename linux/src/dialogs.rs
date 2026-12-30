@@ -1175,7 +1175,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 30] = [
+            let commands: [Command; 31] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Quick Add", "Ctrl Alt N", quick::show),
@@ -1202,6 +1202,7 @@ pub fn palette(app: &A) {
                 ("Review the agent’s work", "Ctrl Shift Y", review::show_selected),
                 ("Add to the agents’ queue…", "Ctrl Shift Q", crate::queue::add_selected),
                 ("Start or pause the agents’ queue", "", crate::queue::go_or_pause),
+                ("Weekly limits…", "Ctrl Shift L", crate::usage::set_limits),
                 ("Show as Kanban", "", |a| a.set_list(false)),
                 ("Show as List", "", |a| a.set_list(true)),
                 ("Hide or show the sidebar", "Ctrl S", |a| a.toggle_sidebar()),

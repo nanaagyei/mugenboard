@@ -9,6 +9,7 @@ use gtk::{gio, glib};
 use gtk4 as gtk;
 use openboard_core::agents::{AgentCheckSummary, AgentFileChange, AgentHub, AgentRun, AgentRunState};
 use openboard_core::picture::note_gist;
+use openboard_core::usage::duration_words;
 use openboard_core::{CoreError, ProjectStore, TaskItem};
 
 use crate::panel::github::open_folder;
@@ -285,6 +286,10 @@ pub fn tab(app: &A, runs: &[AgentRun]) -> gtk::Widget {
             when = format!("{when}, ran {took}");
         }
         card.append(&ui::wrapped(&when, "dim small", 44));
+        if let Some(minutes) = run.minutes {
+            let open = format!("Open for {} in all. Tokens not reported.", duration_words(minutes));
+            card.append(&ui::wrapped(&open, "dim small", 44));
+        }
         let branch = ui::lbl(&run.branch, "small");
         branch.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         branch.set_tooltip_text(Some(&run.branch));
@@ -320,6 +325,7 @@ pub fn page(app: &A, s: &State) -> gtk::Widget {
     title.append(&ui::lbl("Agents you started on this computer. Nobody else sees this list.", "dim"));
     body.append(&title);
     body.append(&crate::queue::block(app, s));
+    body.append(&crate::usage::block(app, s.compact));
     let (waiting, working, earlier) =
         (pages::block("alert", "Waiting for you"), pages::block("spark", "At work"), pages::block("clock", "Earlier"));
     let mut counts = [0; 3];

@@ -141,6 +141,9 @@ fn show(app: &A, project: &str, preview: PlanPreview) {
     });
     let status = ui::wrapped(&preview.warning, "dim", 52);
     body.append(&status);
+    if !preview.usage.is_empty() {
+        body.append(&ui::wrapped(&preview.usage, "dim small", 52));
+    }
     let copy = read.clone();
     let weak = window.downgrade();
     body.append(&ui::text_button("Copy Selected", "pill", move || {
