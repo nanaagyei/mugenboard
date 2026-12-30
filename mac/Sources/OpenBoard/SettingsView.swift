@@ -168,6 +168,7 @@ private struct GeneralSettings: View {
                 ForEach(NewTaskPosition.allCases) { Text($0.title).tag($0) }
             }
             .settingAnchor(.newTaskPosition)
+            if let model { QuickAddShortcutSettings(model: model) }
             Picker(SettingEntry.commitDestination.title, selection: $commitDestination) {
                 ForEach(CommitDestination.allCases) { Text($0.title).tag($0) }
             }

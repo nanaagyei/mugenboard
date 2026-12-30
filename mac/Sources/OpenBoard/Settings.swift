@@ -34,6 +34,7 @@ enum SettingKey {
     static let homeGroup = "homeGroup"
     static let lastProjectID = "lastProjectID"
     static let newTaskPosition = "newTaskPosition"
+    static let quickAddShortcut = "quickAddShortcut"
     static let confirmDeletes = "confirmDeletes"
     static let notifiesInbox = "notifiesInbox"
     static let automaticBackups = "automaticBackups"
@@ -83,6 +84,7 @@ enum SettingKey {
             tileColoring: TileColoring.type.rawValue,
             homeGroup: HomeGroup.time.rawValue,
             newTaskPosition: NewTaskPosition.bottom.rawValue,
+            quickAddShortcut: QuickAddShortcut.off.rawValue,
             confirmDeletes: true,
             notifiesInbox: true,
             automaticBackups: true,

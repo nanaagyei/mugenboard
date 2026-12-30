@@ -35,8 +35,8 @@ There is no account and no Mugen server: a board is a file you own.
   priority, labels, a module, a due date, attachments, and links to what blocks them.
 - **Home** gathers what is late, due this week, and in progress from every project.
 - **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
-- **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window on
-  Windows and Linux, and `mugen quick` on all three. **new**
+- **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window in
+  all three apps, and `mugen quick` in the command. **new**
 - **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
   diagrams, tables, and images right in the note. **new**
 - **Saved views** keep a filter under a name in the sidebar, for one project or all of them. **new**

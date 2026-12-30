@@ -30,8 +30,12 @@ final class QuickAdd {
     @ObservationIgnored private let store: ProjectStore
     @ObservationIgnored private var kept: [(start: Int, word: [UInt8])] = []
 
-    init(store: ProjectStore) {
+    /// Asked for with the shortcut from any app, not in Mugen.
+    let isFromAnyApp: Bool
+
+    init(store: ProjectStore, isFromAnyApp: Bool = false) {
         self.store = store
+        self.isFromAnyApp = isFromAnyApp
         read("")
     }
 
