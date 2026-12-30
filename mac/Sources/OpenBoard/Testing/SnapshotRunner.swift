@@ -29,7 +29,7 @@ enum SnapshotRunner {
 
         try? await Task.sleep(for: .milliseconds(300))
         logLights(window, "at launch")
-        probeKeys()
+        watchMainThread()
         if ProcessInfo.processInfo.environment["APP_DRAG_DROP_TEST"] == "1" {
             await checkDrops(model: model, window: window, output: output)
             NSApp.terminate(nil)
@@ -136,6 +136,15 @@ enum SnapshotRunner {
         await checkPanelNotesFill(model: model, window: window, output: output)
         await checkItemLinks(model: model, window: window, output: output)
         await checkSubtasks(model: model, window: window, output: output)
+        // DIAG, temporary: only the tip, then the subtasks once more, to see if it stands still each time.
+        let main = window
+        await openSettings()
+        await checkInfoTip(model: model, window: main, output: output)
+        NSApp.windows.first { $0 !== main && $0.isVisible && $0.canBecomeKey }?.close()
+        main.makeKeyAndOrderFront(nil)
+        log("DIAG the subtasks again")
+        await checkSubtasks(model: model, window: main, output: output)
+        exit(failures == 0 ? 0 : 1)
 
         await setUpConnectors(model: model, window: window, output: output)
         await captureGitHub(model: model, window: window, output: output)
@@ -1525,8 +1534,11 @@ enum SnapshotRunner {
     ) async {
         for (mode, appearance) in modes {
             NSApp.appearance = NSAppearance(named: appearance)
+            log("DIAG \(name(mode)): asks")
             present()
+            log("DIAG \(name(mode)): asked")
             try? await Task.sleep(for: .milliseconds(900))
+            log("DIAG \(name(mode)): waited")
             if let sheet = window.attachedSheet {
                 capture(sheet, to: output.appending(path: "\(name(mode)).png"))
             }

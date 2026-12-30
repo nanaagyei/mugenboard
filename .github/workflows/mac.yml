@@ -64,7 +64,7 @@ jobs:
       # By hand only: it opens the app and takes several minutes.
       - name: Take the pictures
         if: inputs.pictures
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: mac/tools/snap.sh
       - name: Keep the pictures
         if: always() && inputs.pictures

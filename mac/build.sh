@@ -127,7 +127,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
 # Symbols are only for debugging; nothing looks them up at run time. Dropping them halves the app.
-[[ $config == release ]] && /usr/bin/strip "$app/Contents/MacOS/$name"
+# DIAG, temporary: keeps the names for the samples. [[ $config == release ]] && /usr/bin/strip "$app/Contents/MacOS/$name"
 cp "$icon" "$app/Contents/Resources/AppIcon.icns"
 cp -R Resources/TilePictures "$app/Contents/Resources/"
 # The command agents use (`mugen help`; `openboard`, its first name, still works): a link to the app's own executable, which runs the

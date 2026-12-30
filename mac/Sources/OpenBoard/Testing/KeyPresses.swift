@@ -35,54 +35,51 @@ extension SnapshotRunner {
         )
     }
 
-    /// DIAG, temporary: which item of the real menus each kind of event matches. Nothing runs: it asks a copy.
-    static func probeKeys() {
-        final class Pressed: NSObject {
-            var titles: [String] = []
-            @objc func press(_ item: NSMenuItem) { titles.append(item.title) }
-        }
-        let pressed = Pressed()
-        let bar = NSMenu()
-        for top in NSApp.mainMenu?.items ?? [] {
-            top.submenu.map { $0.delegate?.menuNeedsUpdate?($0); $0.update() }
-            let (holder, menu) = (NSMenuItem(), NSMenu())
-            menu.autoenablesItems = false
-            for real in top.submenu?.items ?? [] where !real.keyEquivalent.isEmpty {
-                if "kjsn".contains(real.keyEquivalent.lowercased()) {
-                    log("DIAG item \(top.title) › \(real.title): '\(real.keyEquivalent)' mask \(real.keyEquivalentModifierMask.rawValue) enabled \(real.isEnabled)")
+    /// DIAG, temporary: when the main thread stands still, what it is doing, from `sample`.
+    static func watchMainThread() {
+        let alive = Beat()
+        let started = Date()
+        Thread.detachNewThread {
+            var told: Set<Int> = []
+            while true {
+                DispatchQueue.main.async { alive.touch() }
+                Thread.sleep(forTimeInterval: 1)
+                let still = alive.age
+                if still < 5 {
+                    if !told.isEmpty { say("DIAG the main thread goes on") }
+                    told = []
+                    continue
                 }
-                let item = NSMenuItem(title: real.title, action: #selector(Pressed.press), keyEquivalent: real.keyEquivalent)
-                item.keyEquivalentModifierMask = real.keyEquivalentModifierMask
-                item.target = pressed
-                item.isEnabled = real.isEnabled
-                menu.addItem(item)
-            }
-            holder.submenu = menu
-            bar.addItem(holder)
-        }
-        for key in ["k", "j", "s", "n"] {
-            for modifiers: NSEvent.ModifierFlags in [[.command], [.command, .shift]] {
-                let isShifted = modifiers.contains(.shift)
-                let typed = isShifted ? key.uppercased() : key
-                let code = UInt16(keyCodes[key] ?? 0)
-                func made(_ characters: String, _ code: UInt16) -> NSEvent? {
-                    NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: typed,
-                        isARepeat: false, keyCode: code)
-                }
-                let events = [
-                    ("before, code 0", made(typed, 0)), ("before, real code", made(typed, code)),
-                    ("small letter, real code", made(key, code)), ("keyboard", keyboardEvent(key, modifiers)),
-                ]
-                for (name, event) in events {
-                    guard let event else { log("DIAG \(name): no event"); continue }
-                    pressed.titles = []
-                    let handled = bar.performKeyEquivalent(with: event)
-                    log("DIAG \(isShifted ? "⇧" : "")⌘\(key) \(name) ('\(event.characters ?? "-")' '\(event.charactersIgnoringModifiers ?? "-")' \(event.keyCode)) -> \(handled) \(pressed.titles)")
+                for mark in [5, 60, 300] where Int(still) >= mark && !told.contains(mark) {
+                    told.insert(mark)
+                    say("DIAG main thread still for \(Int(still)) s, \(Int(Date().timeIntervalSince(started))) s after the start")
+                    let path = "/tmp/Mugen-shots/still-\(Int(Date().timeIntervalSince(started))).txt"
+                    let sampler = Process()
+                    sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+                    sampler.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "3", "-file", path]
+                    sampler.standardOutput = FileHandle.nullDevice
+                    sampler.standardError = FileHandle.nullDevice
+                    try? sampler.run()
+                    sampler.waitUntilExit()
+                    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? "no sample"
+                    for line in text.split(separator: "\n").drop(while: { !$0.contains("Call graph") }).prefix(110) {
+                        say("DIAG | " + line.prefix(260))
+                    }
                 }
             }
         }
     }
+
+    nonisolated private static func say(_ line: String) {
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+    }
+}
+
+/// DIAG, temporary: when the main thread last answered.
+nonisolated private final class Beat: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date()
+    var age: TimeInterval { lock.withLock { Date().timeIntervalSince(last) } }
+    func touch() { lock.withLock { last = Date() } }
 }
 #endif
