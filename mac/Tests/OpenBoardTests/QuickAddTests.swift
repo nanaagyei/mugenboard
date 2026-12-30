@@ -46,10 +46,10 @@ final class QuickAddTests: XCTestCase {
     /// Swift finds "é" and "e" with an accent after it equal, but they aren't equally long in the core.
     @MainActor func testAnAccentWrittenTheOtherWayIsReadAgain() throws {
         let quick = QuickAdd(store: try board())
-        quick.read("Caf\u{E9} today #WEB")
+        quick.read("\u{E9} today #WEB")
         try keep("today", in: quick)
         XCTAssertEqual(words(quick), ["#WEB"])
-        quick.read("Cafe\u{301} today #WEB")
+        quick.read("e\u{301} today #WEB")
         XCTAssertEqual(words(quick), ["today", "#WEB"])
     }
 
