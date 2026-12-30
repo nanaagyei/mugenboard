@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (175 feature rows; a cell's first
+Counts generated mechanically from the tables below (176 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 149 | 11 | 15 | 175 |
-| Windows | 146 | 22 | 7 | 175 |
-| Linux | 86 | 56 | 33 | 175 |
+| macOS | 149 | 12 | 15 | 176 |
+| Windows | 147 | 22 | 7 | 176 |
+| Linux | 87 | 56 | 33 | 176 |
 
 Headline gaps:
 
@@ -122,6 +122,7 @@ Headline gaps:
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create, 640px edit; labels; calendar for the due date, a wrong date is marked in place; no commit field; create-then-update in two steps, always at the lane end |
 | Quick Add with project, priority, labels and date chips | ❌ | ✅ Ctrl+Shift+Space, and a shortcut from any app (off until chosen in Settings) | ◐ Ctrl+Alt+N in the app, no global shortcut |
+| New tasks take the board's filters (module, label, person, type, priority) | ✅ sheet and inline field; Home's quick add takes its type and priority filters | ✅ sheet and inline field | ✅ form and inline field |
 | "Create more" (keep entering tasks) | ✅ | ✅ | ❌ |
 | Copy task ID | ✅ panel, menus (⌥⌘C for full commit hash) | ✅ panel and card menu | ✅ click the ID in the panel or use the card and row context menus |
 | Delete task with optional confirmation | ✅ setting "Ask before deleting" | ✅ same setting | ◐ always confirms; no setting |
@@ -133,7 +134,7 @@ Headline gaps:
 | Live Preview: caret line raw, other lines formatted | ✅ all lines formatted when unfocused | ◐ caret-aware formatting plus optional live preview below the editor | ✅ marks hidden off the caret line |
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
 | Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ✅ click the marker in the task panel or new-item editor |
-| Clickable links | ✅ in the editor (`.link` attribute, AppKit's own link click; no custom handler) | ◐ preview surface only; http/https/mailto only; notes Link uses an inline field (Ctrl+Shift+K) | ✅ Ctrl+click Markdown links and bare web addresses in the editor (HTTP and HTTPS only) |
+| Clickable links | ◐ `[text](url)` links in the editor, http/https/mailto only; bare web addresses aren't links | ◐ preview surface only; http/https/mailto only; notes Link uses an inline field (Ctrl+Shift+K) | ✅ Ctrl+click Markdown links and bare web addresses in the editor (HTTP and HTTPS only) |
 | Note images | ✅ drawn in the editor from local `attachments/` files; paste, or Insert › Image…; click the button to open the file | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ◐ drawn in the editor from local `attachments/` files; Insert › Image…; no paste from the clipboard |
 | Diagrams (Mermaid flowchart, sequence) and tables drawn in notes | ✅ in place of their text, below it while the caret is in it; opens larger in a popover | ❌ shows the text | ✅ in place of their text, below it while the caret is in it; opens larger in a window |
 | Insert menu for code, diagrams, tables, lists | ✅ beside the notes, and Task › Insert in Notes (⌃⌥⌘C, F, Q, T, X, L, H, U) | ◐ Link and Image buttons only | ✅ beside the notes (Ctrl+Alt+C, F, Q, T, X, L, H, U) |
@@ -195,7 +196,7 @@ Headline gaps:
 | Internal links blocks/relates/evidence in GUI | ✅ Add Link sheet (⌘L; search by id or words; blocks, blocked by, relates), Links section, badges, open target, http evidence, remove | ✅ Add Link dialog (Ctrl+L), badges, open target, launch http evidence, remove | ◐ Links in the task panel with state, open target; Links dialog (Ctrl+L) with search by id or words, remove; evidence copy only |
 | Blocked chip on board (unfinished blocker) | ✅ board cards only | ✅ board cards and list rows | ✅ board cards and list rows |
 | "Ready to start" notice when the last blocker is done | ✅ bar at the bottom of the window, with Open | ❌ | ✅ bar at the bottom of the window, with Open |
-| Outside (connector) links shown on a task | ✅ read-only chips; click opens URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
+| Outside (connector) links shown on a task | ✅ read-only chips; click opens an HTTP(S) URL (disabled without one), copy ID/URL | ✅ read-only chips; click opens an HTTP(S) URL (copies the ID without one), copy ID/URL | ✅ read-only references, copy ID and open or copy HTTP(S) URLs |
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy |
 | Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ✅ Project Settings › GitHub, Ctrl+Alt+G: search, tick issues, filter by label | ✅ Project Settings › GitHub: search, tick issues, filter by label |

@@ -821,7 +821,7 @@ struct TaskGitHubSection: View {
     }
 
     private func page(_ text: String, _ address: String) -> some View {
-        Button { if let url = URL(string: address) { NSWorkspace.shared.open(url) } } label: {
+        Button { if let url = WebLink.url(address) { NSWorkspace.shared.open(url) } } label: {
             Label { Text(verbatim: text) } icon: { Image(systemName: "arrow.up.right.square") }
         }
         .glassButton()

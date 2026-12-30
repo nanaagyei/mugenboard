@@ -271,7 +271,7 @@ private struct ConnectorRow: View {
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: connector.folder)])
                 }
-                if !connector.homepage.isEmpty, let url = URL(string: connector.homepage) {
+                if let url = WebLink.url(connector.homepage) {
                     Button("Open Homepage") { NSWorkspace.shared.open(url) }
                 }
                 Divider()

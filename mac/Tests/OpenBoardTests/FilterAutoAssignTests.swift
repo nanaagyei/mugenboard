@@ -58,6 +58,59 @@ final class FilterAutoAssignTests: XCTestCase {
         XCTAssertNil(draft.moduleID)
     }
 
+    @MainActor func testNewItemsTakeTheTypeAndPriorityFilters() throws {
+        let (model, _, otherProject, todo, _, _, _, cleanup) = try makeModel()
+        defer { cleanup() }
+
+        model.kindFilter = [.bug]
+        model.priorityFilter = [.urgent]
+        model.beginNewTask(in: todo)
+        var draft = try XCTUnwrap(model.taskDraft)
+        XCTAssertEqual(draft.kind, .bug)
+        XCTAssertEqual(draft.priority, .urgent)
+        draft.title = "Sheet"
+        XCTAssertTrue(model.create(draft))
+        XCTAssertTrue(model.addTask(titled: "Inline", in: todo))
+        for title in ["Sheet", "Inline"] {
+            let created = try XCTUnwrap(model.tasks.first { $0.title == title })
+            XCTAssertTrue(model.matchesFilters(created), title)
+        }
+
+        // Several: the first of the menu, unless what a new item has anyway passes.
+        model.kindFilter = [.bug, .feature]
+        model.priorityFilter = [.low, .noPriority]
+        XCTAssertTrue(model.addTask(titled: "Several", in: todo))
+        let several = try XCTUnwrap(model.tasks.first { $0.title == "Several" })
+        XCTAssertEqual(several.kind, .feature)
+        XCTAssertEqual(several.priority, .noPriority)
+
+        let otherTodo = try XCTUnwrap(model.lanes(forProject: otherProject.id).first { $0.status == .todo })
+        XCTAssertTrue(model.addTask(titled: "Other", in: otherTodo))
+        let other = try XCTUnwrap(model.store.tasks(projectId: otherProject.id).first { $0.title == "Other" })
+        XCTAssertEqual(other.kind, .task)
+        XCTAssertEqual(other.priority, .noPriority)
+    }
+
+    @MainActor func testHomeItemsTakeHomesFilters() throws {
+        let (model, project, _, _, _, _, _, cleanup) = try makeModel()
+        defer { cleanup() }
+
+        model.destination = .home
+        model.homeFilter.kinds = [.bug]
+        model.homeFilter.onlyImportant = true
+        XCTAssertTrue(model.quickAdd("Quick", toProject: project.id, due: nil))
+        let quick = try XCTUnwrap(model.store.tasks(projectId: project.id).first { $0.title == "Quick" })
+        XCTAssertTrue(model.homeFilter.matches(quick, blocked: []))
+        model.beginNewTask(inProject: project.id)
+        XCTAssertEqual(model.taskDraft?.kind, .bug)
+        XCTAssertEqual(model.taskDraft?.priority, .high)
+
+        model.homeFilter = HomeFilter()
+        model.beginNewTask(inProject: project.id)
+        XCTAssertEqual(model.taskDraft?.kind, .task)
+        XCTAssertEqual(model.taskDraft?.priority, .noPriority)
+    }
+
     @MainActor func testInlineAddTaskAppliesActiveFiltersOnlyForSelectedProject() throws {
         let (model, _, otherProject, todo, bug, design, launch, cleanup) = try makeModel()
         defer { cleanup() }

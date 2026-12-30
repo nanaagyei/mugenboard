@@ -1482,9 +1482,19 @@ public sealed partial class AppModel : INotifyPropertyChanged
             var validLabelIds = Labels.Select(label => label.Id).ToHashSet();
             draft.LabelIds = LabelFilter.Where(validLabelIds.Contains).ToHashSet();
             draft.AssigneeId = FilteredAssignee(projectId);
+            draft.Kind = NewKind;
+            draft.Priority = NewPriority;
         }
         TaskDraft = draft;
     }
+
+    // What a new work item starts with where filters are on, so it doesn't drop out of view: what a new item
+    // has anyway when that passes, else the first that does, in the menus' order.
+    private TaskKind NewKind =>
+        KindFilter.Count == 0 || KindFilter.Contains(TaskKind.Task) ? TaskKind.Task : Names.Kinds.First(KindFilter.Contains);
+
+    private Priority NewPriority =>
+        PriorityFilter.Count == 0 || PriorityFilter.Contains(Priority.None) ? Priority.None : PriorityFilter.Max();
 
     public void BeginTaskFromLane(Lane lane, bool openDetails)
     {
@@ -1556,10 +1566,9 @@ public sealed partial class AppModel : INotifyPropertyChanged
         if (Attempt(() => Store.CreateTask(lane.Id, title, atTop)) is not { } task) return false;
         if (lane.ProjectId == SelectedProject?.Id)
         {
-            if (ModuleFilter is { } module && Modules.Any(item => item.Id == module))
-            {
-                if (Attempt(() => Store.UpdateTask(task with { ModuleId = module })) is { } updated) task = updated;
-            }
+            var module = Modules.Any(item => item.Id == ModuleFilter) ? ModuleFilter : task.ModuleId;
+            var filtered = task with { ModuleId = module, Kind = NewKind, Priority = NewPriority };
+            if (filtered != task && Attempt(() => Store.UpdateTask(filtered)) is { } updated) task = updated;
             var validLabelIds = Labels.Select(label => label.Id).ToHashSet();
             var filteredLabels = LabelFilter.Where(validLabelIds.Contains).ToList();
             if (filteredLabels.Count > 0)
