@@ -370,7 +370,7 @@ public class SharingTests
         {
             Assert.False(await LinkDoor.Send(model.StorePath, "https://example.com"));
             Assert.False(await LinkDoor.Send(model.StorePath + "2", "mugen://join#1"));
-            foreach (var link in new[] { "mugen://join#1", "MUGEN://join#é" })
+            foreach (var link in new[] { "mugen://join#1", "MUGEN://join#é", LinkDoor.Show })
             {
                 Assert.True(await LinkDoor.Send(model.StorePath, link));
                 Assert.Equal(link, await opened.Reader.ReadAsync());
@@ -395,6 +395,22 @@ public class SharingTests
         model.SharingSheet = null;
         model.OfferLink();
         Assert.Null(model.SharingSheet);
+    }
+
+    [Fact]
+    public async Task AskingWhetherMugenIsOpenLeavesItsWindowAlone()
+    {
+        using var temp = new TempStore();
+        var path = temp.Model().StorePath;
+        Assert.False(await LinkDoor.Send(path, LinkDoor.IsThere));
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (new LinkDoor(path, opened.Enqueue))
+        {
+            Assert.True(await LinkDoor.Send(path, LinkDoor.IsThere));
+            // The window hears a word before its caller gets the answer.
+            Assert.True(await LinkDoor.Send(path, LinkDoor.Show));
+            Assert.Equal(new[] { LinkDoor.Show }, opened);
+        }
     }
 
     [Fact]

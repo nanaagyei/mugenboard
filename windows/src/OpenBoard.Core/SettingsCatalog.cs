@@ -60,6 +60,12 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry QuickAddShortcut = new(
         SettingKey.QuickAddShortcut, SettingsTab.General, "Quick Add from any app",
         Keywords: "global system shortcut hotkey keyboard new task " + Options<OpenBoard.Core.QuickAddShortcut>(v => v.Title()));
+    public static readonly SettingEntry TrayIcon = new(
+        SettingKey.TrayIcon, SettingsTab.General, "Keep Mugen in the system tray",
+        Keywords: "notification area icon clock taskbar background close quit running today");
+    public static readonly SettingEntry StartsAtLogin = new(
+        "startsAtLogin", SettingsTab.General, "Start Mugen when I sign in to Windows",
+        Keywords: "login logon startup boot autostart launch automatically");
     public static readonly SettingEntry ConfirmDeletes = new(
         SettingKey.ConfirmDeletes, SettingsTab.General, "Ask before deleting tasks",
         Keywords: "confirm delete warning alert");
@@ -194,7 +200,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
             Keywords: pane == SettingsTab.Connectors ? "preferences sync integrations add install run" : "preferences"))
         .Concat(new[]
         {
-            You, LaunchPage, NewTaskPosition, QuickAddShortcut, ConfirmDeletes, DismissDialogsOnOutsideClick, NotifiesInbox, MorningReminder, Updates, OpensLinks, CommandPath, CopyMcpCommand,
+            You, LaunchPage, NewTaskPosition, QuickAddShortcut, TrayIcon, StartsAtLogin, ConfirmDeletes, DismissDialogsOnOutsideClick, NotifiesInbox, MorningReminder, Updates, OpensLinks, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowAssignee, ShowBacklogColumn, ShowSubtasks, DoneDisplay, DoneWindow,

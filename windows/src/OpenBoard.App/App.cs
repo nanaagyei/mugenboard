@@ -63,10 +63,13 @@ public sealed class App : Application, IXamlMetadataProvider
         }
         var model = new AppModel(store, launch.StorePath, settings, launchProfile, ThemeBackdrop.SupportsDefaultGrain());
         window = new MainWindow(model, launch);
-        window.Activate();
+        // Whoever pressed Retry is waiting for the window.
+        if (Program.IsBackground && recovery is null) window.StartAside();
+        else window.Activate();
         recovery?.Close();
         // A test run leaves this person's registry alone.
         if (!launch.IsTest && settings.Bool(SettingKey.OpensLinks)) LinkScheme.RegisterIfFree();
+        window.Login.Renew();
         if (Program.Link is { } link) window.OpenLink(link);
         Program.Log("window shown");
     }

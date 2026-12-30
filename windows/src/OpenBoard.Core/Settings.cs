@@ -21,6 +21,9 @@ public static class SettingKey
     public const string OpensLinks = "opensLinks";
     public const string NotifiesInbox = "notifiesInbox";
     public const string QuickAddShortcut = "quickAddShortcut";
+    /// The icon beside the clock, which keeps Mugen going when its window closes.
+    public const string TrayIcon = "trayIcon";
+    public const string TrayNoticeShown = "trayNoticeShown";
     public const string ShowSubtasks = "showSubtasks";
     public const string ShowBacklogColumn = "showBacklogColumn";
     public const string DoneDisplay = "doneDisplay";
@@ -131,6 +134,8 @@ public sealed class AppSettings
         [SettingKey.OpensLinks] = true,
         [SettingKey.NotifiesInbox] = true,
         [SettingKey.QuickAddShortcut] = "off",
+        [SettingKey.TrayIcon] = false,
+        [SettingKey.TrayNoticeShown] = false,
         [SettingKey.ShowBacklogColumn] = true,
         [SettingKey.ShowSubtasks] = true,
         [SettingKey.DoneDisplay] = "expanded",

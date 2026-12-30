@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (176 feature rows; a cell's first
+Counts generated mechanically from the tables below (178 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 150 | 12 | 14 | 176 |
-| Windows | 147 | 22 | 7 | 176 |
-| Linux | 87 | 56 | 33 | 176 |
+| macOS | 150 | 12 | 16 | 178 |
+| Windows | 149 | 22 | 7 | 178 |
+| Linux | 87 | 56 | 35 | 178 |
 
 Headline gaps:
 
@@ -162,6 +162,8 @@ Headline gaps:
 | Notifications about the Inbox while Mugen isn't in front, with a setting | ✅ asks macOS for permission when the first one is due | ✅ | ✅ |
 | Reminder each morning of what is due and late, at a time you choose, while Mugen is open | ✅ Settings › General | ✅ Settings › General | ✅ Settings |
 | Reminder of a single work item, on its due date or the day before; its notification has Open, Done, and Tomorrow | ✅ task panel or Task › Remind Me, ⇧⌘D | ✅ task panel | ✅ task panel |
+| Icon beside the clock or in the menu bar with what is due today and late, Quick Add, and Quit; Mugen stays open there when its window closes | ❌ | ✅ Settings › General, off by default | ❌ |
+| Start when you sign in to the computer | ❌ | ✅ Settings › General, off by default; says when Windows turned it off | ❌ |
 | Blocked filter on board and list | ✅ | ✅ in the Words and views menu | ✅ "Blocked only" in the Filters menu |
 | Filter state persistence | ◐ session only; cleared on project/Home change and when a task opens from Home, search, or Overview; kept across tabs | ◐ same as macOS | ◐ session only; also cleared on every tab switch and when opening an item the board doesn’t show |
 | Active module scope chip with clear | ✅ view, module, or words chip (no label chip) | ✅ view, module, or words chip | ✅ view or module pill with ✕ clears it (Filters button also tinted) |
