@@ -274,7 +274,7 @@ fn edited_labels(now: &[String], base: &[String], chosen: &[String]) -> Vec<Stri
 }
 
 fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
-    let (lanes, modules, labels, people, seed_module, seed_labels, seed_person) = {
+    let (lanes, modules, labels, people, seed_module, seed_labels, seed_person, (seed_kind, seed_priority)) = {
         let s = app.st.borrow();
         let (seed_module, seed_labels) = match &editing {
             Some(task) => (task.module_id.clone(), task.label_ids.clone()),
@@ -286,7 +286,8 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
             Some(task) => task.assignee_id.clone(),
             None => s.filter.assignee(&people),
         };
-        (s.lanes.clone(), s.modules.clone(), s.labels.clone(), people, seed_module, seed_labels, seed_person)
+        let start = editing.as_ref().map_or_else(|| s.filter.start_as(), |task| (task.kind, task.priority));
+        (s.lanes.clone(), s.modules.clone(), s.labels.clone(), people, seed_module, seed_labels, seed_person, start)
     };
     if lanes.is_empty() {
         app.error("Create a project first.");
@@ -326,7 +327,8 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     body.append(&field("Type", &kind_menu));
     let prios: Vec<&str> = ui::PRIOS.iter().map(|p| ui::prio_title(*p)).collect();
     let prio_menu = gtk::DropDown::from_strings(&prios);
-    prio_menu.set_selected(ui::PRIOS.len() as u32 - 1);
+    kind_menu.set_selected(ui::KINDS.iter().position(|k| *k == seed_kind).unwrap_or(0) as u32);
+    prio_menu.set_selected(ui::PRIOS.iter().position(|p| *p == seed_priority).unwrap_or(ui::PRIOS.len() - 1) as u32);
     body.append(&field("Priority", &prio_menu));
     let mut person_names = vec!["Unassigned"];
     person_names.extend(people.iter().map(|m| m.name.as_str()));
@@ -376,8 +378,6 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
     if let Some(task) = &editing {
         title.set_text(&task.title);
         notes.buffer().set_text(&task.notes);
-        kind_menu.set_selected(ui::KINDS.iter().position(|k| *k == task.kind).unwrap_or(0) as u32);
-        prio_menu.set_selected(ui::PRIOS.iter().position(|p| *p == task.priority).unwrap_or(0) as u32);
     }
 
     let action = if editing.is_some() { "Save" } else { "Create" };

@@ -46,8 +46,8 @@ use openboard_core::share::app::{SharedProject, SharingHub};
 use openboard_core::updates::UpdateState;
 use openboard_core::views::SavedView;
 use openboard_core::{
-    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Profile, Project, ProjectStore,
-    SwimlaneMove, TaskItem, TaskLabel, TaskStatus,
+    CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
+    SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
 };
 
 /// What the task panel shows of the selected item.
@@ -91,6 +91,9 @@ pub trait FilterUse: Sized {
     /// Module and label IDs to auto-assign to a new work item, intersected with the project's
     /// existing modules and labels so stale filter IDs are ignored.
     fn assign_context(&self, modules: &[Module], labels: &[TaskLabel]) -> (Option<String>, Vec<String>);
+    /// The type and priority of a new work item, so it doesn't drop out of view: what a new item has
+    /// anyway when that passes, else the first that does, in the menus' order.
+    fn start_as(&self) -> (TaskKind, Priority);
 }
 
 impl FilterUse for Filter {
@@ -114,6 +117,16 @@ impl FilterUse for Filter {
         };
         let label_ids = labels.iter().filter(|l| self.label_ids.contains(&l.id)).map(|l| l.id.clone()).collect();
         (module_id, label_ids)
+    }
+
+    fn start_as(&self) -> (TaskKind, Priority) {
+        fn first<T: Copy + PartialEq>(plain: T, filter: &[T], menu: &[T]) -> T {
+            if filter.contains(&plain) {
+                return plain;
+            }
+            menu.iter().copied().find(|value| filter.contains(value)).unwrap_or(plain)
+        }
+        (first(TaskKind::Task, &self.kinds, &ui::KINDS), first(Priority::NoPriority, &self.priorities, &ui::PRIOS))
     }
 }
 
@@ -274,9 +287,10 @@ fn apply_filter_to_task(store: &ProjectStore, state: &State, mut current: TaskIt
         return (current, Vec::new());
     }
     let (module_id, label_ids) = state.filter.assign_context(&state.modules, &state.labels);
+    let (kind, priority) = state.filter.start_as();
     let mut errors = Vec::new();
-    if let Some(module_id) = module_id {
-        let edited = TaskItem { module_id: Some(module_id), ..current.clone() };
+    let edited = TaskItem { module_id: module_id.or(current.module_id.clone()), kind, priority, ..current.clone() };
+    if edited != current {
         match store.update_task(edited) {
             Ok(updated) => current = updated,
             Err(error) => errors.push(error),
@@ -1353,9 +1367,30 @@ mod tests {
         assert!(errors.is_empty() && assigned.assignee_id == Some(ben.id.clone()));
         let both = Filter { people: vec![ben.id, String::new()], ..Filter::default() };
         assert_eq!(both.assignee(&state.people), None);
+        let project_id = project.id.clone();
         let stored = store.tasks(project.id).unwrap().into_iter().find(|t| t.id == updated.id).unwrap();
         assert_eq!(stored.module_id.as_deref(), Some(launch.id.as_str()));
         assert_eq!(stored.label_ids.iter().map(String::as_str).collect::<HashSet<_>>(), expected_labels);
+
+        // The type and priority filters: what a new item has anyway when it passes, else the menu's first.
+        assert_eq!(empty.start_as(), (TaskKind::Task, Priority::NoPriority));
+        let urgent_bugs =
+            Filter { kinds: vec![TaskKind::Bug], priorities: vec![Priority::Urgent], ..Filter::default() };
+        let several = Filter {
+            kinds: vec![TaskKind::Bug, TaskKind::Feature],
+            priorities: vec![Priority::Low, Priority::NoPriority],
+            ..Filter::default()
+        };
+        assert_eq!(several.start_as(), (TaskKind::Feature, Priority::NoPriority));
+        let milder = Filter { priorities: vec![Priority::Low, Priority::High], ..Filter::default() };
+        assert_eq!(milder.start_as(), (TaskKind::Task, Priority::High));
+        let lane = updated.lane_id.clone();
+        let state = State { pid: project_id.clone(), filter: urgent_bugs.clone(), ..Default::default() };
+        let plain = store.create_task(lane, "Typed".into(), false).unwrap();
+        let (typed, errors) = apply_filter_to_task(&store, &state, plain);
+        assert!(errors.is_empty());
+        assert_eq!((typed.kind, typed.priority), (TaskKind::Bug, Priority::Urgent));
+        assert!(store.filter_tasks(Some(project_id), urgent_bugs).unwrap().contains(&typed.id));
 
         // Task in a different project is left untouched even with active filters.
         let other_task = store.create_task(other_todo.id, "Other task".into(), false).unwrap();

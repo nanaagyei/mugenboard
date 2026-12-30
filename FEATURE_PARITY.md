@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (175 feature rows; a cell's first
+Counts generated mechanically from the tables below (176 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 149 | 11 | 15 | 175 |
-| Windows | 146 | 22 | 7 | 175 |
-| Linux | 86 | 56 | 33 | 175 |
+| macOS | 149 | 12 | 15 | 176 |
+| Windows | 147 | 22 | 7 | 176 |
+| Linux | 87 | 56 | 33 | 176 |
 
 Headline gaps:
 
