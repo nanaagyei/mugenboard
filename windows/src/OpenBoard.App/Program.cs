@@ -12,6 +12,9 @@ public static partial class Program
     /// The `mugen://` link this was started with, when no window could take it.
     public static string? Link { get; private set; }
 
+    /// Started by Windows at sign-in: the window stays out of the way.
+    public static bool IsBackground { get; private set; }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -24,6 +27,13 @@ public static partial class Program
             AllowSetForegroundWindow(-1);
             if (Task.Run(() => LinkDoor.Send(Launch.StorePath, link)).GetAwaiter().GetResult()) return 0;
             Link = link;
+        }
+        else if (LoginStart.IsBackground(args)) IsBackground = true;
+        // With its icon in the tray Mugen may be open and out of sight: that one comes back, not a second one.
+        else if (AppSettings.Load(Launch.SettingsPath).Bool(SettingKey.TrayIcon))
+        {
+            AllowSetForegroundWindow(-1);
+            if (Task.Run(() => LinkDoor.Send(Launch.StorePath, LinkDoor.Show, 300)).GetAwaiter().GetResult()) return 0;
         }
         try
         {

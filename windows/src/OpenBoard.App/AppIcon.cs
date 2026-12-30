@@ -154,6 +154,25 @@ public static partial class AppIcon
         state.Dpi = dpi;
     }
 
+    /// The chosen icon at the size the tray shows it. Whoever asks destroys it.
+    internal static nint LoadSmall(AppSettings settings, nint hwnd)
+    {
+        try
+        {
+            var dpi = CurrentDpi(hwnd);
+            return LoadImage(nint.Zero, IconFile(settings), ImageIcon, GetSystemMetricsForDpi(SmCxSmIcon, dpi), GetSystemMetricsForDpi(SmCySmIcon, dpi), LrLoadFromFile);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return nint.Zero;
+        }
+    }
+
+    internal static void Destroy(nint icon)
+    {
+        if (icon != nint.Zero) DestroyIcon(icon);
+    }
+
     private static void DestroyPair(WindowIconState state)
     {
         if (state.Small != nint.Zero)
