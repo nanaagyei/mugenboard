@@ -139,6 +139,13 @@ public sealed class MainWindow : Window
     private readonly LinkDoor links;
     private readonly GlobalShortcut quickAddShortcut;
     private QuickAddWindow? quickAdd;
+    private TrayIcon? tray;
+    private bool isQuitting;
+    /// Started by Windows and not looked at yet.
+    private bool isUnseen = Program.IsBackground;
+    private bool maximizesWhenSeen;
+    /// A test run leaves the list of programs that start with Windows alone.
+    internal LoginStart Login { get; }
     private SettingsWindow? hiddenSecondary;
     private bool hiddenSecondaryClosed;
     private Windows.Foundation.TypedEventHandler<object, WindowEventArgs>? hiddenSecondaryClosedHandler;
@@ -150,6 +157,7 @@ public sealed class MainWindow : Window
     {
         Model = model;
         Launch = launch;
+        Login = new LoginStart(launch.IsTest ? new MemoryLoginEntry() : new LoginRegistry(), Environment.ProcessPath ?? "", File.Exists);
         preferredInspectorWidth = Settings.Double(SettingKey.InspectorWidth);
         Title = "Mugen";
         ExtendsContentIntoTitleBar = true;
@@ -227,6 +235,7 @@ public sealed class MainWindow : Window
         model.QuickAddAsked += ShowQuickAdd;
         quickAddShortcut = new GlobalShortcut(this, () => DispatcherQueue.TryEnqueue(ShowQuickAdd));
         UseQuickAddShortcut();
+        UseTrayIcon();
         var agentsShown = model.Agents.Revision;
         model.Agents.Changed += () =>
         {
@@ -234,7 +243,16 @@ public sealed class MainWindow : Window
             agentsShown = model.Agents.Revision;
             Invalidate();
         };
-        AppWindow.Closing += (_, _) => IsClosing = true;
+        AppWindow.Closing += (_, e) =>
+        {
+            if (!TrayRules.HidesOnClose(tray is { IsShown: true }, isQuitting))
+            {
+                IsClosing = true;
+                return;
+            }
+            e.Cancel = true;
+            HideToTray();
+        };
         Closed += (_, _) =>
         {
             IsClosing = true;
@@ -245,6 +263,7 @@ public sealed class MainWindow : Window
             sidebarMotion.Stop();
             inspectorMotion.Stop();
             settingsWindow?.Close();
+            tray?.Dispose();
             quickAddShortcut.Dispose();
             quickAdd?.Close();
             links.Dispose();
@@ -263,6 +282,7 @@ public sealed class MainWindow : Window
             if (e.DidSizeChange) KeepMinimumSize();
             if (e.DidSizeChange || e.DidPositionChange) SaveBoundsSoon();
             if (e.DidPresenterChange) Invalidate();
+            if (isUnseen && AppWindow.IsVisible && !IsMinimized) DispatcherQueue.TryEnqueue(FirstSeen);
         };
     }
 
@@ -618,7 +638,8 @@ public sealed class MainWindow : Window
 
     public void Invalidate()
     {
-        if (renderQueued) return;
+        // Drawn when it's first shown: until then dialogs have no window to be in.
+        if (renderQueued || !Root.IsLoaded) return;
         renderQueued = true;
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
         {
@@ -976,6 +997,7 @@ public sealed class MainWindow : Window
         {
             AppIcon.Apply(this, Settings, refreshShortcuts: true);
             titleBarIcon.Source = AppIcon.Source(Settings);
+            tray?.Refresh();
             return;
         }
         if (key == SettingKey.QuickAddShortcut)
@@ -983,7 +1005,12 @@ public sealed class MainWindow : Window
             UseQuickAddShortcut();
             return;
         }
-        if (key is SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.WindowBounds or SettingKey.SidebarWidth or SettingKey.InspectorWidth or SettingKey.OnboardingVersion) return;
+        if (key == SettingKey.TrayIcon)
+        {
+            UseTrayIcon();
+            return;
+        }
+        if (key is SettingKey.TrayNoticeShown or SettingKey.LastProjectId or SettingKey.LastBackupAt or SettingKey.WindowBounds or SettingKey.SidebarWidth or SettingKey.InspectorWidth or SettingKey.OnboardingVersion) return;
         Invalidate();
     }
 
@@ -1114,17 +1141,72 @@ public sealed class MainWindow : Window
     /// Shows what a `mugen://` link is for, in front of whatever it was clicked in.
     internal void OpenLink(string link)
     {
-        if (Model.OpenLink(link)) ComeForward();
+        if (string.Equals(link, LinkDoor.Show, StringComparison.OrdinalIgnoreCase) || Model.OpenLink(link)) ComeForward();
     }
 
     internal void ComeForward()
     {
+        if (!AppWindow.IsVisible) AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } minimized) minimized.Restore();
         Activate();
         Program.BringToFront(this);
     }
 
-    private void ShowQuickAdd()
+    private bool IsMinimized => AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
+    private void UseTrayIcon()
+    {
+        if (!Settings.Bool(SettingKey.TrayIcon))
+        {
+            tray?.Dispose();
+            tray = null;
+        }
+        else tray ??= new TrayIcon(this);
+    }
+
+    /// Everything goes on without the window: reminders, sharing, the agents' queue.
+    private void HideToTray()
+    {
+        taskPanel?.FlushPending();
+        // First, since it brings this window forward as it closes.
+        settingsWindow?.Close();
+        AppWindow.Hide();
+        Model.IsInFront = false;
+        if (Settings.Bool(SettingKey.TrayNoticeShown)) return;
+        Settings.Set(SettingKey.TrayNoticeShown, true);
+        tray?.SayStillOpen();
+    }
+
+    /// Ends Mugen, whether or not closing the window would.
+    internal void Quit()
+    {
+        isQuitting = true;
+        Close();
+    }
+
+    internal void StartAside()
+    {
+        if (TrayRules.Start(true, tray is { IsShown: true }) == StartAs.Minimized) ShowMinimized();
+    }
+
+    /// Without its icon a hidden window couldn't be reached.
+    internal void TrayIconLost()
+    {
+        if (!AppWindow.IsVisible) ShowMinimized();
+    }
+
+    private void ShowMinimized() => (AppWindow.Presenter as OverlappedPresenter)?.Minimize(false);
+
+    private void FirstSeen()
+    {
+        if (!isUnseen || IsClosing) return;
+        isUnseen = false;
+        Activate();
+        if (maximizesWhenSeen) (AppWindow.Presenter as OverlappedPresenter)?.Maximize();
+        maximizesWhenSeen = false;
+    }
+
+    internal void ShowQuickAdd()
     {
         if (IsClosing) return;
         if (quickAdd is null)
@@ -1270,7 +1352,7 @@ public sealed class MainWindow : Window
 
     private void SaveBounds()
     {
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized }) return;
+        if (IsMinimized || maximizesWhenSeen) return;
         var position = AppWindow.Position;
         var size = AppWindow.Size;
         var maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
@@ -1289,7 +1371,10 @@ public sealed class MainWindow : Window
             var x = Math.Clamp(values[0], display.X - width + 100, display.X + display.Width - 100);
             var y = Math.Clamp(values[1], display.Y, display.Y + display.Height - 100);
             AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
-            if (parts.Length >= 5 && parts[4] == "1" && AppWindow.Presenter is OverlappedPresenter overlapped) overlapped.Maximize();
+            if (parts.Length < 5 || parts[4] != "1" || AppWindow.Presenter is not OverlappedPresenter overlapped) return;
+            // Maximizing shows the window.
+            if (isUnseen) maximizesWhenSeen = true;
+            else overlapped.Maximize();
         }
         else
         {

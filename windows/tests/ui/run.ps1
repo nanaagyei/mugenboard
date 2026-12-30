@@ -927,8 +927,120 @@ foreach ($theme in @('light', 'dark')) {
         }
     }
 
+    # The icon itself may be behind the taskbar's arrow, so this says to Mugen what Windows says after a right-click.
+    function Open-TrayMenu {
+        $tray = [OpenBoardTests.Window]::FindWindow('Static', 'Mugen tray')
+        [OpenBoardTests.Window]::PostMessage($tray, 0x8001, [IntPtr]((600 -shl 16) -bor 700), [IntPtr]0x7B) | Out-Null
+        Until 'the tray menu' { [OpenBoardTests.Window]::FindWindow('#32768', [NullString]::Value) -ne [IntPtr]::Zero } | Out-Null
+        Start-Sleep -Milliseconds 300
+    }
+    # Straight to the menu: with Mugen's window away, another program may be in front.
+    function Send-MenuKeys([byte[]] $keys) {
+        $tray = [OpenBoardTests.Window]::FindWindow('Static', 'Mugen tray')
+        foreach ($key in $keys) {
+            [OpenBoardTests.Window]::PostMessage($tray, 0x100, [IntPtr][int]$key, [IntPtr]::Zero) | Out-Null
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    function Close-Window([IntPtr] $window) {
+        [OpenBoardTests.Window]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Until 'the window to go to the tray' { -not [OpenBoardTests.Window]::IsWindowVisible($window) } | Out-Null
+    }
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+    Step 'tray icon and start at login' {
+        $window = [IntPtr][long]$script:window
+        $log = Join-Path $folder 'app.log'
+        $script:main = $script:appId
+        $before = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mugen
+        $script:appId = 'Mugen Settings'
+        try {
+            Invoke-Ui 'settings-tab-general'
+            Wait 'setting-tray-icon'
+            Ui scroll-into-view 'setting-starts-at-login' | Out-Null
+            Invoke-Ui 'setting-tray-icon'
+            Invoke-Ui 'setting-starts-at-login'
+            Shot 'settings-tray'
+        } finally {
+            $script:appId = $script:main
+        }
+        Until 'the tray icon' { Select-String -Path $log -Pattern 'tray icon shown' -Quiet } | Out-Null
+        if ((Get-ItemProperty $runKey -ErrorAction SilentlyContinue).Mugen -ne $before) { throw 'a test run changed what starts with Windows' }
+
+        Agent add WEB 'Cake & coffee' --due (Get-Date -Format 'yyyy-MM-dd') | Out-Null
+        Start-Sleep -Seconds 2
+        Open-TrayMenu
+        Shot-Screen 'tray-menu'
+        Send-MenuKeys 0x1B
+        Until 'the menu to close' { [OpenBoardTests.Window]::FindWindow('#32768', [NullString]::Value) -eq [IntPtr]::Zero } | Out-Null
+
+        # Closed, Mugen goes on, and an item from the menu brings it back.
+        Close-Window $window
+        if ($process.HasExited) { throw 'closing the window quit Mugen' }
+        if (Test-Window 'Mugen Settings') { throw 'Settings stayed open' }
+        Shot-Screen 'tray-still-open'
+        Open-TrayMenu
+        # From the bottom: Quit, Open Mugen, Quick Add, the last item.
+        Send-MenuKeys 0x26, 0x26, 0x26, 0x26, 0x0D
+        Until 'the window to come back' { [OpenBoardTests.Window]::IsWindowVisible($window) } | Out-Null
+        Wait 'panel-id'
+        $opened = [regex]::Match((Ui get-value 'panel-id'), '[A-Z]+-\d+').Value
+        $due = (Agent show $opened).due
+        if (-not $due -or $due -gt (Get-Date -Format 'yyyy-MM-dd')) { throw "$opened is due '$due', not today or late" }
+        Shot 'tray-item-opened'
+
+        # Explorer started again and asks for the icons.
+        $shown = @(Select-String -Path $log -Pattern 'tray icon shown').Count
+        $tray = [OpenBoardTests.Window]::FindWindow('Static', 'Mugen tray')
+        [OpenBoardTests.Window]::PostMessage($tray, [OpenBoardTests.Window]::RegisterWindowMessage('TaskbarCreated'), [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Until 'the icon to be back' { @(Select-String -Path $log -Pattern 'tray icon shown').Count -gt $shown } | Out-Null
+
+        # Started again, the Mugen that is there shows its window.
+        Close-Window $window
+        $second = Start-Process -FilePath $exe -PassThru
+        if (-not $second.WaitForExit(20000)) { Stop-Process -Id $second.Id -Force; throw 'a second Mugen stayed open' }
+        Until 'the window to come back' { [OpenBoardTests.Window]::IsWindowVisible($window) } | Out-Null
+
+        Close-Window $window
+        Open-TrayMenu
+        Send-MenuKeys 0x26, 0x0D
+        if (-not $process.WaitForExit(20000)) { throw 'Quit left Mugen open' }
+    }
+
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
+
+    Step 'started by Windows, Mugen stays out of the way' {
+        $log = Join-Path $folder 'app.log'
+        foreach ($icon in 'true', 'false') {
+            $env:APP_SET = "appearance=$theme,launchPage=home,trayIcon=$icon"
+            Remove-Item $log
+            $quiet = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+            try {
+                Until 'Mugen to start' { Select-String -Path $log -Pattern 'window shown' -Quiet } 40 | Out-Null
+                $window = [OpenBoardTests.Window]::FindWindow('WinUIDesktopWin32WindowClass', 'Mugen')
+                if ($window -eq [IntPtr]::Zero) { throw 'no window' }
+                if ($icon -eq 'false') { Until 'Mugen to be minimized' { [OpenBoardTests.Window]::IsIconic($window) } | Out-Null }
+                # Windows starts it once more: that one goes, and the first stays out of the way.
+                $again = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+                if (-not $again.WaitForExit(20000)) { Stop-Process -Id $again.Id -Force; throw 'a second Mugen stayed open in the background' }
+                if ($icon -eq 'true') {
+                    if ([OpenBoardTests.Window]::IsWindowVisible($window)) { throw 'the window is not in the tray' }
+                    $second = Start-Process -FilePath $exe -PassThru
+                    if (-not $second.WaitForExit(20000)) { Stop-Process -Id $second.Id -Force; throw 'a second Mugen stayed open' }
+                } else {
+                    if (-not [OpenBoardTests.Window]::IsIconic($window)) { throw 'the second start brought the window forward' }
+                    [OpenBoardTests.Window]::ShowWindowAsync($window, 9) | Out-Null
+                }
+                $script:appId = "$($quiet.Id)"
+                Wait 'home-greeting' 30000
+                Shot "background-tray-$icon"
+            } finally {
+                Stop-Process -Id $quiet.Id -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
 }
 Stop-Process -Id $s3Server.Id -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $planServer.Id -Force -ErrorAction SilentlyContinue

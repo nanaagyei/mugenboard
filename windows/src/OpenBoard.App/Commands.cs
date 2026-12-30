@@ -106,7 +106,7 @@ public static class Commands
                 () => shell.OpenSettings(SettingsTab.General, SettingEntry.Updates.Id)),
             C("settings", "Settings", "", Comma, Ctrl, Always, () => shell.OpenSettings()),
             null,
-            C("exit", "Exit", null, VirtualKey.None, None, Always, shell.Close),
+            C("exit", "Exit", null, VirtualKey.None, None, Always, shell.Quit),
         };
 
         var view = new List<AppCommand?>

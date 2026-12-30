@@ -16,6 +16,12 @@ public sealed class LinkDoor : IDisposable
     /// one that comes while Mugen is busy, or has another caller, isn't sent away.
     private const int Doors = 4;
 
+    /// Asks for the window itself, when Mugen is started again while it is only in the tray.
+    public const string Show = "mugen:show";
+
+    /// Asks only whether this board is open. The door answers, and the window never hears of it.
+    public const string IsThere = "mugen:is-there";
+
     private readonly CancellationTokenSource stop = new();
 
     /// `opened` is called on another thread.
@@ -69,7 +75,7 @@ public sealed class LinkDoor : IDisposable
         try
         {
             if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) return;
-            opened(link);
+            if (link != IsThere) opened(link);
             await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
             // The answer is lost if the pipe closes before it's read. The caller hangs up once it has it.
             _ = await pipe.ReadAsync(new byte[1], patience.Token);
@@ -96,7 +102,8 @@ public sealed class LinkDoor : IDisposable
     }
 
     /// Hands a link to the window that has this board open. False when there is none.
-    public static async Task<bool> Send(string storePath, string link)
+    /// `wait` is how many milliseconds to look for it.
+    public static async Task<bool> Send(string storePath, string link, int wait = 1000)
     {
         if (link.Contains('\n') || Encoding.UTF8.GetByteCount(link) > Longest) return false;
         try
@@ -105,7 +112,7 @@ public sealed class LinkDoor : IDisposable
             await using var pipe = new NamedPipeClientStream(".", Name(storePath), PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             // Only a Mugen that was started with a link waits here, and a busy window can take a moment.
-            await pipe.ConnectAsync(1000, patience.Token);
+            await pipe.ConnectAsync(wait, patience.Token);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(link + "\n"), patience.Token);
             return await pipe.ReadAsync(new byte[1], patience.Token) == 1;
         }
