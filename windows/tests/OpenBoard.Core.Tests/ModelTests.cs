@@ -530,7 +530,7 @@ public class ModelTests
         Assert.Equal(web.Id, firstDraft.ProjectId);
         Assert.Equal(review.Id, firstDraft.LaneId);
         Assert.Equal(launch.Id, firstDraft.ModuleId);
-        Assert.Equal(Priority.None, firstDraft.Priority);
+        Assert.Equal(Priority.Urgent, firstDraft.Priority);
         Assert.Equal(new[] { model.Labels[0].Id }, firstDraft.LabelIds);
         Assert.Equal(TaskKind.Task, firstDraft.Kind);
 
