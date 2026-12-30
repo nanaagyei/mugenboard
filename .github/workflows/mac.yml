@@ -24,6 +24,10 @@ on:
         description: Take the light and dark pictures of every screen (mac/tools/snap.sh)
         type: boolean
         default: false
+      intel:
+        description: Use an Intel Mac, for when no Mac with an Apple chip is free (releases still need one)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
