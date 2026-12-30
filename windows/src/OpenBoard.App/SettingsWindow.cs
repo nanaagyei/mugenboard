@@ -56,6 +56,7 @@ public sealed class SettingsWindow : Window
     private string? revealedSettingId;
     private bool suppressSearch;
     private bool closed;
+    private Action? showLogin;
 
     private AppSettings Settings => shell.Settings;
     private AppModel Model => shell.Model;
@@ -198,9 +199,12 @@ public sealed class SettingsWindow : Window
         Settings.Changed += OnSettingChanged;
         root.ActualThemeChanged += (_, _) => Render();
         root.Loaded += (_, _) => Render();
+        // The person may come back from the list of startup apps in Windows' Settings.
+        Activated += (_, _) => showLogin?.Invoke();
         Closed += (_, _) =>
         {
             closed = true;
+            showLogin = null;
             connectorsPage?.Commit();
             highlightTimer.Stop();
             Settings.Changed -= OnSettingChanged;
@@ -496,14 +500,49 @@ public sealed class SettingsWindow : Window
         return Ui.Column(6, box, taken);
     }
 
+    private FrameworkElement StartsAtLogin()
+    {
+        var on = new ToggleSwitch { OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-starts-at-login");
+        var note = Ui.Text("", 13, null, Ui.TextSecondary, wrap: true).Id("setting-login-note");
+        note.MaxWidth = 224;
+        var windows = Ui.Button("Open Startup Apps", () => _ = Launcher.LaunchUriAsync(new Uri("ms-settings:startupapps"))).Id("setting-login-windows");
+        void Show()
+        {
+            var state = shell.Login.State;
+            on.IsOn = state is LoginState.On or LoginState.TurnedOff;
+            on.IsEnabled = state != LoginState.Taken;
+            note.Text = state switch
+            {
+                LoginState.TurnedOff => "Turned off in Windows. Turn Mugen on in its list of startup apps.",
+                LoginState.Taken => "Another program called Mugen starts with Windows already.",
+                _ => "",
+            };
+            note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            windows.Visibility = state == LoginState.TurnedOff ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Show();
+        on.Toggled += (_, _) =>
+        {
+            if (on.IsOn == (shell.Login.State is LoginState.On or LoginState.TurnedOff)) return;
+            if (!(on.IsOn ? shell.Login.TurnOn() : shell.Login.TurnOff())) shell.ShowError("Windows didn’t let Mugen change what starts when you sign in.");
+            Show();
+        };
+        showLogin = Show;
+        return Ui.Column(6, on, note, windows);
+    }
+
     private IEnumerable<FrameworkElement> General()
     {
         yield return Card(SettingEntry.You, "Shows in History on what you and your agents do, and on work items assigned to you. It stays on this computer until you share a project.",
             new ProfileView(shell), "\uE77B");
         yield return Card(SettingEntry.LaunchPage, null, Choice(SettingKey.LaunchPage, LaunchPage.LastProject, value => value.Title(), "setting-launch-page"), "");
         yield return Card(SettingEntry.NewTaskPosition, null, Choice(SettingKey.NewTaskPosition, NewTaskPosition.Bottom, value => value.Title(), "setting-new-task-position"), "");
-        yield return Card(SettingEntry.QuickAddShortcut, "Opens Quick Add over whatever app you’re in, while Mugen is open or minimized. Other apps can’t use the shortcut meanwhile.",
+        yield return Card(SettingEntry.QuickAddShortcut, "Opens Quick Add over whatever app you’re in, while Mugen is open, minimized, or in the tray. Other apps can’t use the shortcut meanwhile.",
             QuickAddShortcutChoice(), "\uE765");
+        yield return Card(SettingEntry.TrayIcon, "Closing the window then leaves Mugen beside the clock, with what is due today in its menu. Windows may put the icon behind the arrow there. File › Exit still quits.",
+            Switch(SettingKey.TrayIcon, "setting-tray-icon"), "\uE90C");
+        yield return Card(SettingEntry.StartsAtLogin, "It starts in the tray, or minimized without the icon. Turn it off before you delete Mugen.",
+            StartsAtLogin(), "\uE7E8");
         yield return Card(SettingEntry.ConfirmDeletes, null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "");
         yield return Card(SettingEntry.DismissDialogsOnOutsideClick, "Click the dimmed backdrop to dismiss dialogs and overlays.",
             Switch(SettingKey.DismissDialogsOnOutsideClick, "setting-dismiss-dialogs-outside"), "\uE8BB");

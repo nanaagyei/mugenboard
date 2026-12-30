@@ -24,6 +24,12 @@ Add-Type -Namespace OpenBoardTests -Name Window -MemberDefinition @'
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool IsIconic(System.IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(System.IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr wParam, System.IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern uint RegisterWindowMessage(string name);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool GetWindowRect(System.IntPtr window, [System.Runtime.InteropServices.Out] int[] edges);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool RegisterHotKey(System.IntPtr window, int id, uint modifiers, uint key);
@@ -110,6 +116,20 @@ function Shot([string] $name, [switch] $Screen) {
     }
 }
 
+# The whole screen, for what isn't in a window of the app.
+function Save-Screen([string] $picture) {
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($size.Location, [System.Drawing.Point]::Empty, $size.Size)
+    $image.Save($picture)
+}
+function Shot-Screen([string] $name) {
+    $script:shot++
+    Start-Sleep -Milliseconds 700
+    Save-Screen (Join-Path $Out ('{0}-{1:d2}-{2}.png' -f $script:theme, $script:shot, $name))
+}
+
 function Agent {
     $output = & $command --store $script:store @args 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "openboard $($args -join ' ') failed:`n$output" }
@@ -143,11 +163,7 @@ function Show-Traces([string] $picture) {
     Write-Host "--- running: $(($programs | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', ')"
     $runs = Join-Path (Split-Path $script:store) 'AgentRuns'
     if (Test-Path $runs) { Write-Host "--- AgentRuns: $((Get-ChildItem -Recurse -Name $runs) -join ', ')" }
-    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
-    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($size.Location, [System.Drawing.Point]::Empty, $size.Size)
-    $image.Save($picture)
+    Save-Screen $picture
 }
 
 function Step([string] $name, [scriptblock] $body) {
