@@ -56,6 +56,12 @@ extension AgentQueueLimits {
         }
         return "Up to \(atOnce) at once, \(minutes) minutes each, \(more)."
     }
+
+    /// The limits as they were typed, or nothing when one isn't a whole number.
+    static func typed(atOnce: String, minutes: String, tries: String) -> AgentQueueLimits? {
+        let numbers = [atOnce, minutes, tries].compactMap { Int64($0.trimmingCharacters(in: .whitespaces)) }
+        return numbers.count == 3 ? AgentQueueLimits(atOnce: numbers[0], minutes: numbers[1], tries: numbers[2]) : nil
+    }
 }
 
 // MARK: What a person does
@@ -380,11 +386,12 @@ struct QueueTasksSheet: View {
     }
 }
 
+/// The fields hold text: one bound to a number only has it once typing ended, which Return on Save doesn't do.
 struct QueueLimitsSheet: View {
     let model: AppModel
-    @ViewState private var atOnce = 2
-    @ViewState private var minutes = 45
-    @ViewState private var tries = 1
+    @ViewState private var atOnce = "2"
+    @ViewState private var minutes = "45"
+    @ViewState private var tries = "1"
     @ViewState private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -411,14 +418,18 @@ struct QueueLimitsSheet: View {
         .frame(width: 400)
         .onAppear {
             let now = model.agents.queue.limits
-            (atOnce, minutes, tries) = (Int(now.atOnce), Int(now.minutes), Int(now.tries))
+            (atOnce, minutes, tries) = (String(now.atOnce), String(now.minutes), String(now.tries))
         }
     }
 
-    private func number(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, step: Int = 1) -> some View {
-        LabeledContent(title) {
+    private func number(_ title: String, _ text: Binding<String>, _ range: ClosedRange<Int>, step: Int = 1) -> some View {
+        let value = Binding(
+            get: { Int(text.wrappedValue.trimmingCharacters(in: .whitespaces)) ?? range.lowerBound },
+            set: { text.wrappedValue = String($0) }
+        )
+        return LabeledContent(title) {
             HStack(spacing: 4) {
-                TextField(title, value: value, format: .number)
+                TextField(title, text: text)
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
@@ -430,9 +441,12 @@ struct QueueLimitsSheet: View {
 
     /// A number that was typed out of range is refused by the core, in words.
     private func save() {
+        guard let limits = AgentQueueLimits.typed(atOnce: atOnce, minutes: minutes, tries: tries) else {
+            problem = "Type a whole number in each field."
+            return
+        }
         do {
-            try model.agents.hub.setQueueLimits(limits: AgentQueueLimits(
-                atOnce: Int64(atOnce), minutes: Int64(minutes), tries: Int64(tries)))
+            try model.agents.hub.setQueueLimits(limits: limits)
         } catch {
             problem = error.userMessage
             return

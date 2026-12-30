@@ -87,6 +87,14 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(["", " ", "5", "1,000 000", "2.5", "lots"].map { TypedLimit($0).isReadable }, [true, true, true, true, false, false])
     }
 
+    @MainActor func testTypedQueueLimitsAreWholeNumbers() {
+        let limits = AgentQueueLimits.typed(atOnce: " 3", minutes: "30", tries: "0")
+        XCTAssertEqual(limits, AgentQueueLimits(atOnce: 3, minutes: 30, tries: 0))
+        for wrong in ["", "2.5", "lots"] {
+            XCTAssertNil(AgentQueueLimits.typed(atOnce: "3", minutes: wrong, tries: "0"))
+        }
+    }
+
     @MainActor func testTheQueueSaysHowItStands() {
         func queue(_ isGoing: Bool, paused: String = "", _ states: [AgentQueueState]) -> AgentQueue {
             AgentQueue(isGoing: isGoing, paused: paused, isServed: true, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1),
