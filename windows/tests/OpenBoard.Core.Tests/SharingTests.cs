@@ -398,6 +398,22 @@ public class SharingTests
     }
 
     [Fact]
+    public async Task AskingWhetherMugenIsOpenLeavesItsWindowAlone()
+    {
+        using var temp = new TempStore();
+        var path = temp.Model().StorePath;
+        Assert.False(await LinkDoor.Send(path, LinkDoor.IsThere));
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (new LinkDoor(path, opened.Enqueue))
+        {
+            Assert.True(await LinkDoor.Send(path, LinkDoor.IsThere));
+            // The window hears a word before its caller gets the answer.
+            Assert.True(await LinkDoor.Send(path, LinkDoor.Show));
+            Assert.Equal(new[] { LinkDoor.Show }, opened);
+        }
+    }
+
+    [Fact]
     public void WordsAndQuestionsFitWhoIsThere()
     {
         var shared = new SharedProject { State = SharingState.Waiting, Waiting = 3 };

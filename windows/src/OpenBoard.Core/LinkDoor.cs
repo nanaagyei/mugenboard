@@ -19,6 +19,9 @@ public sealed class LinkDoor : IDisposable
     /// Asks for the window itself, when Mugen is started again while it is only in the tray.
     public const string Show = "mugen:show";
 
+    /// Asks only whether this board is open. The door answers, and the window never hears of it.
+    public const string IsThere = "mugen:is-there";
+
     private readonly CancellationTokenSource stop = new();
 
     /// `opened` is called on another thread.
@@ -72,7 +75,7 @@ public sealed class LinkDoor : IDisposable
         try
         {
             if (await ReadLine(pipe, patience.Token) is not { } link || !IsLink(link)) return;
-            opened(link);
+            if (link != IsThere) opened(link);
             await pipe.WriteAsync(new byte[] { 1 }, patience.Token);
             // The answer is lost if the pipe closes before it's read. The caller hangs up once it has it.
             _ = await pipe.ReadAsync(new byte[1], patience.Token);

@@ -28,7 +28,12 @@ public static partial class Program
             if (Task.Run(() => LinkDoor.Send(Launch.StorePath, link)).GetAwaiter().GetResult()) return 0;
             Link = link;
         }
-        else if (LoginStart.IsBackground(args)) IsBackground = true;
+        else if (LoginStart.IsBackground(args))
+        {
+            // Opened before Windows got to it: that one stays as it is, and a second one isn't needed.
+            if (Task.Run(() => LinkDoor.Send(Launch.StorePath, LinkDoor.IsThere)).GetAwaiter().GetResult()) return 0;
+            IsBackground = true;
+        }
         // With its icon in the tray Mugen may be open and out of sight: that one comes back, not a second one.
         else if (AppSettings.Load(Launch.SettingsPath).Bool(SettingKey.TrayIcon))
         {

@@ -1019,12 +1019,16 @@ foreach ($theme in @('light', 'dark')) {
                 Until 'Mugen to start' { Select-String -Path $log -Pattern 'window shown' -Quiet } 40 | Out-Null
                 $window = [OpenBoardTests.Window]::FindWindow('WinUIDesktopWin32WindowClass', 'Mugen')
                 if ($window -eq [IntPtr]::Zero) { throw 'no window' }
+                if ($icon -eq 'false') { Until 'Mugen to be minimized' { [OpenBoardTests.Window]::IsIconic($window) } | Out-Null }
+                # Windows starts it once more: that one goes, and the first stays out of the way.
+                $again = Start-Process -FilePath $exe -ArgumentList '--background' -PassThru
+                if (-not $again.WaitForExit(20000)) { Stop-Process -Id $again.Id -Force; throw 'a second Mugen stayed open in the background' }
                 if ($icon -eq 'true') {
                     if ([OpenBoardTests.Window]::IsWindowVisible($window)) { throw 'the window is not in the tray' }
                     $second = Start-Process -FilePath $exe -PassThru
                     if (-not $second.WaitForExit(20000)) { Stop-Process -Id $second.Id -Force; throw 'a second Mugen stayed open' }
                 } else {
-                    Until 'Mugen to be minimized' { [OpenBoardTests.Window]::IsIconic($window) } | Out-Null
+                    if (-not [OpenBoardTests.Window]::IsIconic($window)) { throw 'the second start brought the window forward' }
                     [OpenBoardTests.Window]::ShowWindowAsync($window, 9) | Out-Null
                 }
                 $script:appId = "$($quiet.Id)"
