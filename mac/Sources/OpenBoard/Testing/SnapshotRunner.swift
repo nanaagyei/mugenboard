@@ -29,6 +29,7 @@ enum SnapshotRunner {
 
         try? await Task.sleep(for: .milliseconds(300))
         logLights(window, "at launch")
+        probeKeys()
         if ProcessInfo.processInfo.environment["APP_DRAG_DROP_TEST"] == "1" {
             await checkDrops(model: model, window: window, output: output)
             NSApp.terminate(nil)

@@ -34,5 +34,55 @@ extension SnapshotRunner {
             isARepeat: false, keyCode: keyCode
         )
     }
+
+    /// DIAG, temporary: which item of the real menus each kind of event matches. Nothing runs: it asks a copy.
+    static func probeKeys() {
+        final class Pressed: NSObject {
+            var titles: [String] = []
+            @objc func press(_ item: NSMenuItem) { titles.append(item.title) }
+        }
+        let pressed = Pressed()
+        let bar = NSMenu()
+        for top in NSApp.mainMenu?.items ?? [] {
+            top.submenu.map { $0.delegate?.menuNeedsUpdate?($0); $0.update() }
+            let (holder, menu) = (NSMenuItem(), NSMenu())
+            menu.autoenablesItems = false
+            for real in top.submenu?.items ?? [] where !real.keyEquivalent.isEmpty {
+                if "kjsn".contains(real.keyEquivalent.lowercased()) {
+                    log("DIAG item \(top.title) › \(real.title): '\(real.keyEquivalent)' mask \(real.keyEquivalentModifierMask.rawValue) enabled \(real.isEnabled)")
+                }
+                let item = NSMenuItem(title: real.title, action: #selector(Pressed.press), keyEquivalent: real.keyEquivalent)
+                item.keyEquivalentModifierMask = real.keyEquivalentModifierMask
+                item.target = pressed
+                item.isEnabled = real.isEnabled
+                menu.addItem(item)
+            }
+            holder.submenu = menu
+            bar.addItem(holder)
+        }
+        for key in ["k", "j", "s", "n"] {
+            for modifiers: NSEvent.ModifierFlags in [[.command], [.command, .shift]] {
+                let isShifted = modifiers.contains(.shift)
+                let typed = isShifted ? key.uppercased() : key
+                let code = UInt16(keyCodes[key] ?? 0)
+                func made(_ characters: String, _ code: UInt16) -> NSEvent? {
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: typed,
+                        isARepeat: false, keyCode: code)
+                }
+                let events = [
+                    ("before, code 0", made(typed, 0)), ("before, real code", made(typed, code)),
+                    ("small letter, real code", made(key, code)), ("keyboard", keyboardEvent(key, modifiers)),
+                ]
+                for (name, event) in events {
+                    guard let event else { log("DIAG \(name): no event"); continue }
+                    pressed.titles = []
+                    let handled = bar.performKeyEquivalent(with: event)
+                    log("DIAG \(isShifted ? "⇧" : "")⌘\(key) \(name) ('\(event.characters ?? "-")' '\(event.charactersIgnoringModifiers ?? "-")' \(event.keyCode)) -> \(handled) \(pressed.titles)")
+                }
+            }
+        }
+    }
 }
 #endif

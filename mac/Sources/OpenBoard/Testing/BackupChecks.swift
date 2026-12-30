@@ -64,6 +64,10 @@ extension SnapshotRunner {
             check(false, "TIP no icon")
             return
         }
+        log("DIAG tip: active \(NSApp.isActive), key \(settings.isKeyWindow), pointer \(NSEvent.mouseLocation), settings at \(settings.frame)")
+        NSApp.activate(ignoringOtherApps: true)
+        try? await Task.sleep(for: .milliseconds(500))
+        log("DIAG tip, asked to be in front: active \(NSApp.isActive), key \(settings.isKeyWindow), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-")")
         let center = icon.convert(NSPoint(x: icon.bounds.midX, y: icon.bounds.midY), to: nil)
         let elsewhere = NSPoint(x: center.x, y: center.y - 200)
         func post(_ type: NSEvent.EventType, at point: NSPoint) {
@@ -82,13 +86,16 @@ extension SnapshotRunner {
         func fades() async -> Bool {
             var partly = false
             var sizes = Set<CGFloat>()
+            var seen: [CGFloat] = []
             for _ in 0..<70 {
                 if let tip = tip(), tip.alphaValue > 0 {
                     partly = partly || (0.05...0.95).contains(tip.alphaValue)
                     sizes.insert(tip.frame.width)
+                    if seen.last != tip.alphaValue { seen.append(tip.alphaValue) }
                 }
                 try? await Task.sleep(for: .milliseconds(10))
             }
+            log("DIAG tip fade: \(seen.prefix(14)), widths \(sizes)")
             return partly && sizes.count == 1
         }
         for (mode, appearance) in modes {
