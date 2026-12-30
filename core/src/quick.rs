@@ -149,6 +149,62 @@ pub fn create_at(store: &Arc<ProjectStore>, draft: Draft, top: bool) -> Result<V
     Ok(json!({"task":task,"read":draft}))
 }
 
+/// A [`Piece`] for the Mac app.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuickPiece {
+    /// Half-open UTF-8 byte range in the line.
+    pub start: u32,
+    pub end: u32,
+    pub kind: String,
+    pub value: String,
+}
+
+/// What the Mac app shows of a line.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuickLine {
+    pub title: String,
+    pub project: Option<String>,
+    /// The projects there are, to name them when none was chosen.
+    pub keys: Vec<String>,
+    pub pieces: Vec<QuickPiece>,
+    /// The day "tomorrow" was counted from.
+    pub day: String,
+}
+
+fn offsets(literal: Vec<u32>) -> Vec<usize> {
+    literal.into_iter().map(|start| start as usize).collect()
+}
+
+#[uniffi::export]
+impl ProjectStore {
+    /// `literal` has the byte offsets of the words kept as text.
+    pub fn read_quick_line(&self, line: String, literal: Vec<u32>) -> Result<QuickLine, CoreError> {
+        let day = today();
+        let draft = parse(self, &line, &day, &offsets(literal))?;
+        let pieces = draft.pieces.into_iter().map(|piece| QuickPiece {
+            start: piece.start as u32,
+            end: piece.end as u32,
+            kind: piece.kind.into(),
+            value: piece.value,
+        });
+        Ok(QuickLine { title: draft.title, project: draft.project, keys: draft.keys, pieces: pieces.collect(), day })
+    }
+
+    /// Saves exactly what was read: the same line, day, and `literal`, after midnight too. Answers the
+    /// new item's id, like `WEB-12`.
+    pub fn add_quick_line(
+        self: Arc<Self>,
+        line: String,
+        day: String,
+        literal: Vec<u32>,
+        top: bool,
+    ) -> Result<String, CoreError> {
+        let draft = parse(&self, &line, &day, &offsets(literal))?;
+        let saved = create_at(&self, draft, top)?;
+        Ok(saved["task"]["id"].as_str().unwrap_or_default().into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +274,35 @@ mod tests {
         assert_eq!(result["task"]["priority"], "urgent");
         assert_eq!(result["task"]["labels"].as_array().unwrap().len(), 2);
         assert_eq!(result["task"]["status"], "todo");
+    }
+
+    #[test]
+    fn swift_saves_what_it_showed() {
+        let store = board();
+        let line = "🧑‍💻 Fix today tomorrow !high *bug #WEB";
+        let kept = vec![line.find("tomorrow").unwrap() as u32];
+        let read = store.read_quick_line(line.into(), kept.clone()).unwrap();
+        assert_eq!((read.title.as_str(), read.project.as_deref()), ("🧑‍💻 Fix tomorrow", Some("WEB")));
+        assert_eq!((read.day, read.keys), (today(), vec!["WEB".to_string()]));
+        let words = |kind: &str| {
+            let pieces = read.pieces.iter().filter(|p| p.kind == kind);
+            pieces.map(|p| &line[p.start as usize..p.end as usize]).collect::<Vec<_>>()
+        };
+        assert_eq!((words("due"), words("label"), words("project")), (vec!["today"], vec!["*bug"], vec!["#WEB"]));
+
+        // The day it was read counts, not the one it's saved on.
+        let add = |line: &str, top| store.clone().add_quick_line(line.into(), "2027-01-04".into(), kept.clone(), top);
+        assert_eq!(add(line, false).unwrap(), "WEB-1");
+        assert_eq!(add("First", true).unwrap(), "WEB-2");
+        let mut tasks = store.tasks(store.projects(false).unwrap()[0].id.clone()).unwrap();
+        tasks.sort_by_key(|task| task.sort_order);
+        assert_eq!(tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["First", "🧑‍💻 Fix tomorrow"]);
+        assert_eq!((tasks[1].due_date.as_deref(), tasks[1].priority), (Some("2027-01-04"), Priority::High));
+        for task in tasks {
+            let history = store.task_history(task.id).unwrap();
+            assert!(!history.is_empty() && history.iter().all(|change| change.actor.is_empty()));
+        }
+        assert!(add("today", false).is_err(), "nothing is left for a title");
     }
 
     #[test]

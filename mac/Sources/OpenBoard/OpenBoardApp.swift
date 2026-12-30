@@ -113,6 +113,7 @@ enum Launch {
                 model.sharing.hub.startSyncing()
                 model.notices = Notices(model: model)
             }
+            model.quickAddHost = QuickAddHost(model: model)
             return .ready(model)
         } catch {
             return .failed(error.userMessage)

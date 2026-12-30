@@ -46,6 +46,9 @@ struct AppCommands: Commands {
             Button("New Work Item…") { model?.beginNewTask() }
                 .keyboardShortcut("n")
                 .disabled(model == nil)
+            Button("Quick Add…") { model?.beginQuickAdd() }
+                .keyboardShortcut("n", modifiers: [.command, .control])
+                .disabled(model == nil)
             Button("New Project…") { model?.beginNewProject() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model == nil)
