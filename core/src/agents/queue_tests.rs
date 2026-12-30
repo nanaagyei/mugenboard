@@ -134,7 +134,7 @@ impl Desk for Pretend {
                 needs_you: false,
                 can_resume: true,
                 checks: AgentCheckSummary::None,
-                minutes: None,
+                usage: String::new(),
             };
             let does = self.plan(&task.title);
             self.runs.borrow_mut().push((run, does, self.now()));

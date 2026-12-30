@@ -225,6 +225,7 @@ public static class Commands
                 VirtualKey.Q, CtrlAlt, () => model.Agents.Queue.Items.Count > 0, model.GoOrPauseQueue),
             C("queue-stop", "Stop All Agents of the Queue", "\uE71A", VirtualKey.None, None,
                 () => model.Agents.Queue.AtWork > 0 && !model.Agents.IsStoppingQueue, () => _ = model.StopQueue()),
+            C("usage-limits", "Weekly Limits…", UsageParts.Glyph, VirtualKey.L, CtrlShift, Always, () => model.IsSettingUsageLimits = true),
             C("review-agent", "Review Agent’s Work…", "\uE9D5", VirtualKey.Y, CtrlShift,
                 () => model.RunToReview(model.SelectedTask) is not null, () => WithTask(t => model.RunBeingReviewed = model.RunToReview(t))),
             C("create-issue", "Create GitHub Issue…", GitHubParts.Glyph, VirtualKey.U, CtrlAlt,

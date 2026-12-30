@@ -32,12 +32,16 @@ public sealed class AgentsView
         var rows = Model.Agents.Runs.Where(run => tasks.ContainsKey(run.TaskId)).Select(run => (Run: run, Task: tasks[run.TaskId])).ToList();
         // A redraw takes the focus away, so only when something shows differently.
         var queue = Model.Agents.Queue;
-        var now = $"{Ui.IsDark}|{Ui.AccentColor}|{string.Join('|', Model.Agents.Resuming)}|{Model.Agents.IsStoppingQueue}|{Json.Write(queue)}|"
+        AgentUsage? usage = null;
+        var problem = "";
+        try { usage = Model.Usage(); }
+        catch (CoreException error) { problem = error.UserMessage; }
+        var now = $"{Ui.IsDark}|{Ui.AccentColor}|{problem}{Json.Write(usage)}|{string.Join('|', Model.Agents.Resuming)}|{Model.Agents.IsStoppingQueue}|{Json.Write(queue)}|"
             + string.Concat(queue.Items.Select(item => tasks.GetValueOrDefault(item.TaskId)).OfType<TaskItem>().Select(task => $"{Model.Identifier(task)}{task.Title}|"))
             + string.Join('|', rows.Select(row => $"{row.Run}{Model.Identifier(row.Task)}{row.Task.Title}{When(row.Run)}"));
         if (now == drawn) return;
         drawn = now;
-        if (rows.Count == 0 && queue.Items.Count == 0)
+        if (rows.Count == 0 && queue.Items.Count == 0 && usage is { ByProject.Count: 0, Limits: { Tokens: null, Hours: null } })
         {
             host.Content = Ui.Unavailable(AgentParts.Glyph, "No Agents Yet",
                 "Choose Start with Agent on a work item, or Add to Queue to line up several. Every start shows here, on this computer only.").Id("agents-empty");
@@ -46,6 +50,7 @@ public sealed class AgentsView
         var column = Ui.Column(20, Ui.Column(4, Ui.Title("Agents").Id("agents-title"),
             Ui.Text("Agents you started on this computer. Nobody else sees this list.", 14, null, Ui.TextSecondary)));
         column.Children.Add(QueueParts.Block(Model, tasks));
+        column.Children.Add(UsageParts.Block(Model, usage, problem));
         void Section(string title, string glyph, string id, Func<AgentRun, bool> belongs)
         {
             var own = rows.Where(row => belongs(row.Run)).ToList();
@@ -134,6 +139,7 @@ internal sealed class TaskRunsView
         var content = Ui.Column(8,
             Ui.Columns("*,auto", Ui.BodyStrong(Model.Agents.Name(run.Agent) ?? run.Agent), AgentParts.Status(run)),
             Ui.Caption(length is null ? $"Started {AgentParts.Started(run)}" : $"Started {AgentParts.Started(run)}, ran {length}"),
+            run.Usage.Length == 0 ? null : Ui.Caption(run.Usage).Id("agent-run-usage"),
             branch,
             run.Words.Length == 0 ? null : MarkdownEditor.Shown(shell, run.Words, task.Id),
             changes,

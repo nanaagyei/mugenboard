@@ -91,6 +91,7 @@ internal static class PlanningDialog
     private static void Preview(ContentDialog dialog, AppModel model, StackPanel panel, TextBlock message, PlanPreview preview)
     {
         message.Text = preview.Warning;
+        if (preview.Usage.Length > 0) panel.Children.Add(Ui.Caption(preview.Usage).Id("planning-usage"));
         var read = new List<Func<PlanRow>>();
         var form = new StackPanel { Spacing = 8 };
         panel.Children.Add(form);

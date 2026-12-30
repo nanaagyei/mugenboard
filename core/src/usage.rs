@@ -136,9 +136,8 @@ fn grouped(number: i64) -> String {
     out
 }
 
-/// `3 h 5 min`. The apps show how long a run was open with it.
-#[uniffi::export]
-pub fn duration_words(minutes: i64) -> String {
+/// `3 h 5 min`.
+fn duration_words(minutes: i64) -> String {
     match (minutes / 60, minutes % 60) {
         (0, 0) => "under a minute".into(),
         (0, rest) => format!("{rest} min"),
@@ -224,10 +223,17 @@ pub(crate) fn run_seen(store: &ProjectStore, run_id: &str, now: i64) -> Result<(
 }
 
 /// How long a run was open, all its resumes together. Nothing for one from before this was counted.
-pub(crate) fn run_minutes(connection: &Connection, run_id: &str) -> Result<Option<i64>, CoreError> {
+fn run_minutes(connection: &Connection, run_id: &str) -> Result<Option<i64>, CoreError> {
     let sql = "SELECT SUM(seen - began) FROM agent_time WHERE run_id = ?1";
     let millis: Option<i64> = connection.prepare_cached(sql)?.query_row([run_id], |row| row.get(0))?;
     Ok(millis.map(|millis| millis / MINUTE))
+}
+
+/// What a run used, for its place in the Runs tab. Empty for one from before this was counted.
+pub(crate) fn run_words(connection: &Connection, run_id: &str) -> Result<String, CoreError> {
+    let minutes = run_minutes(connection, run_id)?;
+    Ok(minutes
+        .map_or(String::new(), |minutes| format!("Open for {} in all. Tokens not reported.", duration_words(minutes))))
 }
 
 /// A provider answered a planning helper, whether the answer was of use or not.
@@ -587,6 +593,11 @@ mod tests {
         run_seen(&desk.store, "a", awake).unwrap();
         run_seen(&desk.store, "a", awake + 2 * MINUTE).unwrap();
         assert_eq!(run_minutes(&desk.store.connection(), "a").unwrap(), Some(12));
+        let words = |id: &str| run_words(&desk.store.connection(), id).unwrap();
+        assert_eq!(
+            (words("a").as_str(), words("older").as_str()),
+            ("Open for 12 min in all. Tokens not reported.", "")
+        );
     }
 
     #[test]

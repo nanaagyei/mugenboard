@@ -44,7 +44,8 @@ extension SnapshotRunner {
                      summary: ended == nil ? "" : words, note: ended == nil ? words : "",
                      isRunning: state == .working || state == .waiting,
                      needsYou: state != .working, canResume: state == .review || state == .lost,
-                     checks: state == .review ? .failed : .none)
+                     checks: state == .review ? .failed : .none,
+                     usage: ended == nil ? "" : "Open for 1 h 5 min in all. Tokens not reported.")
         }
         model.agents.pretend(runs: [
             run(0, .waiting, 8, "Should the button say Donate or Give? I need this before I go on."),
@@ -87,6 +88,16 @@ extension SnapshotRunner {
                 queued(0, .needsYou, "Its time was up."),
                 queued(2, .waiting, "Waits for \(model.identifier(of: tasks[3]))."),
             ]))
+        func used(_ name: String, _ minutes: Int64, _ tokens: Int64, _ words: String) -> UsageLine {
+            UsageLine(name: name, minutes: minutes, requests: tokens > 0 ? 3 : 0, tokens: tokens, unreported: 0, words: words)
+        }
+        model.agents.pretend(usage: AgentUsage(
+            week: "2026-12-28", byProject: [used(project.name, 138, 8400, "2 h 18 min · 8,400 tokens")],
+            bySource: [
+                used("claude", 102, 0, "1 h 42 min"), used("codex", 36, 0, "36 min"),
+                used("Anthropic · claude-sonnet", 0, 8400, "8,400 tokens"),
+            ], limits: UsageLimits(tokens: 10_000, hours: 2), limitedTokens: 8400, queueMinutes: 102,
+            tokenWords: "8,400 of 10,000 tokens for planning helpers", hourWords: "1 h 42 min of 2 h for the queue", note: ""))
         press("j", [.command, .shift])
         try? await Task.sleep(for: .milliseconds(600))
         let opened = model.destination == .agents
@@ -125,6 +136,18 @@ extension SnapshotRunner {
         } dismiss: {
             model.isSettingQueueLimits = false
         } name: { "agent-queue-limits-\($0)" }
+        press("l", [.command, .shift])
+        try? await Task.sleep(for: .milliseconds(600))
+        let isLimiting = model.isSettingUsageLimits
+        if !isLimiting { failures += 1 }
+        log("\(isLimiting ? "" : "FAIL ")AGENTS ⇧⌘L opened the weekly limits \(isLimiting)")
+        model.isSettingUsageLimits = false
+        try? await Task.sleep(for: .milliseconds(400))
+        await captureSheets(window: window, output: output) {
+            model.isSettingUsageLimits = true
+        } dismiss: {
+            model.isSettingUsageLimits = false
+        } name: { "agent-usage-limits-\($0)" }
         // The brief needs a real folder, so this shows what a missing one looks like.
         await captureSheets(window: window, output: output) {
             model.tasksBeingQueued = [tasks[2], tasks[3]]

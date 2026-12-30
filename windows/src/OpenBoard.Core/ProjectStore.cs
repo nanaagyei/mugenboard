@@ -92,6 +92,9 @@ public sealed class ProjectStore : IDisposable
     public bool SetTaskReminder(TaskReminder reminder) => Call<bool>("set_task_reminder", new { reminder });
     public bool RemoveTaskReminder(string taskId) => Call<bool>("remove_task_reminder", new { task_id = taskId });
     public List<Reminder> RemindersToTell() => Call<List<Reminder>>("reminders_to_tell", null);
+    public AgentUsage AgentUsage() => Call<AgentUsage>("ai_usage", null);
+    public void SetAgentUsageLimits(UsageLimits limits) => Call<bool>("ai_usage_limits", new { limits });
+    public List<string> AgentUsageToTell() => Call<List<string>>("ai_usage_to_tell", null);
     public TaskItem PostponeTask(string id) => Call<TaskItem>("postpone_task", new { id });
 
     private sealed record JobState

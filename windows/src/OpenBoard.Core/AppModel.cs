@@ -78,7 +78,7 @@ public enum Presentation
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, LabelDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
     GitHub, StartWork, CreateIssue, GitHubNotice,
-    StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits,
+    StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits, UsageLimits,
     OpenSubtasks, AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew, Planning,
 }
 
@@ -944,6 +944,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : RunBeingStopped is not null ? Presentation.StopAgent
         : TasksBeingQueued is not null ? Presentation.QueueTasks
         : IsSettingQueueLimits ? Presentation.QueueLimits
+        : IsSettingUsageLimits ? Presentation.UsageLimits
         : TaskWaitingForName is not null ? Presentation.AskName
         : SharingSheet is not null ? Presentation.Sharing
         : ViewBeingSaved is not null ? Presentation.SaveView
@@ -989,6 +990,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.StopAgent) RunBeingStopped = null;
             if (kept != Presentation.QueueTasks) TasksBeingQueued = null;
             if (kept != Presentation.QueueLimits) IsSettingQueueLimits = false;
+            if (kept != Presentation.UsageLimits) IsSettingUsageLimits = false;
             if (kept != Presentation.AskName) TaskWaitingForName = null;
             if (kept != Presentation.Sharing) SharingSheet = null;
             if (kept != Presentation.SaveView) ViewBeingSaved = null;
@@ -1039,6 +1041,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         RunBeingStopped = null;
         TasksBeingQueued = null;
         IsSettingQueueLimits = false;
+        IsSettingUsageLimits = false;
         TaskWaitingForName = null;
         SharingSheet = null;
         Changed(nameof(OpenPresentation));

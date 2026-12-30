@@ -729,6 +729,7 @@ foreach ($theme in @('light', 'dark')) {
         $before = @(Agent tasks WEB --all).Count
         Invoke-Ui 'planning-send'
         Wait 'planning-title-1' 30000
+        Wait 'planning-usage'
         Shot 'planning-preview' -Screen
         if (@(Agent tasks WEB --all).Count -ne $before) { throw 'A preview changed the board' }
         Set-UiValue 'planning-title-1' 'Edited before adding'
