@@ -65,10 +65,23 @@ struct UsageCard: View {
     }
 }
 
+/// A typed limit: a whole number, with or without `,` or spaces in it. Nothing is no limit.
+struct TypedLimit {
+    let number: Int64?
+    let isReadable: Bool
+
+    init(_ text: String) {
+        let digits = text.filter { !$0.isWhitespace && $0 != "," }
+        number = Int64(digits)
+        isReadable = digits.isEmpty || number != nil
+    }
+}
+
+/// The fields hold text: one bound to a number only has it once typing ended, which Return on Save doesn't do.
 struct UsageLimitsSheet: View {
     let model: AppModel
-    @ViewState private var tokens: Int64?
-    @ViewState private var hours: Int64?
+    @ViewState private var tokens = ""
+    @ViewState private var hours = ""
     @ViewState private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -95,17 +108,17 @@ struct UsageLimitsSheet: View {
         .onAppear {
             do {
                 let limits = try model.store.agentUsage(day: nil).limits
-                (tokens, hours) = (limits.tokens, limits.hours)
+                tokens = limits.tokens.map { String($0) } ?? ""
+                hours = limits.hours.map { String($0) } ?? ""
             } catch {
                 problem = error.userMessage
             }
         }
     }
 
-    /// Empty is no limit.
-    private func number(_ title: String, _ value: Binding<Int64?>) -> some View {
+    private func number(_ title: String, _ text: Binding<String>) -> some View {
         LabeledContent(title) {
-            TextField(title, value: value, format: .number, prompt: Text("No limit"))
+            TextField(title, text: text, prompt: Text("No limit"))
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
@@ -115,8 +128,13 @@ struct UsageLimitsSheet: View {
 
     /// A number that is out of range is refused by the core, in words.
     private func save() {
+        let (tokens, hours) = (TypedLimit(tokens), TypedLimit(hours))
+        guard tokens.isReadable, hours.isReadable else {
+            problem = "Type a whole number, or leave the field empty for no limit."
+            return
+        }
         do {
-            try model.store.setAgentUsageLimits(limits: UsageLimits(tokens: tokens, hours: hours))
+            try model.store.setAgentUsageLimits(limits: UsageLimits(tokens: tokens.number, hours: hours.number))
         } catch {
             problem = error.userMessage
             return

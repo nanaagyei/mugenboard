@@ -206,9 +206,13 @@ impl ProjectStore {
         let mut preview = self.suggest(request, &client, stop);
         // An answer that was cancelled or of no use was counted too.
         if let Some(used) = client.used() {
-            usage::helper_used(self, &service, &project, used, db::now_millis())?;
+            let counted = usage::helper_used(self, &service, &project, used, db::now_millis());
             if let Ok(preview) = &mut preview {
                 preview.usage = used.words();
+                // The person paid for this answer, so they get it all the same.
+                if counted.is_err() {
+                    preview.usage.push_str(" Mugen couldn't add this to the week.");
+                }
             }
         }
         preview

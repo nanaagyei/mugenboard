@@ -82,6 +82,11 @@ final class AgentTests: XCTestCase {
         XCTAssertThrowsError(try store.setAgentUsageLimits(limits: UsageLimits(tokens: 1, hours: nil)))
     }
 
+    @MainActor func testAnEmptyLimitIsNone() {
+        XCTAssertEqual(["", " ", "5", "1,000 000", "2.5", "lots"].map { TypedLimit($0).number }, [nil, nil, 5, 1_000_000, nil, nil])
+        XCTAssertEqual(["", " ", "5", "1,000 000", "2.5", "lots"].map { TypedLimit($0).isReadable }, [true, true, true, true, false, false])
+    }
+
     @MainActor func testTheQueueSaysHowItStands() {
         func queue(_ isGoing: Bool, paused: String = "", _ states: [AgentQueueState]) -> AgentQueue {
             AgentQueue(isGoing: isGoing, paused: paused, isServed: true, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1),
