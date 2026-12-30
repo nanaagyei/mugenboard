@@ -27,7 +27,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 149 | 12 | 17 | 178 |
+| macOS | 150 | 12 | 16 | 178 |
 | Windows | 149 | 22 | 7 | 178 |
 | Linux | 87 | 56 | 35 | 178 |
 
@@ -121,7 +121,7 @@ Headline gaps:
 | Repeating tasks | ✅ Repeat in the panel and form, card mark | ✅ same | ✅ same |
 | Created/Completed timestamps in panel | ◐ Completed and Committed rows; Created only in History | ✅ Created, Updated, Completed | ◐ Created only |
 | New/Edit work-item sheet | ✅ 820pt; due date presets only (no calendar) | ◐ 820–900pt; due date presets only; no commit field | ◐ 520px create, 640px edit; labels; calendar for the due date, a wrong date is marked in place; no commit field; create-then-update in two steps, always at the lane end |
-| Quick Add with project, priority, labels and date chips | ❌ | ✅ Ctrl+Shift+Space, and a shortcut from any app (off until chosen in Settings) | ◐ Ctrl+Alt+N in the app, no global shortcut |
+| Quick Add with project, priority, labels and date chips | ✅ ⌃⌘N, and a shortcut from any app (off until chosen in Settings) | ✅ Ctrl+Shift+Space, and a shortcut from any app (off until chosen in Settings) | ◐ Ctrl+Alt+N in the app, no global shortcut |
 | New tasks take the board's filters (module, label, person, type, priority) | ✅ sheet and inline field; Home's quick add takes its type and priority filters | ✅ sheet and inline field | ✅ form and inline field |
 | "Create more" (keep entering tasks) | ✅ | ✅ | ❌ |
 | Copy task ID | ✅ panel, menus (⌥⌘C for full commit hash) | ✅ panel and card menu | ✅ click the ID in the panel or use the card and row context menus |

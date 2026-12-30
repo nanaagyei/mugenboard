@@ -23,6 +23,8 @@ struct PaletteCommand: Identifiable {
         var commands: [PaletteCommand] = [
             PaletteCommand(id: "new-task", title: "New Work Item…", symbol: "square.and.pencil", shortcut: "⌘N",
                            keywords: "create add task issue") { $0.beginNewTask() },
+            PaletteCommand(id: "quick-add", title: "Quick Add…", symbol: "text.badge.plus", shortcut: "⌃⌘N",
+                           keywords: "create new task line capture") { $0.beginQuickAdd() },
             PaletteCommand(id: "new-project", title: "New Project…", symbol: "plus.square", shortcut: "⇧⌘N",
                            keywords: "create add space") { $0.beginNewProject() },
             PaletteCommand(id: "join", title: "Join a Shared Project…", symbol: "person.2", shortcut: "⌥⌘J",

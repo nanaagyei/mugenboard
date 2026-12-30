@@ -91,6 +91,9 @@ extension SettingEntry {
     static let newTaskPosition = SettingEntry(
         id: SettingKey.newTaskPosition, pane: .general, title: "Add new tasks to the",
         keywords: "new work item task position order " + options(NewTaskPosition.self, \.title))
+    static let quickAddShortcut = SettingEntry(
+        id: SettingKey.quickAddShortcut, pane: .general, title: "Quick Add from any app",
+        keywords: "shortcut hotkey global keyboard new task line capture")
     static let commitDestination = SettingEntry(
         id: SettingKey.commitDestination, pane: .general, title: "Open commits in",
         keywords: "git repository github gitnav viewer")
@@ -255,7 +258,7 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        you, launchPage, newTaskPosition, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
+        you, launchPage, newTaskPosition, quickAddShortcut, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, showSubtasks, swimlanes, doneWindow,
