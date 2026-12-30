@@ -2,12 +2,13 @@ import AppKit
 import OpenBoardCore
 import UserNotifications
 
-/// System notifications about the Inbox and due dates. macOS asks whether they are allowed when a
+/// System notifications about the Inbox, due dates, and weekly limits. macOS asks whether they are allowed when a
 /// reminder is turned on or the first one is due, not before. A click opens the item.
 final class Notices: NSObject, UNUserNotificationCenterDelegate {
     nonisolated private static let taskKey = "task"
     /// Reminders have buttons, by what they can be about: one item that can wait, one that is due later, several.
     nonisolated private static let dueKinds = ["due", "due-later", "due-several"]
+    nonisolated private static let limits = "limits"
     nonisolated private static let done = "done"
     nonisolated private static let tomorrow = "tomorrow"
     private weak var model: AppModel?
@@ -42,6 +43,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
             let kind = Self.dueKinds[reminder.taskId.isEmpty ? 2 : reminder.canPostpone ? 0 : 1]
             return Note(title: reminder.title, body: reminder.body, taskID: reminder.taskId, kind: kind)
         })
+    }
+
+    /// A weekly limit is close, or reached.
+    func show(usage words: [String]) {
+        show(words.map { Note(title: "Weekly limit", body: $0, taskID: "", kind: Self.limits) })
     }
 
     /// macOS asks the person once, and later answers for them.
@@ -79,13 +85,13 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let content = response.notification.request.content
         let taskID = content.userInfo[Self.taskKey] as? String ?? ""
-        let isDue = Self.dueKinds.contains(content.categoryIdentifier)
+        let kind = content.categoryIdentifier
         let action = response.actionIdentifier
-        Task { @MainActor in self.chose(action, taskID: taskID, isDue: isDue) }
+        Task { @MainActor in self.chose(action, taskID: taskID, kind: kind) }
         completionHandler()
     }
 
-    private func chose(_ action: String, taskID: String, isDue: Bool) {
+    private func chose(_ action: String, taskID: String, kind: String) {
         guard let model else { return }
         switch action {
         // These two leave the person where they are.
@@ -94,7 +100,13 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         case UNNotificationDismissActionIdentifier: break
         default:
             NSApp.activate()
-            if isDue { model.openReminder(taskID) } else { model.openNotice(taskID) }
+            if kind == Self.limits {
+                model.destination = .agents
+            } else if Self.dueKinds.contains(kind) {
+                model.openReminder(taskID)
+            } else {
+                model.openNotice(taskID)
+            }
         }
     }
 }

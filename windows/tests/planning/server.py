@@ -33,7 +33,12 @@ class Provider(BaseHTTPRequestHandler):
         part = json.dumps(
             {"choices": [{"delta": {"content": json.dumps(SUGGESTIONS)}}]}
         )
-        self.answer("text/event-stream", f"data: {part}\n\ndata: [DONE]\n\n")
+        used = json.dumps(
+            {"choices": [], "usage": {"prompt_tokens": 1240, "completion_tokens": 310}}
+        )
+        self.answer(
+            "text/event-stream", f"data: {part}\n\ndata: {used}\n\ndata: [DONE]\n\n"
+        )
 
 
 if __name__ == "__main__":

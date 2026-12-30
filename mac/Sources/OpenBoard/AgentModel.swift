@@ -8,6 +8,7 @@ import OpenBoardCore
 @Observable
 final class AgentModel {
     let hub: AgentHub
+    private let store: ProjectStore
     private let storePath: String
     private(set) var tools: [AgentTool] = []
     private(set) var profiles: [AgentProfile] = []
@@ -23,6 +24,8 @@ final class AgentModel {
     /// The tasks lined up for agents, in the person's order. The core decides what runs next.
     private(set) var queue = AgentQueue(
         isGoing: false, paused: "", isServed: false, limits: AgentQueueLimits(atOnce: 2, minutes: 45, tries: 1), items: [])
+    /// What agents and planning helpers used this week.
+    private(set) var usage: AgentUsage?
     /// The queue's agents are being ended.
     private(set) var isStoppingQueue = false
     /// Runs whose terminal is being opened again.
@@ -40,6 +43,7 @@ final class AgentModel {
 
     init(store: ProjectStore, storePath: String) {
         hub = AgentHub(store: store)
+        self.store = store
         self.storePath = storePath
         reload()
     }
@@ -117,6 +121,7 @@ final class AgentModel {
     func reloadRuns() {
         if madeUpFiles != nil { return }
         reloadQueue()
+        reloadUsage()
         let found = (try? hub.runs(taskId: nil)) ?? []
         if found != runs { runs = found }
         for run in found where run.checks == .due {
@@ -142,6 +147,11 @@ final class AgentModel {
     func reloadQueue() {
         if madeUpFiles != nil { return }
         if let found = try? hub.queue(), found != queue { queue = found }
+    }
+
+    func reloadUsage() {
+        if madeUpFiles != nil { return }
+        if let found = try? store.agentUsage(day: nil), found != usage { usage = found }
     }
 
     /// Works on the queue as long as Mugen is open, unless another Mugen does. Asked every few seconds:
@@ -255,6 +265,10 @@ final class AgentModel {
     func pretend(runs: [AgentRun], files: [AgentRunFile]) {
         madeUpFiles = files
         self.runs = runs
+    }
+
+    func pretend(usage: AgentUsage) {
+        self.usage = usage
     }
 
     func pretend(queue: AgentQueue) {

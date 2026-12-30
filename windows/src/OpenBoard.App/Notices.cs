@@ -4,11 +4,11 @@ using OpenBoard.Core;
 
 namespace OpenBoard.App;
 
-/// Windows notifications about the Inbox and due dates. A click opens the item in this window.
+/// Windows notifications about the Inbox, due dates, and weekly limits. A click opens the item in this window.
 internal sealed class Notices : IDisposable
 {
     private const string TaskKey = "task", ActionKey = "action";
-    private const string Due = "due", Done = "done", Tomorrow = "tomorrow";
+    private const string Due = "due", Done = "done", Tomorrow = "tomorrow", Limits = "limits";
     private readonly MainWindow shell;
     private bool isRegistered;
 
@@ -17,6 +17,7 @@ internal sealed class Notices : IDisposable
         this.shell = shell;
         shell.Model.Told += Show;
         shell.Model.Reminded += Show;
+        shell.Model.UsageTold += Show;
     }
 
     /// Only once there is something to show: it registers Mugen with Windows for this person.
@@ -31,6 +32,9 @@ internal sealed class Notices : IDisposable
 
     private void Show(InboxNotice notice) =>
         Show(new AppNotificationBuilder().AddArgument(TaskKey, notice.TaskId).AddText(notice.Title).AddText(notice.Body));
+
+    private void Show(string usage) =>
+        Show(new AppNotificationBuilder().AddArgument(TaskKey, "").AddArgument(ActionKey, Limits).AddText("Weekly limit").AddText(usage));
 
     private void Show(Reminder reminder)
     {
@@ -69,6 +73,7 @@ internal sealed class Notices : IDisposable
                 case Done: shell.Model.FinishReminded(taskId); return;
                 case Tomorrow: shell.Model.Postpone(taskId); return;
                 case Due: shell.Model.OpenReminder(taskId); break;
+                case Limits: shell.Model.Destination = Destination.Agents; break;
                 default: shell.Model.OpenNotice(taskId); break;
             }
             shell.ComeForward();
@@ -79,6 +84,7 @@ internal sealed class Notices : IDisposable
     {
         shell.Model.Told -= Show;
         shell.Model.Reminded -= Show;
+        shell.Model.UsageTold -= Show;
         if (!isRegistered) return;
         try { AppNotificationManager.Default.Unregister(); }
         catch (Exception error) { Program.Log($"notification: {error.Message}"); }

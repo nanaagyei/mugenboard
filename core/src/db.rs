@@ -74,6 +74,7 @@ pub(crate) const FORK_MIGRATIONS: &[Migration] = &[
     crate::repeat::create_table,
     crate::dependencies::create_table,
     crate::ai::create_table,
+    crate::usage::create_tables,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [

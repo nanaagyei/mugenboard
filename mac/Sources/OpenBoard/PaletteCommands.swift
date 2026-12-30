@@ -35,6 +35,8 @@ struct PaletteCommand: Identifiable {
             PaletteCommand(id: "queue-go", title: model.agents.queue.isGoing ? "Pause the Agents’ Queue" : "Start the Agents’ Queue",
                            symbol: model.agents.queue.isGoing ? "pause" : "play", shortcut: "⌥⇧⌘J",
                            keywords: "agents go run line up") { $0.goOrPauseQueue() },
+            PaletteCommand(id: "usage-limits", title: "Weekly Limits…", symbol: "gauge.with.dots.needle.33percent", shortcut: "⇧⌘L",
+                           keywords: "agents usage tokens hours queue budget") { $0.isSettingUsageLimits = true },
             PaletteCommand(id: "all-projects", title: "All Projects…", symbol: "list.bullet", shortcut: "⌘P",
                            keywords: "list switch go projects") { $0.showProjectList() },
             PaletteCommand(id: "manage", title: "Manage Projects…", symbol: "folder.badge.gearshape", shortcut: "⌥⌘P",

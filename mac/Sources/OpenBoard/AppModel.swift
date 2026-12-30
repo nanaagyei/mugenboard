@@ -412,6 +412,9 @@ final class AppModel {
     var isSettingQueueLimits = false {
         didSet { if isSettingQueueLimits { opened(.queueLimits) } }
     }
+    var isSettingUsageLimits = false {
+        didSet { if isSettingUsageLimits { opened(.usageLimits) } }
+    }
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
@@ -516,6 +519,7 @@ final class AppModel {
                 ticks += 1
                 if ticks % 60 == 2 {
                     self.tellReminders()
+                    self.tellUsage()
                     self.lookForUpdate()
                 }
                 if self.connectorHub.generation() != self.seenConnectorGeneration { self.reloadConnectors() }
@@ -871,7 +875,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, openSubtasks, commentDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, usageLimits, gitHubIssue, gitHubNotice
         case name, sharing, savedView, viewDeletion, filterWords, whatsNew, planning, quickAdd
     }
 
@@ -910,6 +914,7 @@ final class AppModel {
         if kept != .stopAgent { runBeingStopped = nil }
         if kept != .queueTasks { tasksBeingQueued = nil }
         if kept != .queueLimits { isSettingQueueLimits = false }
+        if kept != .usageLimits { isSettingUsageLimits = false }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
         if kept != .name { taskWaitingForName = nil }
@@ -930,7 +935,7 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || subtasksAsking != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
+            || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || isSettingUsageLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
             || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || showsPlanning || quickAdd != nil || errorMessage != nil
     }
 

@@ -257,6 +257,34 @@ public class AgentTests
     }
 
     [Fact]
+    public void TheWeekHasLimitsUntilTheyAreTakenAway()
+    {
+        using var temp = new TempStore();
+        var (model, _, _) = Desk(temp);
+        var usage = model.Usage();
+        Assert.Equal((new UsageLimits(null, null), "No weekly limits", 0), (usage.Limits, usage.LimitsText, usage.ByProject.Count));
+
+        model.IsSettingUsageLimits = true;
+        Assert.Equal(Presentation.UsageLimits, model.OpenPresentation);
+        model.IsSettingQueueLimits = true;
+        Assert.False(model.IsSettingUsageLimits);
+        model.CloseAll();
+
+        var revision = model.Agents.Revision;
+        model.SetUsageLimits(new UsageLimits(10_000, 5));
+        Assert.NotEqual(revision, model.Agents.Revision);
+        Assert.Equal("0 of 10,000 tokens for planning helpers · under a minute of 5 h for the queue", model.Usage().LimitsText);
+        Assert.Throws<CoreException>(() => model.SetUsageLimits(new UsageLimits(1, null)));
+        var told = new List<string>();
+        model.UsageTold += told.Add;
+        model.TellUsage();
+        Assert.Empty(told);
+        model.SetUsageLimits(new UsageLimits(null, null));
+        Assert.Equal("No weekly limits", model.Usage().LimitsText);
+        Assert.Contains("usage-limits", PaletteCommands(model));
+    }
+
+    [Fact]
     public void TheAgentsPageIsAPlaceOfItsOwn()
     {
         using var temp = new TempStore();

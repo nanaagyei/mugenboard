@@ -2,8 +2,8 @@
 //! There is no export, change line, agent tool or fallback file for these settings.
 mod http;
 #[cfg(test)]
-mod tests;
-use crate::{CoreError, ProjectStore, db};
+pub(crate) mod tests;
+use crate::{CoreError, ProjectStore, db, usage::Used};
 use http::Client;
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -16,6 +16,10 @@ pub struct Messages<'a> {
 }
 pub trait Provider {
     fn stream(&self, m: Messages<'_>, stop: &AtomicBool, part: &mut dyn FnMut(&str)) -> Result<(), CoreError>;
+    /// What the last answer counted. Nothing when none came.
+    fn used(&self) -> Option<Used> {
+        None
+    }
     fn send(&self, m: Messages<'_>, stop: &AtomicBool) -> Result<String, CoreError> {
         let mut text = String::new();
         self.stream(m, stop, &mut |s| text.push_str(s))?;

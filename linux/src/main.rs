@@ -24,6 +24,7 @@ mod sharing;
 mod sidebar;
 mod ui;
 mod updates;
+mod usage;
 mod views;
 
 use std::cell::{Cell, RefCell};
@@ -1126,6 +1127,7 @@ fn build(application: &gtk::Application) {
             ("v", true, true, false) => views::save(&a),
             ("b", true, true, false) => a.show_inbox(),
             ("q", true, true, false) => queue::add_selected(&a),
+            ("l", true, true, false) => usage::set_limits(&a),
             ("y", true, true, false) => dialogs::review::show_selected(&a),
             ("s", true, false, false) => a.toggle_sidebar(),
             ("comma", true, false, false) => dialogs::settings(&a),
@@ -1172,6 +1174,7 @@ fn build(application: &gtk::Application) {
         // Soon after the start, and within a minute of waking up.
         if ticks.get() % 60 == 2 {
             reminders::tell(&a);
+            usage::tell(&a);
             updates::look(&a);
         }
         if ticks.replace(ticks.get() + 1).is_multiple_of(3600) {
@@ -1249,6 +1252,16 @@ fn main() -> glib::ExitCode {
         }
     });
     application.add_action(&told);
+    let limits = gio::SimpleAction::new("show-agents", None);
+    let weak = application.downgrade();
+    limits.connect_activate(move |_, _| {
+        let Some(application) = weak.upgrade() else { return };
+        open(&application, "");
+        if let Some(app) = WINDOW.with_borrow(Weak::upgrade) {
+            app.go(View::Agents);
+        }
+    });
+    application.add_action(&limits);
     for name in reminders::ACTIONS {
         let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
         let weak = application.downgrade();

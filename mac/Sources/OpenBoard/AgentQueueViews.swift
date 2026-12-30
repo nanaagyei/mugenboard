@@ -475,5 +475,8 @@ struct QueuePrompts: ViewModifier {
             .sheet(isPresented: $model.isSettingQueueLimits) {
                 QueueLimitsSheet(model: model)
             }
+            .sheet(isPresented: $model.isSettingUsageLimits) {
+                UsageLimitsSheet(model: model)
+            }
     }
 }

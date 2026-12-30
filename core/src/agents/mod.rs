@@ -185,7 +185,7 @@ impl AgentHub {
         Ok(statement.query_row([key], |row| row.get(0)).optional()?)
     }
 
-    fn set_setting(connection: &Connection, key: &str, value: Option<&str>) -> Result<(), CoreError> {
+    pub(crate) fn set_setting(connection: &Connection, key: &str, value: Option<&str>) -> Result<(), CoreError> {
         match value {
             Some(value) => connection.execute(
                 "INSERT INTO agent_setting (key, value) VALUES (?1, ?2)
@@ -913,6 +913,9 @@ impl AgentHub {
     }
 
     pub fn queue_go(&self) -> Result<(), CoreError> {
+        if let Some(why) = crate::usage::queue_limit(&self.store, db::now_millis())? {
+            return Err(CoreError::invalid(why));
+        }
         queue::go(&self.store)
     }
 

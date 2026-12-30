@@ -60,13 +60,31 @@ final class AgentTests: XCTestCase {
         XCTAssertNil(AgentModel.current(in: [], on: task))
         func run(_ id: String, _ state: AgentRunState, at: Int64) -> AgentRun {
             AgentRun(id: id, taskId: task.id, agent: "claude", state: state, branch: "", folder: "", startedAt: at,
-                     endedAt: nil, summary: "", note: "", isRunning: false, needsYou: false, canResume: false, checks: .none)
+                     endedAt: nil, summary: "", note: "", isRunning: false, needsYou: false, canResume: false, checks: .none, usage: "")
         }
         let runs = [run("old", .stopped, at: 1), run("new", .review, at: 2)]
         XCTAssertEqual(AgentModel.current(in: runs, on: task)?.id, "new")
         XCTAssertEqual(AgentModel.newestFirst(runs, on: task.id).map(\.id), ["new", "old"])
         task = try store.claimTask(id: task.id, agent: "codex", claim: nil, force: false)
         XCTAssertNil(AgentModel.current(in: runs, on: task))
+    }
+
+    @MainActor func testTheWeekSaysHowFarItsLimitsAreUsedUp() throws {
+        let store = try ProjectStore.open(path: ":memory:")
+        let agents = AgentModel(store: store, storePath: ":memory:")
+        agents.reloadUsage()
+        XCTAssertEqual(agents.usage?.limitsText, "No weekly limits")
+        XCTAssertEqual(agents.usage?.isEmpty, true)
+        try store.setAgentUsageLimits(limits: UsageLimits(tokens: nil, hours: 5))
+        agents.reloadUsage()
+        XCTAssertEqual(agents.usage?.limitsText, "under a minute of 5 h for the queue")
+        XCTAssertEqual(agents.usage?.isEmpty, false)
+        XCTAssertThrowsError(try store.setAgentUsageLimits(limits: UsageLimits(tokens: 1, hours: nil)))
+    }
+
+    @MainActor func testAnEmptyLimitIsNone() {
+        XCTAssertEqual(["", " ", "5", "1,000 000", "2.5", "lots"].map { TypedLimit($0).number }, [nil, nil, 5, 1_000_000, nil, nil])
+        XCTAssertEqual(["", " ", "5", "1,000 000", "2.5", "lots"].map { TypedLimit($0).isReadable }, [true, true, true, true, false, false])
     }
 
     @MainActor func testTypedQueueLimitsAreWholeNumbers() {

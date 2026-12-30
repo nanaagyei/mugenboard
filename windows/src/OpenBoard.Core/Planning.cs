@@ -2,7 +2,7 @@ namespace OpenBoard.Core;
 
 public record HelperChoice(string Kind, string Label, string Notice);
 public record PlanRow(bool Selected, string Title, string Notes, uint[] Blocks, string[] References);
-public record PlanPreview(string Token, PlanRow[] Rows, string Warning);
+public record PlanPreview(string Token, PlanRow[] Rows, string Warning, string Usage = "");
 
 public sealed partial class AppModel
 {

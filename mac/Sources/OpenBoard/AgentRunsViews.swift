@@ -182,6 +182,7 @@ private struct AgentRunCard: View {
                 AgentRunStatus(run: run)
             }
             Text(when).font(.caption).foregroundStyle(.secondary)
+            if !run.usage.isEmpty { Text(verbatim: run.usage).font(.caption).foregroundStyle(.secondary) }
             Text(verbatim: run.branch)
                 .font(.caption.monospaced())
                 .lineLimit(1)
@@ -269,7 +270,7 @@ struct AgentsPage: View {
         // Items that were archived, or whose project was, have no place to open.
         let tasks = Dictionary(model.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = model.agents.runs.compactMap { run in tasks[run.taskId].map { Row(run: run, task: $0) } }
-        if rows.isEmpty, model.agents.queue.items.isEmpty {
+        if rows.isEmpty, model.agents.queue.items.isEmpty, model.agents.usage?.isEmpty != false {
             ContentUnavailableView(
                 "No Agents Yet", systemImage: "sparkles",
                 description: Text("Choose Start with Agent on a work item, or Add to Queue to line up several. Every start shows here, on this Mac only."))
@@ -282,6 +283,7 @@ struct AgentsPage: View {
                         Text("Agents you started on this Mac. Nobody else sees this list.").foregroundStyle(.secondary)
                     }
                     AgentQueueCard(model: model, tasks: tasks)
+                    if let usage = model.agents.usage { UsageCard(model: model, usage: usage) }
                     section("Waiting for You", "hand.raised", rows.filter { $0.run.needsYou })
                     section("At Work", "sparkles", rows.filter { !$0.run.needsYou && atWork($0.run) })
                     section("Earlier", "clock", rows.filter { !$0.run.needsYou && !atWork($0.run) })

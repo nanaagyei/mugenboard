@@ -205,6 +205,7 @@ public sealed class MainWindow : Window
             if (ticks++ % 60 == 2)
             {
                 model.TellReminders();
+                model.TellUsage();
                 _ = model.LookForUpdate();
             }
             if (ticks % 5 == 1) model.Agents.Serve();

@@ -134,6 +134,7 @@ impl Desk for Pretend {
                 needs_you: false,
                 can_resume: true,
                 checks: AgentCheckSummary::None,
+                usage: String::new(),
             };
             let does = self.plan(&task.title);
             self.runs.borrow_mut().push((run, does, self.now()));
@@ -511,4 +512,26 @@ fn a_future_repeat_waits_even_when_already_queued() {
     go(&board.store()).unwrap();
     board.steps(1);
     assert_eq!(board.log(), ["start ready"]);
+}
+
+#[test]
+fn when_the_weeks_hours_are_used_up_it_pauses_and_those_at_work_finish() {
+    let board = Board::new(&["a", "b", "c"]);
+    let store = board.store();
+    let limit = |hours| store.set_agent_usage_limits(crate::usage::UsageLimits { tokens: None, hours }).unwrap();
+    limit(Some(1));
+    go(&store).unwrap();
+    board.steps(1);
+    assert_eq!(board.log(), ["start a", "start b"]);
+    let now = board.desk.now();
+    let used = "INSERT INTO agent_time (run_id, project_id, agent, queued, began, seen) VALUES ('x', 'x', 'claude', 1, ?1, ?2)";
+    store.connection().execute(used, [now, now + 60 * 60_000]).unwrap();
+    board.steps(10);
+    assert!(!is_going(&store).unwrap());
+    assert!(paused_because(&store).unwrap().contains("1 hour for agents"));
+    assert_eq!(["a", "b", "c"].map(|title| board.state(title)), [Review, Review, Waiting]);
+    limit(None);
+    go(&store).unwrap();
+    board.steps(1);
+    assert_eq!(board.log()[2..], ["start c"]);
 }

@@ -47,6 +47,7 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("home", "Go to Home", "", "Ctrl+0", "", m => m.Destination = Destination.Home),
             C("inbox", "Go to Inbox", "\uE715", "Ctrl+Alt+N", "mentions comments answers assigned notifications", m => m.ShowInbox()),
             C("agents", "Go to Agents", "\uE99A", "Ctrl+Shift+J", "ai runs waiting review claude codex", m => m.Destination = Destination.Agents),
+            C("usage-limits", "Weekly Limits…", "\uE823", "Ctrl+Shift+L", "ai usage tokens hours agents queue budget", m => m.IsSettingUsageLimits = true),
             C("all-projects", "All Projects…", "", "Ctrl+P", "list switch go projects", m => m.ShowProjectList()),
             C("join", "Join a Shared Project…", "\uE716", "Ctrl+Alt+J", "invitation link paste people", m => m.SharingSheet = new SharingSheet.Join("")),
             C("manage", "Manage Projects…", "", "Ctrl+Alt+P", "archive restore reorder", m => m.IsManagingProjects = true),

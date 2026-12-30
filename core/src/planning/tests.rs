@@ -118,3 +118,28 @@ fn sharing_disables_even_a_pending_add() {
     }
     assert!(s.add_plan(preview.token, preview.rows).is_err());
 }
+
+#[test]
+fn each_answer_is_counted_and_none_is_asked_for_past_the_limit() {
+    let (s, t) = setup();
+    const LIST: &str = r#"{"data":[{"id":"fake"}]}"#;
+    let good = "data: {\"choices\":[{\"delta\":{\"content\":\"[{\\\"title\\\":\\\"A\\\",\\\"notes\\\":\\\"\\\"}]\"}}],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":50}}\n\ndata: [DONE]\n\n";
+    let useless = "data: {\"choices\":[{\"delta\":{\"content\":\"no\"}}],\"usage\":{\"prompt_tokens\":60,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n";
+    let (url, thread) =
+        crate::ai::tests::server(vec![("200 OK", LIST), ("200 OK", good), ("200 OK", useless), ("200 OK", good)]);
+    let provider = s.ai_add(url, String::new(), "fake".into()).unwrap().id;
+    let plan = || s.plan(t.project_id.clone(), provider.clone(), "draft".into(), String::new(), "Launch".into());
+    assert_eq!(plan().unwrap().usage, "Tokens: 900 in, 50 out.");
+    assert!(plan().is_err());
+    let week = s.agent_usage(None).unwrap();
+    assert_eq!((week.by_project[0].tokens, week.by_project[0].requests), (1_011, 2));
+    // An answer that can't be counted isn't lost.
+    s.connection().execute_batch("ALTER TABLE ai_use RENAME TO away").unwrap();
+    assert_eq!(plan().unwrap().usage, "Tokens: 900 in, 50 out. Mugen couldn't add this to the week.");
+    s.connection().execute_batch("ALTER TABLE away RENAME TO ai_use").unwrap();
+    // From here on it has a key, and no server answers any more.
+    thread.join().unwrap();
+    s.connection().execute_batch("UPDATE ai_provider SET keyed = 1; UPDATE ai_use SET keyed = 1").unwrap();
+    s.set_agent_usage_limits(crate::usage::UsageLimits { tokens: Some(1_000), hours: None }).unwrap();
+    assert!(plan().err().unwrap().to_string().contains("1,000 tokens for planning helpers are used up"));
+}

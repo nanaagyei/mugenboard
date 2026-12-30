@@ -93,6 +93,8 @@ public sealed record AgentRun
     public bool NeedsYou { get; init; }
     public bool CanResume { get; init; }
     public AgentCheckSummary Checks { get; init; }
+    /// How long it was open in all, in words. Empty while it is open.
+    public string Usage { get; init; } = "";
 
     /// What it said last: its summary once it ended, its note until then.
     public string Words => Summary.Length == 0 ? Note : Summary;
@@ -380,7 +382,7 @@ public sealed partial class AgentsModel
         ReloadRuns();
     }
 
-    private void Revise()
+    internal void Revise()
     {
         Revision++;
         Changed?.Invoke();

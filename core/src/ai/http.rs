@@ -1,7 +1,8 @@
 //! Only the two wire formats. Never forward a provider's errors, response bodies or headers.
 use super::{Messages, Provider};
-use crate::CoreError;
+use crate::{CoreError, usage::Used};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +13,9 @@ use zeroize::Zeroizing;
 const LIMIT: u64 = 4 * 1024 * 1024;
 fn bad(_: impl std::fmt::Debug) -> CoreError {
     CoreError::invalid("Couldn't read the provider's answer. Check the address and model.")
+}
+fn refused(status: u16) -> CoreError {
+    CoreError::invalid(format!("Provider returned HTTP {status}. Check the address, key and access."))
 }
 fn stopped(stop: &AtomicBool) -> Result<(), CoreError> {
     if stop.load(Ordering::Relaxed) { Err(CoreError::invalid("Cancelled.")) } else { Ok(()) }
@@ -52,6 +56,7 @@ pub struct Client {
     pub(super) anthropic: bool,
     pub(super) key: Zeroizing<String>,
     pub(super) model: String,
+    used: Cell<Option<Used>>,
 }
 impl Client {
     pub(super) fn new(name: &str, key: String, model: String) -> Result<Self, CoreError> {
@@ -63,10 +68,14 @@ impl Client {
         {
             return Err(CoreError::invalid("Check the key. Keep it separate from the address and model."));
         }
-        Ok(Self { url, anthropic: name == "Anthropic", key, model })
+        Ok(Self { url, anthropic: name == "Anthropic", key, model, used: Cell::default() })
     }
 
     fn request(&self, path: &str, body: Option<Value>, stop: &AtomicBool) -> Result<ureq::Body, CoreError> {
+        self.ask(path, body, stop)?.map_err(refused)
+    }
+    /// The answer, or the status that came instead.
+    fn ask(&self, path: &str, body: Option<Value>, stop: &AtomicBool) -> Result<Result<ureq::Body, u16>, CoreError> {
         stopped(stop)?;
         let agent = ureq::Agent::config_builder()
             .proxy(None)
@@ -101,13 +110,10 @@ impl Client {
         }
         .map_err(|_| CoreError::invalid("Couldn't reach the provider. Check the address and connection."))?;
         if !res.status().is_success() {
-            return Err(CoreError::invalid(format!(
-                "Provider returned HTTP {}. Check the address, key and access.",
-                res.status().as_u16()
-            )));
+            return Ok(Err(res.status().as_u16()));
         }
         stopped(stop)?;
-        Ok(res.into_body())
+        Ok(Ok(res.into_body()))
     }
     pub(super) fn models(&self, stop: &AtomicBool) -> Result<Vec<String>, CoreError> {
         let mut path = "models".to_owned();
@@ -148,7 +154,28 @@ impl Client {
     }
 }
 
+impl Client {
+    /// Anthropic counts the input as it begins and the output as it goes. The others say both once, in
+    /// a part near the end that may or may not have text in it.
+    fn count(&self, used: &mut Used, event: &Value) {
+        let of = |usage: &Value, name: &str| usage[name].as_i64();
+        if self.anthropic {
+            let usage = if event["type"] == "message_start" { &event["message"]["usage"] } else { &event["usage"] };
+            let cached = ["cache_creation_input_tokens", "cache_read_input_tokens"];
+            let input = of(usage, "input_tokens")
+                .map(|fresh| cached.iter().filter_map(|name| of(usage, name)).fold(fresh, i64::saturating_add));
+            used.hear(input, of(usage, "output_tokens"));
+        } else {
+            used.hear(of(&event["usage"], "prompt_tokens"), of(&event["usage"], "completion_tokens"));
+        }
+        self.used.set(Some(*used));
+    }
+}
+
 impl Provider for Client {
+    fn used(&self) -> Option<Used> {
+        self.used.get()
+    }
     fn stream(&self, m: Messages<'_>, stop: &AtomicBool, part: &mut dyn FnMut(&str)) -> Result<(), CoreError> {
         let user = json!({"role":"user","content":m.user});
         let (path, payload) = if self.anthropic {
@@ -162,7 +189,21 @@ impl Provider for Client {
                 json!({"model":self.model,"messages":[{"role":"system","content":m.system},user],"stream":true}),
             )
         };
-        let body = self.request(path, Some(payload), stop)?;
+        self.used.set(None);
+        let body = if self.anthropic {
+            self.request(path, Some(payload), stop)?
+        } else {
+            let mut counted = payload.clone();
+            counted["stream_options"] = json!({"include_usage":true});
+            match self.ask(path, Some(counted), stop)? {
+                Ok(body) => body,
+                // Some servers refuse a field they don't know. Nothing was answered, so ask without it.
+                Err(400 | 422) => self.request(path, Some(payload), stop)?,
+                Err(status) => return Err(refused(status)),
+            }
+        };
+        let mut used = Used::default();
+        self.used.set(Some(used));
         let mut reply = String::new();
         for line in BufReader::new(body.into_reader().take(LIMIT)).lines() {
             stopped(stop)?;
@@ -172,6 +213,7 @@ impl Provider for Client {
                 return Ok(());
             }
             let event: Value = serde_json::from_str(data).map_err(bad)?;
+            self.count(&mut used, &event);
             if event.get("error").is_some() || event["type"] == "error" {
                 return Err(bad(()));
             }

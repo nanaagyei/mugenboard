@@ -4,7 +4,7 @@ use crate::{
     CoreError, ItemLink, LinkKind, ProjectStore, TaskItem, TaskStatus,
     ai::{Messages, Provider},
     connector::schedule::local_minutes,
-    db, store,
+    db, store, usage,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,8 @@ pub struct PlanPreview {
     pub token: String,
     pub rows: Vec<PlanRow>,
     pub warning: String,
+    /// The tokens this answer took, in words, as far as the provider said.
+    pub usage: String,
 }
 #[derive(Default)]
 pub(crate) struct Session {
@@ -194,7 +196,26 @@ impl ProjectStore {
             .into_iter()
             .find(|p| p.id == provider && p.active)
             .ok_or_else(|| CoreError::invalid("Check the selected provider in Settings › Agents."))?;
-        self.suggest(request, &service.client()?, stop)
+        if service.keyed
+            && let Some(why) = usage::helper_limit(self, db::now_millis())?
+        {
+            return Err(CoreError::invalid(why));
+        }
+        let project = request.project.clone();
+        let client = service.client()?;
+        let mut preview = self.suggest(request, &client, stop);
+        // An answer that was cancelled or of no use was counted too.
+        if let Some(used) = client.used() {
+            let counted = usage::helper_used(self, &service, &project, used, db::now_millis());
+            if let Ok(preview) = &mut preview {
+                preview.usage = used.words();
+                // The person paid for this answer, so they get it all the same.
+                if counted.is_err() {
+                    preview.usage.push_str(" Mugen couldn't add this to the week.");
+                }
+            }
+        }
+        preview
     }
 
     fn suggest(&self, req: Request, service: &dyn Provider, stop: &AtomicBool) -> Result<PlanPreview> {
@@ -260,7 +281,7 @@ impl ProjectStore {
         req.keys = Vec::new();
         let mut session = self.planning.lock().unwrap();
         session.preview = req.writable.then(|| (token.clone(), req, rows.len()));
-        Ok(PlanPreview { token, rows, warning: warnings.join("\n") })
+        Ok(PlanPreview { token, rows, warning: warnings.join("\n"), usage: String::new() })
     }
 }
 
@@ -428,5 +449,5 @@ pub(crate) fn command(store: &ProjectStore, args: &[String]) -> Result<serde_jso
         return Err(CoreError::invalid("Nothing sent."));
     }
     let preview = store.plan(project.id, provider.id, kind.clone(), source, rest.join(" "))?;
-    Ok(json!({"rows":preview.rows,"warning":preview.warning}))
+    Ok(json!({"rows":preview.rows,"warning":preview.warning,"usage":preview.usage}))
 }

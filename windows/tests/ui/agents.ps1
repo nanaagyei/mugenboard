@@ -250,6 +250,14 @@ foreach ($theme in 'light', 'dark') {
             Shot 'queue-limits'
             Invoke-Ui 'PrimaryButton'
             Gone 'queue-limit-minutes'
+            Wait 'agents-usage'
+            Keys 'ctrl+shift+l'
+            Wait 'usage-limit-tokens'
+            Shot 'usage-limits'
+            Invoke-Ui 'PrimaryButton'
+            Gone 'usage-limit-tokens'
+            Ui scroll-into-view 'usage-status' | Out-Null
+            Shot 'usage-week'
             Invoke-Ui "queue-menu-$($script:fourth)"
             Wait 'queue-move-up'
             Invoke-Ui 'queue-move-up'

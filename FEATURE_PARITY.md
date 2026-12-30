@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (178 feature rows; a cell's first
+Counts generated mechanically from the tables below (179 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 150 | 12 | 16 | 178 |
-| Windows | 149 | 22 | 7 | 178 |
-| Linux | 87 | 56 | 35 | 178 |
+| macOS | 151 | 12 | 16 | 179 |
+| Windows | 150 | 22 | 7 | 179 |
+| Linux | 88 | 56 | 35 | 179 |
 
 Headline gaps:
 
@@ -224,6 +224,7 @@ Headline gaps:
 | Agent runs (Agents page, Runs tab, time and last note on cards, Stop, Resume) | ✅ ⇧⌘J | ✅ Ctrl+Shift+J | ✅ Ctrl+Shift+J |
 | Review an agent's work (changed lines, the project's checks, Accept, Ask for Changes, Discard) | ✅ ⇧⌘Y, the Agents page, Runs tab, card menu, ⌘K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project Settings | ✅ Ctrl+Shift+Y, the Agents page, Runs tab, card menu, Ctrl+K; checks in Project settings |
 | A queue that works through tasks with agents (order, limits, pause, Stop All) | ✅ ⌃⌘J, the Agents page, card and module menus, ⌘K; Go or Pause with ⌥⇧⌘J; Stop All in the sidebar | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Go or Pause with Ctrl+Alt+Q; Stop All in the sidebar | ✅ Ctrl+Shift+Q, the Agents page, card and module menus, Ctrl+K; Stop All in the sidebar |
+| What agents and planning helpers used this week (time of agents, tokens as reported), with weekly limits | ✅ the Agents page, Runs tab, Planning Helpers; ⇧⌘L | ✅ the Agents page, Runs tab, Planning Helpers; Ctrl+Shift+L | ✅ the Agents page, Runs tab, Planning Helpers; Ctrl+Shift+L |
 | Agent chip / held-by display | ✅ card, row, panel (blocked highlighted on card/row) | ✅ card, row, panel | ✅ card, row, panel |
 | Release a held task from GUI | ✅ panel, menus, palette, ⌥⌘L | ✅ panel, menus, palette, Ctrl+Alt+L | ✅ panel button and card menu |
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |

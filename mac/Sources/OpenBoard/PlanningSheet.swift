@@ -13,6 +13,7 @@ struct PlanningSheet: View {
     @ViewState private var input = ""
     @ViewState private var busy = false
     @ViewState private var message = ""
+    @ViewState private var usage = ""
     @ViewState private var rows: [PlanRow] = []
     @ViewState private var token = ""
     @ViewState private var undo = ""
@@ -39,6 +40,7 @@ struct PlanningSheet: View {
                     }
                 }
                 .frame(height: 340)
+                if !usage.isEmpty { Text(verbatim: usage).font(.caption).foregroundStyle(.secondary) }
             }
             HStack {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).glassButton()
@@ -124,6 +126,7 @@ struct PlanningSheet: View {
                 rows = result.rows
                 token = result.token
                 message = result.warning
+                usage = result.usage
             } catch {
                 message = error.userMessage
             }

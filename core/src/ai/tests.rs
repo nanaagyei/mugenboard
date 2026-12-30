@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 
-fn server(replies: Vec<(&'static str, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+pub(crate) fn server(replies: Vec<(&'static str, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let name = format!("http://{}/v1", listener.local_addr().unwrap());
     let handle = std::thread::spawn(move || {
@@ -129,4 +129,63 @@ fn both_formats_and_cancellation() {
     assert!(headers[1].contains("/models?after_id=one"));
     assert!(headers[2].contains("post /v1/messages"));
     assert!(headers[3].contains("post /v1/chat/completions"));
+}
+
+#[test]
+fn tokens_are_what_the_provider_says() {
+    let used = |input, output| Some(Used { input, output });
+    let (url, thread) = server(vec![
+        (
+            OK,
+            "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":20,\"cache_read_input_tokens\":5,\"output_tokens\":1}}}\n\ndata: {\"delta\":{\"text\":\"[1]\"}}\n\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":15}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+        ),
+        (
+            OK,
+            "data: {\"choices\":[{\"delta\":{\"content\":\"[1]\"}}],\"usage\":null}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n",
+        ),
+        (OK, "data: {\"choices\":[{\"delta\":{\"content\":\"[1]\"}}]}\n\ndata: [DONE]\n\n"),
+        ("500 Broken", ""),
+    ]);
+    let mut c = Client::new(&url, String::new(), "fake".into()).unwrap();
+    let stop = AtomicBool::default();
+    assert_eq!(c.used(), None);
+    c.anthropic = true;
+    c.send(prompt(), &stop).unwrap();
+    assert_eq!(c.used(), used(Some(25), Some(15)));
+    c.anthropic = false;
+    c.send(prompt(), &stop).unwrap();
+    assert_eq!(c.used(), used(Some(30), Some(4)));
+    c.send(prompt(), &stop).unwrap();
+    assert_eq!(c.used(), used(None, None));
+    // No answer, so nothing was used, and it isn't asked again.
+    assert!(c.send(prompt(), &stop).is_err());
+    assert_eq!(c.used(), None);
+    assert_eq!(thread.join().unwrap().len(), 4);
+}
+#[test]
+fn a_server_that_refuses_to_count_is_asked_again_without() {
+    let answer = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
+    for refusal in ["400 Bad Request", "422 Unprocessable"] {
+        let (url, thread) = server(vec![(refusal, "stream_options"), (OK, answer)]);
+        let c = Client::new(&url, String::new(), "fake".into()).unwrap();
+        assert_eq!(c.send(prompt(), &AtomicBool::default()).unwrap(), "hi");
+        let sizes: Vec<u64> = thread
+            .join()
+            .unwrap()
+            .iter()
+            .map(|r| r.split_once("content-length: ").unwrap().1.lines().next().unwrap().parse().unwrap())
+            .collect();
+        assert!(sizes[1] < sizes[0]);
+    }
+}
+#[test]
+fn a_cancelled_answer_keeps_what_was_counted() {
+    let start = "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":20,\"output_tokens\":1}}}\n\ndata: {\"delta\":{\"text\":\"a\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (url, thread) = server(vec![(OK, start)]);
+    let mut c = Client::new(&url, String::new(), "fake".into()).unwrap();
+    c.anthropic = true;
+    let stop = AtomicBool::default();
+    assert!(c.stream(prompt(), &stop, &mut |_| stop.store(true, Ordering::Relaxed)).is_err());
+    assert_eq!(c.used(), Some(Used { input: Some(20), output: Some(1) }));
+    thread.join().unwrap();
 }

@@ -70,6 +70,7 @@ public sealed class Presenter
         Presentation.StopAgent => $"stop-agent:{Model.RunBeingStopped?.Id}",
         Presentation.QueueTasks => $"queue-tasks:{string.Join(',', Model.TasksBeingQueued?.Select(task => task.Id) ?? Array.Empty<string>())}",
         Presentation.QueueLimits => "queue-limits",
+        Presentation.UsageLimits => "usage-limits",
         Presentation.AskName => $"ask-name:{Model.TaskWaitingForName?.Id}",
         Presentation.Sharing => $"sharing:{Model.SharingSheet?.Key}",
         _ => null,
@@ -126,6 +127,7 @@ public sealed class Presenter
         Presentation.StopAgent when Model.RunBeingStopped is { } run => AgentDialogs.Stop(Model, run),
         Presentation.QueueTasks when Model.TasksBeingQueued is { Count: > 0 } tasks => QueueParts.Add(Model, tasks),
         Presentation.QueueLimits => QueueParts.Limits(Model),
+        Presentation.UsageLimits => UsageParts.Limits(Model),
         Presentation.AskName when Model.TaskWaitingForName is { } task => PersonParts.AskName(Model, task),
         Presentation.Sharing when Model.SharingSheet is { } sheet => SharingDialogs.Build(shell, sheet),
         _ => null,
@@ -204,6 +206,7 @@ public sealed class Presenter
             case "stop-agent": Model.RunBeingStopped = null; break;
             case "queue-tasks": Model.TasksBeingQueued = null; break;
             case "queue-limits": Model.IsSettingQueueLimits = false; break;
+            case "usage-limits": Model.IsSettingUsageLimits = false; break;
             case "ask-name": Model.TaskWaitingForName = null; break;
             case "sharing": Model.SharingSheet = null; break;
         }

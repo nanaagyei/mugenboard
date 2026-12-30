@@ -384,7 +384,7 @@ struct AppCommands: Commands {
     }
 }
 
-/// Start or Pause, and Stop All, in the Task menu.
+/// Start or Pause, Stop All, and the weekly limits, in the Task menu.
 private struct QueueCommands: View {
     let model: AppModel?
 
@@ -396,5 +396,8 @@ private struct QueueCommands: View {
         // No shortcut: it ends work under way.
         Button("Stop All Agents of the Queue") { model?.stopQueue() }
             .disabled((queue?.atWork ?? 0) == 0 || model?.agents.isStoppingQueue == true)
+        Button("Weekly Limits…") { model?.isSettingUsageLimits = true }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(model == nil)
     }
 }

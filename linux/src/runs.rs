@@ -285,6 +285,9 @@ pub fn tab(app: &A, runs: &[AgentRun]) -> gtk::Widget {
             when = format!("{when}, ran {took}");
         }
         card.append(&ui::wrapped(&when, "dim small", 44));
+        if !run.usage.is_empty() {
+            card.append(&ui::wrapped(&run.usage, "dim small", 44));
+        }
         let branch = ui::lbl(&run.branch, "small");
         branch.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         branch.set_tooltip_text(Some(&run.branch));
@@ -320,6 +323,7 @@ pub fn page(app: &A, s: &State) -> gtk::Widget {
     title.append(&ui::lbl("Agents you started on this computer. Nobody else sees this list.", "dim"));
     body.append(&title);
     body.append(&crate::queue::block(app, s));
+    body.append(&crate::usage::block(app, s.compact));
     let (waiting, working, earlier) =
         (pages::block("alert", "Waiting for you"), pages::block("spark", "At work"), pages::block("clock", "Earlier"));
     let mut counts = [0; 3];
