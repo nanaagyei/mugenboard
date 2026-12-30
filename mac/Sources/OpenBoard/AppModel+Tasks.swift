@@ -35,6 +35,11 @@ extension AppModel {
             }
             draft.labelIDs = labelFilter.intersection(labels(forProject: projectID).map(\.id))
             draft.assigneeID = filteredAssignee
+            draft.kind = .passing(kindFilter)
+            draft.priority = .passing(priorityFilter)
+        } else if destination == .home {
+            draft.kind = .passing(homeFilter.kinds)
+            draft.priority = homeFilter.newPriority
         }
         taskDraft = draft
     }
@@ -124,10 +129,11 @@ extension AppModel {
         guard var task = attempt({ try store.createTask(laneId: lane.id, title: title, atTop: newTasksGoOnTop) })
         else { return false }
         if lane.projectId == selectedProject?.id {
-            if let moduleFilter, modules.contains(where: { $0.id == moduleFilter }) {
-                task.moduleId = moduleFilter
-                attempt { try store.updateTask(task: task) }
-            }
+            let plain = task
+            if let moduleFilter, modules.contains(where: { $0.id == moduleFilter }) { task.moduleId = moduleFilter }
+            task.kind = .passing(kindFilter)
+            task.priority = .passing(priorityFilter)
+            if task != plain { attempt { try store.updateTask(task: task) } }
             let filteredLabels = labelFilter.intersection(labels.map(\.id))
             if !filteredLabels.isEmpty {
                 attempt { try store.setTaskLabels(taskId: task.id, labelIds: Array(filteredLabels)) }

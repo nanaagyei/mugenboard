@@ -85,6 +85,20 @@ extension TaskDraft {
     }
 }
 
+/// What a new work item starts with where filters are on, so it doesn't drop out of view: what a new item
+/// has anyway when that passes, else the first that does, in the menus' order.
+extension TaskKind {
+    static func passing(_ filter: Set<TaskKind>) -> TaskKind {
+        filter.isEmpty || filter.contains(.task) ? .task : all.first(where: filter.contains) ?? .task
+    }
+}
+
+extension Priority {
+    static func passing(_ filter: Set<Priority>) -> Priority {
+        filter.isEmpty || filter.contains(.noPriority) ? .noPriority : all.first(where: filter.contains) ?? .noPriority
+    }
+}
+
 @Observable
 final class AppModel {
     let store: ProjectStore
