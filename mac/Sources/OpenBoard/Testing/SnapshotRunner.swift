@@ -163,7 +163,7 @@ enum SnapshotRunner {
         await checkBackups(model: model)
         await checkSettingsSearch(model: model, window: window, output: output)
         await openSettings()
-        if let settings = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.canBecomeKey }) {
+        if let settings = settingsWindow() {
             for (mode, appearance) in modes {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for tab in SettingsTab.allCases {
@@ -183,10 +183,15 @@ enum SnapshotRunner {
             await checkInfoTip(model: model, window: window, output: output)
             await checkSettingsWindowSearch(model: model, settings: settings, output: output)
         } else {
-            log("SNAPSHOT no settings window")
+            check(false, "SNAPSHOT no settings window")
         }
         log("SNAPSHOT done \(output.path)")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    /// By what is in it: the first visible window that isn't the main one can be a sheet that was closed earlier.
+    static func settingsWindow() -> NSWindow? {
+        NSApp.windows.first { $0.isVisible && !views(in: $0.contentView, of: SettingsWindowSetup.Probe.self).isEmpty }
     }
 
     private static func openSettings() async {
@@ -722,7 +727,7 @@ enum SnapshotRunner {
         try? await Task.sleep(for: .milliseconds(400))
         (window.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         try? await Task.sleep(for: .milliseconds(900))
-        let settings = NSApp.windows.first { $0 !== window && $0.isVisible && $0.canBecomeKey }
+        let settings = settingsWindow()
         log("SETTINGS ⌘K 'frame width', Return -> search open \(model.isSearching), settings window \(settings != nil), pane \(model.defaults.string(forKey: SettingKey.settingsTab) ?? "-"), revealed \(model.revealedSetting ?? "-")")
         if let settings { capture(settings, to: output.appending(path: "settings-reveal.png")) }
         try? await Task.sleep(for: .milliseconds(1500))

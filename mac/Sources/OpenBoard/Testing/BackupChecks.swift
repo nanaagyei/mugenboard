@@ -50,7 +50,7 @@ extension SnapshotRunner {
     /// `settings-tip-row-light/dark.png`;
     /// `APP_SNAPSHOT_TIP=1` runs only this.
     static func checkInfoTip(model: AppModel, window: NSWindow, output: URL) async {
-        guard let settings = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.canBecomeKey }) else {
+        guard let settings = settingsWindow() else {
             check(false, "TIP no settings window")
             return
         }
