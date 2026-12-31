@@ -50,7 +50,7 @@ extension SnapshotRunner {
     /// `settings-tip-row-light/dark.png`;
     /// `APP_SNAPSHOT_TIP=1` runs only this.
     static func checkInfoTip(model: AppModel, window: NSWindow, output: URL) async {
-        guard let settings = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.canBecomeKey }) else {
+        guard let settings = settingsWindow() else {
             check(false, "TIP no settings window")
             return
         }
@@ -74,6 +74,17 @@ extension SnapshotRunner {
             ) else { return }
             NSApp.postEvent(event, atStart: false)
         }
+        /// The real pointer goes along: macOS says what the pointer is on by where it really is, so a posted
+        /// move alone never reaches the tip while the pointer is outside the window.
+        func movePointer(to point: NSPoint) {
+            setPointer(settings.convertPoint(toScreen: point))
+            post(.mouseMoved, at: point)
+        }
+        func setPointer(_ place: NSPoint) {
+            CGWarpMouseCursorPosition(CGPoint(x: place.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - place.y))
+        }
+        let pointerBefore = NSEvent.mouseLocation
+        defer { setPointer(pointerBefore) }
         func tip() -> NSWindow? {
             NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
         }
@@ -95,9 +106,9 @@ extension SnapshotRunner {
             NSApp.appearance = NSAppearance(named: appearance)
             try? await Task.sleep(for: .milliseconds(300))
             capture(settings, to: output.appending(path: "settings-tip-row-\(mode).png"))
-            post(.mouseMoved, at: elsewhere)
+            movePointer(to: elsewhere)
             try? await Task.sleep(for: .milliseconds(400))
-            post(.mouseMoved, at: center)
+            movePointer(to: center)
             post(.leftMouseDown, at: center)
             post(.leftMouseUp, at: center)
             let fadesIn = await fades()
@@ -109,16 +120,16 @@ extension SnapshotRunner {
             check(tip() == nil && fadesOut, "TIP second click (\(mode)) -> open \(tip() != nil), fades \(fadesOut)")
         }
         NSApp.appearance = NSAppearance(named: .aqua)
-        post(.mouseMoved, at: elsewhere)
+        movePointer(to: elsewhere)
         try? await Task.sleep(for: .milliseconds(400))
-        post(.mouseMoved, at: center)
+        movePointer(to: center)
         try? await Task.sleep(for: .milliseconds(900))
         let hovered = tip() != nil
-        post(.mouseMoved, at: elsewhere)
+        movePointer(to: elsewhere)
         try? await Task.sleep(for: .milliseconds(900))
         check(hovered && tip() == nil, "TIP pointer on it -> open \(hovered), off it -> open \(tip() != nil)")
         // Off and on again while it fades out: it comes back rather than closing.
-        post(.mouseMoved, at: center)
+        movePointer(to: center)
         try? await Task.sleep(for: .milliseconds(900))
         post(.leftMouseDown, at: center)
         post(.leftMouseUp, at: center)

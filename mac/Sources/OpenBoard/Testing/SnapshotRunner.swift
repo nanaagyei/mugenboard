@@ -163,7 +163,7 @@ enum SnapshotRunner {
         await checkBackups(model: model)
         await checkSettingsSearch(model: model, window: window, output: output)
         await openSettings()
-        if let settings = NSApp.windows.first(where: { $0 !== window && $0.isVisible && $0.canBecomeKey }) {
+        if let settings = settingsWindow() {
             for (mode, appearance) in modes {
                 NSApp.appearance = NSAppearance(named: appearance)
                 for tab in SettingsTab.allCases {
@@ -183,10 +183,15 @@ enum SnapshotRunner {
             await checkInfoTip(model: model, window: window, output: output)
             await checkSettingsWindowSearch(model: model, settings: settings, output: output)
         } else {
-            log("SNAPSHOT no settings window")
+            check(false, "SNAPSHOT no settings window")
         }
         log("SNAPSHOT done \(output.path)")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    /// By what is in it: the first visible window that isn't the main one can be a sheet that was closed earlier.
+    static func settingsWindow() -> NSWindow? {
+        NSApp.windows.first { $0.isVisible && !views(in: $0.contentView, of: SettingsWindowSetup.Probe.self).isEmpty }
     }
 
     private static func openSettings() async {
@@ -722,7 +727,7 @@ enum SnapshotRunner {
         try? await Task.sleep(for: .milliseconds(400))
         (window.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         try? await Task.sleep(for: .milliseconds(900))
-        let settings = NSApp.windows.first { $0 !== window && $0.isVisible && $0.canBecomeKey }
+        let settings = settingsWindow()
         log("SETTINGS ⌘K 'frame width', Return -> search open \(model.isSearching), settings window \(settings != nil), pane \(model.defaults.string(forKey: SettingKey.settingsTab) ?? "-"), revealed \(model.revealedSetting ?? "-")")
         if let settings { capture(settings, to: output.appending(path: "settings-reveal.png")) }
         try? await Task.sleep(for: .milliseconds(1500))
@@ -1005,8 +1010,7 @@ enum SnapshotRunner {
         log("AGENT cli exit \(process.terminationStatus) -> app shows it: \(shown.map { "\(model.identifier(of: $0)) \($0.status)" } ?? "no")")
         guard let shown else { return }
         let cliActor = model.history(of: shown).first?.actor ?? "-"
-        log("HISTORY cli actor -> \(cliActor)")
-        if cliActor != "cli" { failures += 1 }
+        check(cliActor == "cli", "HISTORY cli actor -> \(cliActor)")
 
         // An agent claims it from its own process; a second agent is refused; the app releases it.
         let claim = { (agent: String) -> Int32 in
@@ -1624,11 +1628,11 @@ enum SnapshotRunner {
         model.destination = .project(project.id)
         model.projectTab = .workItems
         guard let blocked = firstInProgressTask(in: model),
-              let blocker = model.tasks.first(where: { $0.id != blocked.id && $0.status == .todo }),
+              // Not from To Do: the checks before this one move all of those on.
+              let blocker = model.tasks.first(where: { $0.id != blocked.id && $0.status == .backlog }),
               let related = model.tasks.first(where: { $0.id != blocked.id && $0.id != blocker.id && $0.status == .backlog })
         else {
-            log("LINKS missing sample tasks")
-            failures += 1
+            fail("LINKS missing sample tasks")
             return
         }
 
@@ -1637,8 +1641,7 @@ enum SnapshotRunner {
             && model.createItemLink(sourceItemID: blocked.id, kind: .evidence, targetItemID: nil,
                                     targetRef: "https://github.com/igorsyrbu/openboard/issues/28")
         if !created || !model.isBlocked(blocked.id) || model.links(for: blocked.id).count != 3 {
-            log("LINKS create or blocked state failed (created=\(created), blocked=\(model.isBlocked(blocked.id)), count=\(model.links(for: blocked.id).count))")
-            failures += 1
+            fail("LINKS create or blocked state failed (created=\(created), blocked=\(model.isBlocked(blocked.id)), count=\(model.links(for: blocked.id).count))")
         }
 
         await captureSheets(window: window, output: output) {
@@ -1665,8 +1668,7 @@ enum SnapshotRunner {
         model.setStatus(.done, of: blocker)
         let unblockedAfterDone = !model.isBlocked(blocked.id)
         if !unblockedAfterDone {
-            log("LINKS moving blocker to done did not clear blocked status")
-            failures += 1
+            fail("LINKS moving blocker to done did not clear blocked status")
         }
         model.setStatus(blocker.status, of: blocker)
         for link in model.links(for: blocked.id) {
@@ -1674,8 +1676,7 @@ enum SnapshotRunner {
         }
         model.selectedTaskID = nil
         let cleaned = model.links(for: blocked.id).isEmpty && !model.isBlocked(blocked.id)
-        if !cleaned { failures += 1 }
-        log("LINKS blocked=true unblockedAfterDone=\(unblockedAfterDone) cleaned=\(cleaned)")
+        check(cleaned, "LINKS blocked=true unblockedAfterDone=\(unblockedAfterDone) cleaned=\(cleaned)")
     }
 
     /// ⌘J opens the panel at its subtask field, and the parent's card counts them. Logs a `SUBTASKS` line and
@@ -1785,10 +1786,8 @@ enum SnapshotRunner {
         NotificationCenter.default.post(name: Notification.Name("OpenBoardTestSelectHistoryTab"), object: nil)
         try? await Task.sleep(for: .milliseconds(400))
         let actors = model.history(of: task).map { "\($0.field):\($0.actor.isEmpty ? "you" : $0.actor)" }
-        log("HISTORYACTOR entries=\(actors)")
-        if !actors.contains(where: { $0.hasSuffix(":claude-code") }) || !actors.contains(where: { $0.hasSuffix(":cli") }) {
-            failures += 1
-        }
+        check(actors.contains { $0.hasSuffix(":claude-code") } && actors.contains { $0.hasSuffix(":cli") },
+              "HISTORYACTOR entries=\(actors)")
         for (mode, appearance) in modes {
             NSApp.appearance = NSAppearance(named: appearance)
             try? await Task.sleep(for: .milliseconds(700))
@@ -1798,15 +1797,13 @@ enum SnapshotRunner {
 
     private static func captureAttachments(model: AppModel, window: NSWindow, output: URL) async {
         guard let project = model.projects.first else {
-            log("ATTACHMENTS missing sample project")
-            failures += 1
+            fail("ATTACHMENTS missing sample project")
             return
         }
         model.destination = .project(project.id)
         model.projectTab = .workItems
         guard let task = firstInProgressTask(in: model) ?? model.tasks.first(where: { $0.projectId == project.id }) else {
-            log("ATTACHMENTS missing sample task")
-            failures += 1
+            fail("ATTACHMENTS missing sample task")
             return
         }
 
@@ -1850,8 +1847,7 @@ enum SnapshotRunner {
         model.attachFiles(from: [imageURL, longDocURL, missingURL], to: task.id)
         let added = model.attachments(for: task.id)
         if added.count != 3 {
-            log("ATTACHMENTS expected 3 attachments, got \(added.count)")
-            failures += 1
+            fail("ATTACHMENTS expected 3 attachments, got \(added.count)")
         }
         if let missingAttachment = added.first(where: { $0.filename == "old-wireframe.pdf" }),
            case .available(let storedURL) = model.attachmentLocation(id: missingAttachment.id)
@@ -1879,8 +1875,7 @@ enum SnapshotRunner {
             model.removeAttachment(item)
         }
         let cleaned = model.attachments(for: task.id).isEmpty
-        if !cleaned { failures += 1 }
-        log("ATTACHMENTS cleaned=\(cleaned)")
+        check(cleaned, "ATTACHMENTS cleaned=\(cleaned)")
 
         NSApp.appearance = NSAppearance(named: .aqua)
         if let interfaceBefore {

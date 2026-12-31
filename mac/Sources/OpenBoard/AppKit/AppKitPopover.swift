@@ -110,11 +110,12 @@ private final class PopoverCoordinator: NSObject, NSPopoverDelegate {
         let from = window.alphaValue
         let start = ProcessInfo.processInfo.systemUptime
         fading = Task { @MainActor [weak self] in
+            var steps = Fade(duration: Self.fadeDuration, start: start)
             var progress = 0.0
             while progress < 1 {
                 try? await Task.sleep(for: .milliseconds(8))
                 if Task.isCancelled { return }
-                progress = min((ProcessInfo.processInfo.systemUptime - start) / Self.fadeDuration, 1)
+                progress = steps.progress(at: ProcessInfo.processInfo.systemUptime)
                 window.alphaValue = from + (alpha - from) * progress
             }
             if alpha == 0 { self?.popover?.close() }
