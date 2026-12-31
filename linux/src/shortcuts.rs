@@ -26,6 +26,9 @@ pub struct Portal {
     state: RefCell<State>,
     status: Box<dyn Fn(String)>,
     show: Box<dyn Fn(Option<String>)>,
+    /// The person said no when the desktop asked, with the words for it. Whoever holds this turns it off, or
+    /// the desktop would ask again at every start.
+    declined: Box<dyn Fn(&'static str)>,
 }
 impl Drop for Portal {
     fn drop(&mut self) {
@@ -37,8 +40,16 @@ impl Drop for Portal {
 fn request_path(sender: &str, token: &str) -> String {
     format!("{PATH}/request/{}/{token}", sender.trim_start_matches(':').replace('.', "_"))
 }
+/// What the desktop says about the Quick Add shortcut, when it's in its list.
+fn quick_add(list: Option<&Variant>) -> Option<Map> {
+    list.and_then(Variant::get::<Vec<(String, Map)>>)?.into_iter().find(|(id, _)| id == ID).map(|(_, props)| props)
+}
 impl Portal {
-    pub fn start(status: impl Fn(String) + 'static, show: impl Fn(Option<String>) + 'static) -> Rc<Self> {
+    pub fn start(
+        status: impl Fn(String) + 'static,
+        show: impl Fn(Option<String>) + 'static,
+        declined: impl Fn(&'static str) + 'static,
+    ) -> Rc<Self> {
         let p = Rc::new(Self {
             generation: Default::default(),
             lost: Default::default(),
@@ -47,6 +58,7 @@ impl Portal {
             state: Default::default(),
             status: Box::new(status),
             show: Box::new(show),
+            declined: Box::new(declined),
         });
         let weak = Rc::downgrade(&p);
         glib::spawn_future_local(async move {
@@ -168,6 +180,10 @@ impl Portal {
         self.state.take();
         (self.status)(msg.into())
     }
+    fn decline(&self, msg: &'static str) {
+        self.state.take();
+        (self.declined)(msg)
+    }
     fn signal(self: &Rc<Self>, sig: gio::DBusSignalRef) {
         let args = sig.parameters;
         let mut s = self.state.borrow_mut();
@@ -178,7 +194,7 @@ impl Portal {
                 drop(s);
                 let Some((code, result)) = args.get::<(u32, Map)>() else { return self.fail(ENDED) };
                 if code == 1 {
-                    return self.fail("Shortcut setup was cancelled.");
+                    return self.decline("You cancelled it, so it’s off.");
                 }
                 if code != 0 {
                     return self.fail("The desktop refused the shortcut.");
@@ -192,7 +208,11 @@ impl Portal {
                     self.state.borrow_mut().session = path.to_string();
                     self.request(sig.connection, Some(path))
                 } else {
-                    self.bound(result.get("shortcuts"))
+                    let list = result.get("shortcuts");
+                    if quick_add(list).is_none() {
+                        return self.decline("The desktop gave no shortcut, so it’s off.");
+                    }
+                    self.bound(list)
                 }
             }
             ("org.freedesktop.portal.Session", "Closed") if sig.object_path == s.session => {
@@ -224,13 +244,12 @@ impl Portal {
         }
     }
     fn bound(&self, list: Option<&Variant>) {
-        let props =
-            list.and_then(Variant::get::<Vec<(String, Map)>>).unwrap_or_default().into_iter().find(|v| v.0 == ID);
+        let props = quick_add(list);
         let mut s = self.state.borrow_mut();
         let old = s.active;
         s.active = props.is_some();
         let text = match props {
-            Some((_, map)) => map
+            Some(map) => map
                 .get("trigger_description")
                 .and_then(Variant::str)
                 .unwrap_or("Shortcut set by your desktop.")
