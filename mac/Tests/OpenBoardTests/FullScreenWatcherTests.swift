@@ -13,10 +13,15 @@ final class FullScreenWatcherTests: XCTestCase {
         let watcher = FullScreenWatcher.Watcher()
         watcher.onChange = { reported.append($0) }
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        /// Waits for what has to come: a busy Mac can take much longer than usual.
+        func expect(_ expected: [Bool], _ message: String = "", line: UInt = #line) {
+            let end = Date().addingTimeInterval(5)
+            while reported != expected, Date() < end { settle() }
+            XCTAssertEqual(reported, expected, message, line: line)
+        }
 
         mine.contentView?.addSubview(watcher)
-        settle()
-        XCTAssertEqual(reported, [false], "joining a window that isn't in full screen says so")
+        expect([false], "joining a window that isn't in full screen says so")
 
         for name in [NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification] {
             NotificationCenter.default.post(name: name, object: other)
@@ -25,19 +30,17 @@ final class FullScreenWatcherTests: XCTestCase {
         XCTAssertEqual(reported, [false], "another window going into full screen and out of it changes nothing")
 
         NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: mine)
-        settle()
+        expect([false, true])
         NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: mine)
-        settle()
-        XCTAssertEqual(reported, [false, true, false])
+        expect([false, true, false])
 
         // Moved to another window, it follows that one only.
         other.contentView?.addSubview(watcher)
-        settle()
+        expect([false, true, false, false])
         NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: mine)
         settle()
         XCTAssertEqual(reported, [false, true, false, false])
         NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: other)
-        settle()
-        XCTAssertEqual(reported, [false, true, false, false, true])
+        expect([false, true, false, false, true])
     }
 }

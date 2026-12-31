@@ -48,14 +48,15 @@ function Ui([string] $verb) { Invoke-WinApp ui $verb @args --app $script:appId }
 function Wait([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --timeout $timeout | Out-Null }
 function Gone([string] $selector, [int] $timeout = 10000) { Ui wait-for $selector --gone --timeout $timeout | Out-Null }
 # A board that reloads puts new parts in place of the old: nothing was pressed, so press again.
-function Click([string] $selector) {
-    try { Ui click $selector | Out-Null } catch {
+function Press-Ui([string] $verb, [string] $selector) {
+    try { Ui $verb $selector @args | Out-Null } catch {
         if ($_.Exception.Message -notmatch 'no longer accessible') { throw }
         Start-Sleep -Milliseconds 500
-        Ui click $selector | Out-Null
+        Ui $verb $selector @args | Out-Null
     }
 }
-function Invoke-Ui([string] $selector) { Ui invoke $selector @args | Out-Null }
+function Click([string] $selector) { Press-Ui click $selector }
+function Invoke-Ui([string] $selector) { Press-Ui invoke $selector @args }
 # The same reload closes a menu that has just opened.
 function Open-Menu([string] $button, [string] $item) {
     Invoke-Ui $button

@@ -299,7 +299,7 @@ enum SnapshotRunner {
             model.destination = .project(project.id)
             model.projectTab = .workItems
         }
-        func state(_ step: String) {
+        func state(_ step: String, expects expected: String) {
             let open = [
                 model.isSearching ? "search" : nil,
                 model.taskDraft != nil ? "new work item" : nil,
@@ -307,20 +307,20 @@ enum SnapshotRunner {
             ].compactMap(\.self)
             // The sheets differ in width (New work item is 640 points), which tells which one is up.
             let sheet = window.attachedSheet.map { "\(Int($0.frame.width)) wide" } ?? "none"
-            log("MODAL \(step) -> open \(open), sheet on screen: \(sheet)")
+            check(open == [expected], "MODAL \(step) -> open \(open), sheet on screen: \(sheet)")
         }
-        let steps: [(String, String, NSEvent.ModifierFlags)] = [
-            ("⌘K", "k", [.command]),
-            ("then ⌘N", "n", [.command]),
-            ("then ⌘K", "k", [.command]),
-            ("then ⌥⌘P", "p", [.command, .option]),
-            ("then ⌘N", "n", [.command]),
-            ("then ⌥⌘P", "p", [.command, .option]),
+        let steps: [(String, String, NSEvent.ModifierFlags, String)] = [
+            ("⌘K", "k", [.command], "search"),
+            ("then ⌘N", "n", [.command], "new work item"),
+            ("then ⌘K", "k", [.command], "search"),
+            ("then ⌥⌘P", "p", [.command, .option], "manage projects"),
+            ("then ⌘N", "n", [.command], "new work item"),
+            ("then ⌥⌘P", "p", [.command, .option], "manage projects"),
         ]
-        for (step, key, modifiers) in steps {
+        for (step, key, modifiers, expected) in steps {
             press(key, modifiers)
             try? await Task.sleep(for: .milliseconds(900))
-            state(step)
+            state(step, expects: expected)
         }
         model.isManagingProjects = false
         model.taskDraft = nil
@@ -369,9 +369,10 @@ enum SnapshotRunner {
         }
         NSApp.appearance = NSAppearance(named: .aqua)
         window.makeFirstResponder(nil)
-        // Diagrams and tables stand in place of their text, and below it with the caret in it.
-        let kept = notes.string
-        notes.string = """
+        // Diagrams and tables stand in place of their text, and below it with the caret in it. Saved like any
+        // edit: text put straight into the view goes when the panel is next drawn.
+        var pictured = task
+        pictured.notes = """
         How a save travels:
 
         ```mermaid
@@ -388,7 +389,8 @@ enum SnapshotRunner {
 
         The rest.
         """
-        notes.coordinator?.restyle()
+        model.save(pictured, from: task)
+        try? await Task.sleep(for: .milliseconds(600))
         for place in ["folded", "edited"] {
             if place == "edited" {
                 window.makeFirstResponder(notes)
@@ -404,9 +406,8 @@ enum SnapshotRunner {
             }
         }
         NSApp.appearance = NSAppearance(named: .aqua)
-        notes.string = kept
-        notes.coordinator?.restyle()
         window.makeFirstResponder(nil)
+        model.save(task, from: model.tasks.first { $0.id == task.id } ?? pictured)
         model.selectedTaskID = nil
         try? await Task.sleep(for: .milliseconds(400))
     }
@@ -796,7 +797,7 @@ enum SnapshotRunner {
         try? await Task.sleep(for: .milliseconds(400))
         press("k", [.command])
         try? await Task.sleep(for: .milliseconds(600))
-        log("SEARCH open: \(model.isSearching), first responder: \(window.firstResponder.map { "\(type(of: $0))" } ?? "none")")
+        check(model.isSearching, "SEARCH open: \(model.isSearching), first responder: \(window.firstResponder.map { "\(type(of: $0))" } ?? "none")")
         for (index, query) in ["about", "READ-3", "page about", "movers", "sprint", "launch content"].enumerated() {
             model.searchQuery = query
             try? await Task.sleep(for: .milliseconds(400))
@@ -1055,16 +1056,8 @@ enum SnapshotRunner {
 
     /// Sends a key press through the main menu, as the keyboard would.
     static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags, keyCode: UInt16 = 0) {
-        // A real Shift key press carries the shifted character ("A" for ⇧⌘A).
-        let typed = modifiers.contains(.shift) ? key.uppercased() : key
-        // The app may not be frontmost while another app has focus; the visible main window still takes the key.
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }),
-              let event = NSEvent.keyEvent(
-                  with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                  windowNumber: window.windowNumber, context: nil, characters: typed, charactersIgnoringModifiers: typed,
-                  isARepeat: false, keyCode: keyCode
-              )
-        else { return }
+        guard let event = keyCode == 0 ? keyboardEvent(key, modifiers) : madeUpEvent(key, modifiers, keyCode: keyCode)
+        else { return fail("KEY \(key): no event") }
         // AppKit updates menus before matching a real key press; SwiftUI refreshes its items then.
         func update(_ menu: NSMenu) {
             menu.delegate?.menuNeedsUpdate?(menu)
