@@ -136,15 +136,6 @@ enum SnapshotRunner {
         await checkPanelNotesFill(model: model, window: window, output: output)
         await checkItemLinks(model: model, window: window, output: output)
         await checkSubtasks(model: model, window: window, output: output)
-        // DIAG, temporary: only the tip, then the subtasks once more, to see if it stands still each time.
-        let main = window
-        await openSettings()
-        await checkInfoTip(model: model, window: main, output: output)
-        NSApp.windows.first { $0 !== main && $0.isVisible && $0.canBecomeKey }?.close()
-        main.makeKeyAndOrderFront(nil)
-        log("DIAG the subtasks again")
-        await checkSubtasks(model: model, window: main, output: output)
-        exit(failures == 0 ? 0 : 1)
 
         await setUpConnectors(model: model, window: window, output: output)
         await captureGitHub(model: model, window: window, output: output)

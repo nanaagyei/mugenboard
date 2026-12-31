@@ -53,6 +53,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
+      # TEMPORARY, up to the build: does the system's icon service answer before Mugen was ever here?
+      - name: Icon service, before Mugen
+        if: inputs.pictures
+        timeout-minutes: 6
+        continue-on-error: true
+        run: mac/tools/icon_check.sh /System/Applications/Calculator.app /System/Applications/Chess.app
       - name: Build the app
         run: SIGN_IDENTITY=- mac/build.sh
       # After the build, which generates the core's Swift bindings the tests link to.
@@ -63,6 +69,19 @@ jobs:
         continue-on-error: true
       - name: Make the DMG
         run: mac/tools/make_dmg.sh "$HOME/Applications/Mugen.app" dist/ci.dmg
+      # TEMPORARY, up to the pictures: the icon service once more, and the tip in Settings alone.
+      - name: Icon service, before the pictures
+        if: inputs.pictures
+        timeout-minutes: 6
+        continue-on-error: true
+        run: mac/tools/icon_check.sh /System/Applications/Notes.app /System/Applications/Maps.app
+      - name: The tip alone
+        if: inputs.pictures
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          APP_SNAPSHOT_TIP=1 mac/tools/snap.sh || echo "The tip run ended with $?"
+          cp -R /tmp/Mugen-shots /tmp/Mugen-tip
       # By hand only: it opens the app and takes several minutes.
       - name: Take the pictures
         if: inputs.pictures
@@ -73,5 +92,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-pictures
-          path: /tmp/Mugen-shots
+          path: |
+            /tmp/Mugen-shots
+            /tmp/Mugen-tip
           retention-days: 7
