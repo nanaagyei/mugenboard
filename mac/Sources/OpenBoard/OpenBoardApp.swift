@@ -13,6 +13,7 @@ struct OpenBoardApp: App {
                 case .ready(let model):
                     ContentView(model: model)
                         .onOpenURL(perform: model.openLink)
+                        .modifier(WindowOpener())
                         .runsTestTools(model)
                 case .failed(let message):
                     ContentUnavailableView(
@@ -46,10 +47,19 @@ struct OpenBoardApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         DockIcon.follow(Launch.defaults)
+        Launch.running?.menuBarItem?.refresh()
+        // Opened by macOS at login, Mugen stays out of the way.
+        if LoginStart.isLogin(NSAppleEventManager.shared().currentAppleEvent) { MainWindow.stepAside(Launch.running) }
+    }
+
+    /// While Mugen goes on in the menu bar, ⌘Tab can bring it forward with no window for its commands to show in.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard Launch.running?.menuBarItem?.isShown == true, !MainWindow.hasOne else { return }
+        MainWindow.open?()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        Launch.running?.staysInMenuBar() != true
     }
 }
 
@@ -61,6 +71,9 @@ enum Launch {
         guard case .ready(let model) = self else { return nil }
         return model
     }
+
+    /// For the app delegate, which SwiftUI makes itself.
+    private(set) static var running: AppModel?
 
     private static let testStore: String? = {
         #if TEST_TOOLS
@@ -114,6 +127,8 @@ enum Launch {
                 model.notices = Notices(model: model)
             }
             model.quickAddHost = QuickAddHost(model: model)
+            model.menuBarItem = MenuBarItem(model: model)
+            running = model
             return .ready(model)
         } catch {
             return .failed(error.userMessage)

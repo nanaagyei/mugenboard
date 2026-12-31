@@ -441,6 +441,8 @@ final class AppModel {
     /// Shows Quick Add in its panel. Unit tests have none.
     @ObservationIgnored var quickAddHost: QuickAddHost?
     let quickAddShortcut = GlobalShortcut()
+    /// Mugen's item in the menu bar. Unit tests have none.
+    @ObservationIgnored var menuBarItem: MenuBarItem?
     var errorMessage: String?
 
     init(store: ProjectStore, storePath: String, defaults: UserDefaults) {

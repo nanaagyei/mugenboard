@@ -7,7 +7,16 @@ import OpenBoardCore
 enum SnapshotRunner {
     /// Checks that found a problem. A run with any exits with status 1, so `tools/snap.sh` fails.
     static var failures = 0
+    private static var hasStarted = false
+
+    /// Not in the view's own task, which ends with the window: the menu bar check closes it and opens it again.
     static func runIfRequested(model: AppModel) async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        await Task { await run(model: model) }.value
+    }
+
+    private static func run(model: AppModel) async {
         guard let folder = ProcessInfo.processInfo.environment["APP_SNAPSHOT"] else { return }
         guard let store = ProcessInfo.processInfo.environment["APP_STORE"], Launch.isTemporary(store) else {
             log("SNAPSHOT refused: set APP_STORE to a path in /tmp")
@@ -185,6 +194,7 @@ enum SnapshotRunner {
         } else {
             check(false, "SNAPSHOT no settings window")
         }
+        await checkMenuBar(model: model, output: output)
         log("SNAPSHOT done \(output.path)")
         exit(failures == 0 ? 0 : 1)
     }

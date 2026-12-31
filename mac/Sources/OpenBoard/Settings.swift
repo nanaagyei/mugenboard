@@ -35,6 +35,8 @@ enum SettingKey {
     static let lastProjectID = "lastProjectID"
     static let newTaskPosition = "newTaskPosition"
     static let quickAddShortcut = "quickAddShortcut"
+    static let menuBarItem = "menuBarItem"
+    static let menuBarNoticeShown = "menuBarNoticeShown"
     static let confirmDeletes = "confirmDeletes"
     static let notifiesInbox = "notifiesInbox"
     static let automaticBackups = "automaticBackups"
@@ -85,6 +87,8 @@ enum SettingKey {
             homeGroup: HomeGroup.time.rawValue,
             newTaskPosition: NewTaskPosition.bottom.rawValue,
             quickAddShortcut: QuickAddShortcut.off.rawValue,
+            menuBarItem: false,
+            menuBarNoticeShown: false,
             confirmDeletes: true,
             notifiesInbox: true,
             automaticBackups: true,

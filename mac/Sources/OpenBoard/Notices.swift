@@ -9,6 +9,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     /// Reminders have buttons, by what they can be about: one item that can wait, one that is due later, several.
     nonisolated private static let dueKinds = ["due", "due-later", "due-several"]
     nonisolated private static let limits = "limits"
+    nonisolated private static let stillOpen = "still-open"
     nonisolated private static let done = "done"
     nonisolated private static let tomorrow = "tomorrow"
     private weak var model: AppModel?
@@ -48,6 +49,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     /// A weekly limit is close, or reached.
     func show(usage words: [String]) {
         show(words.map { Note(title: "Weekly limit", body: $0, taskID: "", kind: Self.limits) })
+    }
+
+    /// The window closed for the first time with Mugen in the menu bar. A click brings it back.
+    func showStillOpen() {
+        show([Note(title: "Mugen is still open", body: "It stays in the menu bar. To quit, click its icon there.", taskID: "", kind: Self.stillOpen)])
     }
 
     /// macOS asks the person once, and later answers for them.
@@ -99,8 +105,10 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
         case Self.tomorrow: model.postponeReminded(taskID)
         case UNNotificationDismissActionIdentifier: break
         default:
-            NSApp.activate()
-            if kind == Self.limits {
+            MainWindow.comeForward()
+            if kind == Self.stillOpen {
+                break
+            } else if kind == Self.limits {
                 model.destination = .agents
             } else if Self.dueKinds.contains(kind) {
                 model.openReminder(taskID)
