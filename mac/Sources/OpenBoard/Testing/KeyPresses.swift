@@ -7,9 +7,9 @@ extension SnapshotRunner {
     /// Where the keys pressed here are on a US keyboard.
     private static let keyCodes: [String: Int] = [
         "d": kVK_ANSI_D, "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K,
-        "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "r": kVK_ANSI_R, "s": kVK_ANSI_S,
-        "u": kVK_ANSI_U, "v": kVK_ANSI_V, "y": kVK_ANSI_Y, "1": kVK_ANSI_1, "3": kVK_ANSI_3, "5": kVK_ANSI_5,
-        "]": kVK_ANSI_RightBracket,
+        "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "r": kVK_ANSI_R,
+        "s": kVK_ANSI_S, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "y": kVK_ANSI_Y, "1": kVK_ANSI_1, "3": kVK_ANSI_3,
+        "5": kVK_ANSI_5, "]": kVK_ANSI_RightBracket,
     ]
 
     /// The event the keyboard makes: the system fills in the characters from the key and its modifiers.
