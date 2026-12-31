@@ -21,6 +21,7 @@ mod queue;
 mod reminders;
 mod runs;
 mod sharing;
+mod shortcuts;
 mod sidebar;
 mod ui;
 mod updates;
@@ -194,6 +195,7 @@ pub struct State {
     pub sidebar: bool,
     /// 0 follows the system, 1 light, 2 dark.
     pub appearance: u8,
+    shortcut: bool,
     pub accent: String,
     /// What cards show: id, priority, due date, labels, module, assignee.
     pub show: [bool; 6],
@@ -235,6 +237,9 @@ impl State {
 }
 
 pub struct App {
+    portal: RefCell<Option<Rc<shortcuts::Portal>>>,
+    shortcut_status: gtk::Label,
+    quick_window: glib::WeakRef<gtk::Window>,
     pub store: Arc<ProjectStore>,
     pub store_path: String,
     pub win: gtk::ApplicationWindow,
@@ -588,10 +593,11 @@ impl App {
         let (width, height) = self.win.default_size();
         let maximized = self.win.is_maximized();
         let text = format!(
-            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\nsubtasks={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nnotify={}\nicon={}\n",
+            "size={width}x{height}\nmaximized={maximized}\nswimlanes={swimlanes}\nproject={}\nlist={}\nappearance={}\nshortcut={}\naccent={}\nsidebar={}\nshow={show}\nbacklog={}\nsubtasks={}\ndense={}\nsolid={}\ndone={}\nbackup_files={}\nnotify={}\nicon={}\n",
             s.pid,
             s.list,
             s.appearance,
+            s.shortcut,
             s.accent,
             s.sidebar,
             s.backlog_column,
@@ -873,6 +879,7 @@ fn load_settings(state: &mut State, win: &gtk::ApplicationWindow) {
             "project" => state.pid = value.into(),
             "list" => state.list = value == "true",
             "appearance" => state.appearance = value.parse().unwrap_or(0),
+            "shortcut" => state.shortcut = value == "true",
             "accent" => state.accent = value.into(),
             "sidebar" => state.sidebar = value != "false",
             "show" => value.chars().zip(state.show.iter_mut()).for_each(|(c, on)| *on = c != '0'),
@@ -1018,6 +1025,9 @@ fn build(application: &gtk::Application) {
     let sharing = SharingHub::new(store.clone(), store_path.clone());
     sharing.start_syncing();
     let app = Rc::new(App {
+        portal: Default::default(),
+        shortcut_status: ui::wrapped("", "dim small", 42),
+        quick_window: Default::default(),
         agents: AgentHub::new(store.clone()),
         sharing,
         github: Arc::new(GitHub::for_store(&store_path)),
@@ -1188,10 +1198,17 @@ fn build(application: &gtk::Application) {
     win.connect_close_request(move |_| {
         if let Some(app) = weak.upgrade() {
             app.save_settings();
+            app.portal.take();
+            if let Some(w) = app.quick_window.upgrade() {
+                w.close()
+            }
         }
         glib::Propagation::Proceed
     });
     win.present();
+    if app.st.borrow().shortcut {
+        dialogs::shortcut(&app, true);
+    }
     WINDOW.replace(Rc::downgrade(&app));
 }
 

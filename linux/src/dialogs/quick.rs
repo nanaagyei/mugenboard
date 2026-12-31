@@ -4,6 +4,26 @@ use openboard_core::quick;
 
 pub(crate) fn show(app: &A) {
     let (window, body) = modal(app, "Quick Add", 520);
+    fill(app, window, body, None);
+}
+pub fn global(app: &A, token: Option<String>) {
+    if let Some(w) = app.quick_window.upgrade() {
+        if let Some(t) = token {
+            w.set_startup_id(&t)
+        }
+        w.present();
+        return;
+    }
+    let (w, b) = modal(app, "Quick Add", 520);
+    w.set_modal(false);
+    w.set_transient_for(gtk::Window::NONE);
+    app.quick_window.set(Some(&w));
+    fill(app, w, b, token);
+}
+fn fill(app: &A, window: gtk::Window, body: gtk::Box, token: Option<String>) {
+    if let Some(t) = token {
+        window.set_startup_id(&t)
+    }
     let entry = gtk::Entry::builder().placeholder_text("Fix header #WEB !high tomorrow *Bug").build();
     body.append(&entry);
     let chips = gtk::FlowBox::builder()
