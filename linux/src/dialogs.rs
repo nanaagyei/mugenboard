@@ -878,6 +878,24 @@ fn connectors(app: &A, parent: &gtk::Window) {
     window.present();
 }
 
+pub fn shortcut(app: &A, on: bool) {
+    app.portal.take();
+    if !on {
+        return;
+    }
+    app.shortcut_status.set_text("Asking the desktop…");
+    let label = app.shortcut_status.clone();
+    let weak = Rc::downgrade(app);
+    app.portal.replace(Some(crate::shortcuts::Portal::start(
+        move |s| label.set_text(&s),
+        move |token| {
+            if let Some(app) = weak.upgrade() {
+                quick::global(&app, token)
+            }
+        },
+    )));
+}
+
 pub fn settings(app: &A) {
     let (window, body) = modal(app, "Settings", 440);
     let (appearance, accent) = {
@@ -894,6 +912,23 @@ pub fn settings(app: &A) {
         a.refresh();
     });
     body.append(&field("Appearance", &look));
+    let row = ui::vbox(4);
+    let toggle = gtk::Switch::builder().halign(gtk::Align::Start).active(app.st.borrow().shortcut).build();
+    row.append(&toggle);
+    row.append(&ui::wrapped("From any app while Mugen is open.", "dim small", 42));
+    let status = ui::wrapped("", "dim small", 42);
+    app.shortcut_status.bind_property("label", &status, "label").sync_create().build();
+    status.set_visible(toggle.is_active());
+    row.append(&status);
+    let a = app.clone();
+    toggle.connect_active_notify(move |t| {
+        let on = t.is_active();
+        status.set_visible(on);
+        a.st.borrow_mut().shortcut = on;
+        a.save_settings();
+        shortcut(&a, on)
+    });
+    body.append(&field("Quick Add", &row));
 
     // The Mac app's accent choices as dots; the first follows the desktop's accent color.
     let accents = ui::hbox(2);
