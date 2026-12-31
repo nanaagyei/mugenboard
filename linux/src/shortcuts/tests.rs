@@ -22,11 +22,22 @@ fn private_bus() {
     glib::MainContext::default().block_on(async {
         let messages = Rc::new(RefCell::new(String::new()));
         let hits = Rc::new(Cell::new(0));
+        let declined = Rc::new(Cell::new(0));
+        // As the app does: whoever holds it lets go of it right there when the person says no.
+        let held: Rc<RefCell<Option<Rc<Portal>>>> = Rc::default();
         let start = || {
             let m = messages.clone();
             m.borrow_mut().clear();
-            let h = hits.clone();
-            Portal::start(move |s| *m.borrow_mut() = s, move |_| h.set(h.get() + 1))
+            let (said, h, d, own) = (m.clone(), hits.clone(), declined.clone(), held.clone());
+            held.replace(Some(Portal::start(
+                move |s| *m.borrow_mut() = s,
+                move |_| h.set(h.get() + 1),
+                move |s| {
+                    d.set(d.get() + 1);
+                    own.take();
+                    *said.borrow_mut() = s.into()
+                },
+            )));
         };
         let wait = |expected: &'static str| {
             let m = messages.clone();
@@ -40,17 +51,26 @@ fn private_bus() {
                 panic!("expected {expected}, got {}", m.borrow())
             }
         };
-        let p = start();
+        start();
         wait("keyboard settings").await;
-        drop(p);
+        held.take();
         let bus = gio::bus_get_future(gio::BusType::Session).await.unwrap();
-        let cancel = Rc::new(Cell::new(true));
-        let owner = fake(&bus, cancel.clone());
-        let p = start();
-        wait("cancelled").await;
-        drop(p);
-        cancel.set(false);
-        let p = start();
+        assert_eq!(declined.get(), 0, "a desktop without shortcuts isn't a no from the person");
+        let answer = Rc::new(Cell::new(Answer::Cancel));
+        let owner = fake(&bus, answer.clone());
+        start();
+        wait("You cancelled it").await;
+        assert_eq!(declined.get(), 1);
+        answer.set(Answer::Nothing);
+        start();
+        wait("gave no shortcut").await;
+        assert_eq!(declined.get(), 2);
+        answer.set(Answer::Fail);
+        start();
+        wait("refused").await;
+        held.take();
+        answer.set(Answer::Keys);
+        start();
         wait("Alt+Q").await;
         for _ in 0..2 {
             press(&bus)
@@ -75,8 +95,17 @@ fn private_bus() {
         bus.emit_signal(None, SESSION, "org.freedesktop.portal.Session", "Closed", Some(&(Map::new(),).to_variant()))
             .unwrap();
         wait("ended").await;
-        drop(p);
+        assert_eq!(declined.get(), 2, "a removed shortcut, a restart, and an ended session leave it on");
+        held.take();
     });
+}
+/// What the pretend desktop answers when it's asked for keys.
+#[derive(Clone, Copy, PartialEq)]
+enum Answer {
+    Keys,
+    Cancel,
+    Fail,
+    Nothing,
 }
 const SESSION: &str = "/test/session";
 fn press(bus: &gio::DBusConnection) {
@@ -89,7 +118,7 @@ fn press(bus: &gio::DBusConnection) {
     )
     .unwrap();
 }
-fn fake(bus: &gio::DBusConnection, cancel: Rc<Cell<bool>>) -> gio::OwnerId {
+fn fake(bus: &gio::DBusConnection, answer: Rc<Cell<Answer>>) -> gio::OwnerId {
     let xml = format!(
         r#"<node><interface name="{GLOBAL}"><property name="version" type="u" access="read"/><method name="CreateSession"><arg type="a{{sv}}"/><arg type="o" direction="out"/></method><method name="BindShortcuts"><arg type="o"/><arg type="a(sa{{sv}})"/><arg type="s"/><arg type="a{{sv}}"/><arg type="o" direction="out"/></method></interface></node>"#
     );
@@ -104,17 +133,24 @@ fn fake(bus: &gio::DBusConnection, cancel: Rc<Cell<bool>>) -> gio::OwnerId {
             let mut result = Map::new();
             if create {
                 result.insert("session_handle".into(), SESSION.to_variant());
+            } else if answer.get() == Answer::Nothing {
+                result.insert("shortcuts".into(), Vec::<(String, Map)>::new().to_variant());
             } else {
                 let mut props = Map::new();
                 props.insert("trigger_description".into(), "Alt+Q".to_variant());
                 result.insert("shortcuts".into(), vec![(ID, props)].to_variant());
             }
+            let code = match answer.get() {
+                Answer::Cancel if !create => 1u32,
+                Answer::Fail if !create => 2,
+                _ => 0,
+            };
             bus.emit_signal(
                 sender,
                 &path,
                 "org.freedesktop.portal.Request",
                 "Response",
-                Some(&(u32::from(!create && cancel.get()), result).to_variant()),
+                Some(&(code, result).to_variant()),
             )
             .unwrap();
         })

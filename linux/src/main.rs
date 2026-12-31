@@ -239,6 +239,8 @@ impl State {
 pub struct App {
     portal: RefCell<Option<Rc<shortcuts::Portal>>>,
     shortcut_status: gtk::Label,
+    /// The switch in Settings while that is open.
+    shortcut_switch: glib::WeakRef<gtk::Switch>,
     quick_window: glib::WeakRef<gtk::Window>,
     pub store: Arc<ProjectStore>,
     pub store_path: String,
@@ -1027,6 +1029,7 @@ fn build(application: &gtk::Application) {
     let app = Rc::new(App {
         portal: Default::default(),
         shortcut_status: ui::wrapped("", "dim small", 42),
+        shortcut_switch: Default::default(),
         quick_window: Default::default(),
         agents: AgentHub::new(store.clone()),
         sharing,
