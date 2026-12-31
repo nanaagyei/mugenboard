@@ -64,7 +64,8 @@ jobs:
       # By hand only: it opens the app and takes several minutes.
       - name: Take the pictures
         if: inputs.pictures
-        timeout-minutes: 20
+        # About 10 minutes. On GitHub's Intel Macs macOS's icon service can hold up an alert for 20 minutes or more.
+        timeout-minutes: 40
         run: mac/tools/snap.sh
       - name: Keep the pictures
         if: always() && inputs.pictures
