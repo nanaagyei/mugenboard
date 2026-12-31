@@ -23,6 +23,13 @@ final class MenuBarTests: XCTestCase {
         return try model.store.updateTask(task: task)
     }
 
+    /// The item doesn't keep the model alive: in Mugen the app does.
+    @MainActor private func menu(of model: AppModel) -> NSMenu {
+        let menu = NSMenu()
+        withExtendedLifetime(model) { MenuBarItem(model: model).menuNeedsUpdate(menu) }
+        return menu
+    }
+
     @MainActor func testTheMenuHasWhatIsLateAndDueTodayInEveryProject() throws {
         let model = try makeModel()
         let web = try model.store.createProject(name: "Web"), app = try model.store.createProject(name: "App")
@@ -63,8 +70,7 @@ final class MenuBarTests: XCTestCase {
         let today = MenuBarToday(model)
         XCTAssertEqual([today.late.count, today.today.count, today.more], [7, 3, 3])
 
-        let menu = NSMenu()
-        MenuBarItem(model: model).menuNeedsUpdate(menu)
+        let menu = self.menu(of: model)
         let titles = menu.items.map(\.title)
         XCTAssertEqual(titles.first, "Late")
         XCTAssertTrue(titles.contains("3 more…"))
@@ -72,8 +78,7 @@ final class MenuBarTests: XCTestCase {
     }
 
     @MainActor func testAnEmptyDayIsSaid() throws {
-        let menu = NSMenu()
-        MenuBarItem(model: try makeModel()).menuNeedsUpdate(menu)
+        let menu = self.menu(of: try makeModel())
         XCTAssertEqual(menu.items.first?.title, "Nothing due today")
         XCTAssertNil(menu.items.first?.action)
     }
