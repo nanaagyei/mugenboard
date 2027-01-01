@@ -23,10 +23,6 @@ There is no account and no Mugen server: a board is a file you own.
 
 </div>
 
-> [!NOTE]
-> The download is still 0.3.0. What is marked **new** below was added after it and comes with the next
-> release. To use it today, [build Mugen from source](BUILDING.md).
-
 ## What it does
 
 ### Plan the work
@@ -36,14 +32,14 @@ There is no account and no Mugen server: a board is a file you own.
 - **Home** gathers what is late, due this week, and in progress from every project.
 - **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
 - **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window in
-  all three apps, and `mugen quick` in the command. **new**
+  all three apps, and `mugen quick` in the command.
 - **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
-  diagrams, tables, and images right in the note. **new**
-- **Saved views** keep a filter under a name in the sidebar, for one project or all of them. **new**
-- **Reminders** each morning for what is due, or for a single item at a time you pick. **new**
-- **Repeating items** come back every day, week, or month, or some days after you finish them. **new**
-- **Subtasks** split an item up, and a line of a checklist can become one. **new**
-- **Dependencies** draws what waits for what, and marks the longest chain still open. **new**
+  diagrams, tables, and images right in the note.
+- **Saved views** keep a filter under a name in the sidebar, for one project or all of them.
+- **Reminders** each morning for what is due, or for a single item at a time you pick.
+- **Repeating items** come back every day, week, or month, or some days after you finish them.
+- **Subtasks** split an item up, and a line of a checklist can become one.
+- **Dependencies** draws what waits for what, and marks the longest chain still open.
 - **History** keeps every change to an item: what it was, what it became, and who did it. Any of them can be
   set back.
 - **A look per project**: up to three colors, light or dark, grain, and an icon or emoji.
@@ -51,13 +47,13 @@ There is no account and no Mugen server: a board is a file you own.
 ### Hand a card to an agent
 
 - **Start with Agent** makes a branch in a folder of its own, opens your terminal, and starts Claude Code,
-  Codex, or another tool you have installed. You read the brief it gets before it starts. **new**
-- **Follow it** on the Agents page and on the card: working, waiting for you, or done. **new**
+  Codex, or another tool you have installed. You read the brief it gets before it starts.
+- **Follow it** on the Agents page and on the card: working, waiting for you, or done.
 - **Review it** in Mugen: its summary, the changed lines, and your project's own checks. Then accept, ask for
-  changes, or discard. **new**
+  changes, or discard.
 - **Planning helpers** break an item into subtasks, draft one from a rough line, tidy the backlog, write a weekly
   update, or answer a question about the board. They use the AI provider you choose, with your own key, or a model on your computer. You see
-  the suggestion before anything is added, and they stay off in shared projects. **new**
+  the suggestion before anything is added, and they stay off in shared projects.
 - **Claims** keep two agents off the same item. Agents read and change the board through the
   [`mugen` command or its MCP server](#the-mugen-command), and everything they do is in History.
 
@@ -66,19 +62,19 @@ There is no account and no Mugen server: a board is a file you own.
 <img src="site/shared/shots/mugen-github.webp" alt="Mugen on Windows: an open item shows its GitHub issue, its pull request, its branch, and a button to start an agent." width="720">
 
 - **Issues** come onto the board as items, and the two stay in step: title, notes, labels, open or
-  closed. **new**
+  closed.
 - **Start Work** makes the branch from the card. The card then shows the state of its pull
-  request, and moves to Done once the branch is merged. **new**
+  request, and moves to Done once the branch is merged.
 - **Commits**: tie an item to a commit in your local repository, with its exact time.
 
 ### Share it with people you choose
 
 - **Share a project** through a private Git repository of yours. Its changes are encrypted before they leave
-  your computer, and only the people you let in can read them. Attached files up to 10 MB go along. **new**
+  your computer, and only the people you let in can read them. Attached files up to 10 MB go along.
 - **Or through a relay**, [a small server you run yourself](relay/README.md). People then need only your
-  invitation, and changes arrive within seconds. It can't read them either. **new**
+  invitation, and changes arrive within seconds. It can't read them either.
 - **Assign items, comment, and mention** people with `@`. The Inbox shows what is for you, and the Activity
-  page what changed since you last looked. **new**
+  page what changed since you last looked.
 - A board you use alone shows none of this.
 
 > [!WARNING]
@@ -98,9 +94,9 @@ The three apps share one core and nearly all of this, but not every detail.
 
 | | Download | Size | Needs |
 | --- | --- | --- | --- |
-| **Mac** | [Mugen.dmg](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg) | 4 MB | macOS 15 or later |
+| **Mac** | [Mugen.dmg](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen.dmg) | 6 MB | macOS 15 or later |
 | **Windows** | [x64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-x64.zip) or [ARM64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-windows-arm64.zip) | 70 MB | Windows 10 version 2004 or later |
-| **Linux** | [x86_64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-linux-x86_64.tar.gz) | 3 MB | GTK 4.12 or later, such as Ubuntu 24.04 |
+| **Linux** | [x86_64](https://github.com/nanaagyei/mugenboard/releases/latest/download/Mugen-linux-x86_64.tar.gz) | 5 MB | GTK 4.12 or later, such as Ubuntu 24.04 |
 
 - **Mac:** drag Mugen into Applications. It isn't notarized, so macOS stops it the first time: open System
   Settings › Privacy & Security, scroll down, and click **Open Anyway**. Once is enough.
@@ -110,7 +106,7 @@ The three apps share one core and nearly all of this, but not every detail.
 To look around with something on the board, import
 [`samples/sample-data.json`](samples/sample-data.json) from the app.
 
-**Updates:** Mugen asks once whether it may look for new versions, and tells you when one is out **(new)**. You
+**Updates:** Mugen asks once whether it may look for new versions, and tells you when one is out. You
 download and install it yourself, and your data stays where it is.
 
 ## The `mugen` command
@@ -137,8 +133,7 @@ Other MCP clients need the command `mugen` with the argument `mcp`. [AGENTS.md](
 
 - **Linux:** `install.sh` puts it in `~/.local/bin`.
 - **Windows:** turn on Settings › General › Add mugen to PATH, or use the full path of `bin\mugen.exe`.
-- **Mac:** Settings › General › Command installs it **(new)**. In 0.3.0 it is at
-  `/Applications/Mugen.app/Contents/Helpers/mugen`.
+- **Mac:** Settings › General › Command installs it.
 
 <details>
 <summary><b>Using the Windows app from WSL</b></summary>

@@ -4,9 +4,7 @@ One page, plain HTML, CSS, and JavaScript with no build step. The idea: a visito
 a card, and that card goes down the page with them until it drops into the mark beside the downloads. The
 app's theme editor sits in the opening screen, and the whole page wears the theme you set in it.
 
-- `index.html`, `styles.css`, `main.js`: the page, its downloads, and the copy button. What the released
-  version doesn't have yet carries a `.soon` note; `main.js` removes them all once a version after the one
-  it names is out. After that release, delete the notes and that line.
+- `index.html`, `styles.css`, `main.js`: the page, its downloads, and the copy button.
 - `trip.js`: the card's trip. Each `.place` holds the card as it looks there, so the page is whole on small
   windows, with reduced motion, and without JavaScript. On a wide window GSAP carries one copy between the
   places. The back of the card lists what the visitor really did to it; nothing of that leaves the page.

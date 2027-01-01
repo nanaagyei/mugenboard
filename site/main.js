@@ -41,6 +41,3 @@ copy.addEventListener("click", async () => {
     label.textContent = "Copy";
   }, 1600);
 });
-
-// What the released version doesn't have yet says so, until a later one is out.
-if (facts.version && facts.version !== "0.3.0") for (const note of document.querySelectorAll(".soon")) note.remove();
