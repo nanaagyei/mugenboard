@@ -212,9 +212,6 @@ h1 em { display: block; margin-top: 0.07em; }
 .blank { position: absolute; inset: 0; border-radius: inherit; background: var(--blank, #fff); opacity: 0; }
 .trip .logo-card, .trip .giant rect { opacity: 0; }
 .trip.parked .logo-card, .trip.landed .giant rect { opacity: 1; }
-.soon { color: var(--accent); font-weight: 600; }
-.panel .soon { color: inherit; }
-dt .soon { margin-left: 6px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
 
 /* The line that becomes the card, and its place on the small board */
 .quick { display: flex; align-items: center; gap: 12px; height: 60px; margin: 0 204px 14px 0; padding: 0 9px 0 20px; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 16px 32px -20px rgba(17, 22, 51, 0.5); }
@@ -297,7 +294,7 @@ button.node[aria-pressed="true"]::before { background: currentColor; clip-path: 
 .agents { background: var(--main); color: var(--on-main); }
 .agents-in { display: grid; grid-template-columns: 1.15fr 0.85fr; align-items: center; gap: 72px; max-width: var(--wide); margin: 0 auto; padding: 96px 20px 56px; }
 .agents-in > * { min-width: 0; }
-.agents h2, .agents .soon { color: inherit; }
+.agents h2 { color: inherit; }
 .agents p { margin-top: 18px; }
 .agents-copy .place { max-width: 380px; margin-top: 30px; }
 .agents-copy .place.empty { outline-color: color-mix(in srgb, var(--on-main) 35%, transparent); }
