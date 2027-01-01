@@ -7,7 +7,16 @@ import OpenBoardCore
 enum SnapshotRunner {
     /// Checks that found a problem. A run with any exits with status 1, so `tools/snap.sh` fails.
     static var failures = 0
+    private static var hasStarted = false
+
+    /// Not in the view's own task, which ends with the window: the menu bar check closes it and opens it again.
     static func runIfRequested(model: AppModel) async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        await Task { await run(model: model) }.value
+    }
+
+    private static func run(model: AppModel) async {
         guard let folder = ProcessInfo.processInfo.environment["APP_SNAPSHOT"] else { return }
         guard let store = ProcessInfo.processInfo.environment["APP_STORE"], Launch.isTemporary(store) else {
             log("SNAPSHOT refused: set APP_STORE to a path in /tmp")
@@ -189,6 +198,7 @@ enum SnapshotRunner {
         } else {
             check(false, "SNAPSHOT no settings window")
         }
+        await checkMenuBar(model: model, output: output)
         log("SNAPSHOT done \(output.path)")
         exit(failures == 0 ? 0 : 1)
     }
@@ -1913,11 +1923,12 @@ enum SnapshotRunner {
     /// permission, which an app doesn't need for its own windows), so it's looked up by name.
     private static func screenImage(of window: NSWindow) -> CGImage? {
         typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard window.windowNumber > 0,
+        // The menu bar item's window can have a number the window server's call has no room for.
+        guard window.windowNumber > 0, let number = UInt32(exactly: window.windowNumber),
               let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         let create = unsafeBitCast(symbol, to: CreateImage.self)
         // Only this window (1 << 3), without its shadow (1 << 0), at full resolution (1 << 3).
-        return create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+        return create(.null, 1 << 3, number, 1 << 0 | 1 << 3)?.takeRetainedValue()
     }
 
     static func capture(_ window: NSWindow, to url: URL) {

@@ -94,6 +94,12 @@ extension SettingEntry {
     static let quickAddShortcut = SettingEntry(
         id: SettingKey.quickAddShortcut, pane: .general, title: "Quick Add from any app",
         keywords: "shortcut hotkey global keyboard new task line capture")
+    static let menuBarItem = SettingEntry(
+        id: SettingKey.menuBarItem, pane: .general, title: "Keep Mugen in the menu bar",
+        keywords: "status item icon tray background close window quit running today")
+    static let startsAtLogin = SettingEntry(
+        id: "startsAtLogin", pane: .general, title: "Open Mugen at login",
+        keywords: "start startup log sign in items launch automatically boot")
     static let commitDestination = SettingEntry(
         id: SettingKey.commitDestination, pane: .general, title: "Open commits in",
         keywords: "git repository github gitnav viewer")
@@ -258,7 +264,7 @@ extension SettingEntry {
     private static let fixed: [SettingEntry] = SettingsTab.allCases.map { pane in
         SettingEntry(id: paneID(pane), pane: pane, title: "\(pane.title) Settings", keywords: "preferences")
     } + [
-        you, launchPage, newTaskPosition, quickAddShortcut, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
+        you, launchPage, newTaskPosition, quickAddShortcut, menuBarItem, startsAtLogin, commitDestination, confirmDeletes, notifiesInbox, morningReminder, updates, command,
         appearance, accent, interfaceStyle, homeStyle, overviewStyle, homeShape, density, pageFrame, pageFrameWidth, pageCornerRadius, pageFrameInFullScreen,
         sidebarAutoHides, themeTint, swipeBetweenProjects, sidebarShowsPlanning,
         cardStyle, showTaskID, showPriority, showLabels, showDueDate, showModule, showAssignee, showBacklogColumn, showSubtasks, swimlanes, doneWindow,

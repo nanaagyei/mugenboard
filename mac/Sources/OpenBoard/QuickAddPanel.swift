@@ -167,7 +167,7 @@ struct QuickAddShortcutSettings: View {
             ForEach(QuickAddShortcut.allCases) { Text($0.title).tag($0) }
         } label: {
             Text(SettingEntry.quickAddShortcut.title)
-            Text("Opens a line for a new work item over whatever is in front, while Mugen is open. Other apps don’t get these keys then.")
+            Text("Opens a line for a new work item over whatever is in front, while Mugen is open, also without its window. Other apps don’t get these keys then.")
         }
         .settingAnchor(.quickAddShortcut)
         .onAppear { model.useQuickAddShortcut() }
