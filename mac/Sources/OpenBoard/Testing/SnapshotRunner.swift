@@ -1923,11 +1923,12 @@ enum SnapshotRunner {
     /// permission, which an app doesn't need for its own windows), so it's looked up by name.
     private static func screenImage(of window: NSWindow) -> CGImage? {
         typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard window.windowNumber > 0,
+        // The menu bar item's window can have a number the window server's call has no room for.
+        guard window.windowNumber > 0, let number = UInt32(exactly: window.windowNumber),
               let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         let create = unsafeBitCast(symbol, to: CreateImage.self)
         // Only this window (1 << 3), without its shadow (1 << 0), at full resolution (1 << 3).
-        return create(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+        return create(.null, 1 << 3, number, 1 << 0 | 1 << 3)?.takeRetainedValue()
     }
 
     static func capture(_ window: NSWindow, to url: URL) {
