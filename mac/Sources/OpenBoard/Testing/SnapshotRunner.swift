@@ -22,13 +22,17 @@ enum SnapshotRunner {
             log("SNAPSHOT no window")
             exit(1)
         }
-        window.setContentSize(NSSize(width: 1500, height: 900))
+        let size = NSSize(width: 1500, height: 900)
+        letPassTheScreen(window)
+        window.setContentSize(size)
         // Liquid Glass doesn't show in a cached window image, so the shots use solid cards.
         model.defaults.set(SurfaceStyle.solid.rawValue, forKey: SettingKey.cardStyle)
         window.makeKeyAndOrderFront(nil)
 
         try? await Task.sleep(for: .milliseconds(300))
         logLights(window, "at launch")
+        let got = window.frame.size
+        check(got == size, "WINDOW is \(Int(got.width)) x \(Int(got.height)), asked for \(Int(size.width)) x \(Int(size.height))")
         if ProcessInfo.processInfo.environment["APP_DRAG_DROP_TEST"] == "1" {
             await checkDrops(model: model, window: window, output: output)
             NSApp.terminate(nil)
@@ -1056,6 +1060,20 @@ enum SnapshotRunner {
     /// Width of the sidebar, or 0 when it is hidden.
     private static func sidebarWidth(_ model: AppModel) -> Int {
         return model.isSidebarVisible ? Int(model.defaults.double(forKey: SettingKey.sidebarWidth)) : 0
+    }
+
+    /// AppKit keeps a window as tall as the screen at most, and GitHub's Apple chip Macs have a short one: the
+    /// task panel then has no room for the notes. The window server photographs what is off the screen too.
+    /// Only this window: Settings has to stay where the real pointer can reach it.
+    private static func letPassTheScreen(_ window: NSWindow) {
+        typealias Constrain = @convention(c) (NSWindow, Selector, NSRect, NSScreen?) -> NSRect
+        let selector = #selector(NSWindow.constrainFrameRect(_:to:))
+        guard let type = object_getClass(window), let method = class_getInstanceMethod(type, selector) else { return }
+        let usual = unsafeBitCast(method_getImplementation(method), to: Constrain.self)
+        let constrain: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { [weak window] other, frame, screen in
+            other === window ? frame : usual(other, selector, frame, screen)
+        }
+        class_replaceMethod(type, selector, imp_implementationWithBlock(constrain), method_getTypeEncoding(method))
     }
 
     /// Sends a key press through the main menu, as the keyboard would.
