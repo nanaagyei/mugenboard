@@ -430,7 +430,11 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
             task = labeled;
         }
         let person = (person_menu.selected() as usize).checked_sub(1).and_then(|i| people.get(i)).map(|m| m.id.clone());
-        if (editing.is_none() || person_menu.selected() != person_at)
+        let to_me = people.iter().any(|m| m.is_me && Some(&m.id) == person.as_ref());
+        if to_me && editing.is_some() && person != task.assignee_id {
+            // Someone may have its issue on GitHub: this asks.
+            people::to_me(&a, &task.id);
+        } else if (editing.is_none() || person_menu.selected() != person_at)
             && person != task.assignee_id
             && let Some(assigned) = a.act(a.store.set_assignee(task.id.clone(), person))
         {
@@ -1053,6 +1057,17 @@ pub fn settings(app: &A) {
     });
     body.append(&tell);
     body.append(&crate::reminders::morning(app));
+    let images = gtk::CheckButton::with_label("Show images from the web in notes");
+    images.set_active(app.store.web_images_allowed().unwrap_or(false));
+    images.set_tooltip_text(Some(
+        "Mugen loads them from the sites they are on, which can see your internet address, and keeps them on this \
+         computer. GitHub is sent your sign-in only for images it refuses without it.",
+    ));
+    let a = app.clone();
+    images.connect_toggled(move |images| {
+        a.act(a.store.allow_web_images(images.is_active()));
+    });
+    body.append(&images);
     body.append(&field("Open", &folders));
     let path = ui::wrapped(&app.store_path, "dim small", 48);
     path.set_selectable(true);
@@ -1225,7 +1240,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 31] = [
+            let commands: [Command; 33] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Quick Add", "Ctrl Alt N", quick::show),
@@ -1241,7 +1256,9 @@ pub fn palette(app: &A) {
                     }
                 }),
                 ("Join a shared project…", "", |a| share::join(a, "")),
+                ("Sharing guide", "", share::show_guide),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
+                ("Add a project from GitHub…", "", github::add_project),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
                 ("Dependencies", "Ctrl 6", |a| a.go(View::Dependencies)),

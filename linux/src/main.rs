@@ -41,12 +41,14 @@ use openboard_core::agents::{AgentHub, AgentQueue, AgentRun};
 use openboard_core::comments::Inbox;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
+use openboard_core::github::people::{Holder, on_github};
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::news::News;
 use openboard_core::share::app::{SharedProject, SharingHub};
 use openboard_core::updates::UpdateState;
 use openboard_core::views::SavedView;
+use openboard_core::web_image::WebImages;
 use openboard_core::{
     CoreError, Lane, Member, MemberState, Module, OutsideLink, Pin, PinKind, Priority, Profile, Project, ProjectStore,
     SwimlaneMove, TaskItem, TaskKind, TaskLabel, TaskStatus,
@@ -173,6 +175,8 @@ pub struct State {
     /// By work item, for this project.
     pub issues: HashMap<String, OutsideLink>,
     pub pulls: HashMap<String, PullRequest>,
+    /// Who has the issues on GitHub, by work item of any project.
+    pub holders: HashMap<String, Vec<Holder>>,
     /// Of every project, as last looked at.
     pub runs: Vec<AgentRun>,
     /// Tasks lined up for agents.
@@ -270,6 +274,8 @@ pub struct App {
     pub checking: RefCell<HashSet<(String, Option<i64>, String)>>,
     /// Works on the queue as long as the window is open, unless another Mugen does.
     pub agents: Arc<AgentHub>,
+    /// Loads the images in notes that are on the web.
+    pub images: Arc<WebImages>,
     /// Comments that aren't sent yet, by work item, so they are still there after looking elsewhere.
     pub drafts: RefCell<HashMap<String, comments::Draft>>,
     css: gtk::CssProvider,
@@ -489,6 +495,7 @@ impl App {
         let links = self.store.outside_links(None, Some(CONNECTOR.into())).unwrap_or_default();
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
+        s.holders = on_github(&self.store).unwrap_or_default();
         s.pins = self.store.pins(pid.clone()).unwrap_or_default();
         s.news = if pid.is_empty() {
             News::default()
@@ -1032,6 +1039,7 @@ fn build(application: &gtk::Application) {
         shortcut_switch: Default::default(),
         quick_window: Default::default(),
         agents: AgentHub::new(store.clone()),
+        images: WebImages::new(store.clone(), store_path.clone()),
         sharing,
         github: Arc::new(GitHub::for_store(&store_path)),
         watcher,

@@ -38,8 +38,10 @@ use crate::people::{Member, Profile};
 use crate::picture::note_gist;
 use crate::quick;
 use crate::share::app::{SharingHub, read_sharing_link, sharing_warning};
+use crate::share::guide::sharing_guide;
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
+use crate::web_image::WebImages;
 
 mod jobs;
 
@@ -62,6 +64,7 @@ struct Core {
     github: Arc<GitHubHub>,
     agents: Arc<AgentHub>,
     sharing: Arc<SharingHub>,
+    images: Arc<WebImages>,
 }
 
 impl StoreHandle {
@@ -70,8 +73,9 @@ impl StoreHandle {
         let hub = ConnectorHub::new(Arc::clone(&store), path.clone());
         let github = GitHubHub::new(Arc::clone(&store), path.clone());
         let agents = AgentHub::new(Arc::clone(&store));
-        let sharing = SharingHub::new(Arc::clone(&store), path);
-        Ok(StoreHandle { core: Core { store, hub, github, agents, sharing }, jobs: Jobs::default() })
+        let sharing = SharingHub::new(Arc::clone(&store), path.clone());
+        let images = WebImages::new(Arc::clone(&store), path);
+        Ok(StoreHandle { core: Core { store, hub, github, agents, sharing, images }, jobs: Jobs::default() })
     }
 
     fn call(&self, method: &str, args: &Value) -> Value {
@@ -143,6 +147,13 @@ impl Core {
             answer(share_call(&self.sharing, op, args))
         } else if let Some(op) = method.strip_prefix("quick_") {
             answer(quick_call(&self.store, op, args))
+        } else if method == "web_image" {
+            answer(Args(args).get::<String>("url").map(|url| {
+                Ok(match crate::web_image::address(&url) {
+                    Some(url) => json!(self.images.look(url)),
+                    None => json!({ "kind": "off" }),
+                })
+            }))
         } else {
             call(&self.store, method, args)
         }
@@ -313,9 +324,15 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "sign_out" => h.sign_out().map(|_| json!(true)),
         "repositories" => to_json(h.repositories()),
         "link" => h.link(project()?, a.get("repository")?).map(|_| json!(true)),
+        "add_project" => to_json(h.add_project(a.get("repository")?)),
         "preview" => to_json(h.preview(project()?)),
         "import" => to_json(h.import_issues(project()?, a.get("numbers")?)),
         "sync" => to_json(h.sync_now(project()?)),
+        "set_adds_new" => h.set_adds_new(project()?, a.get("on")?).map(|_| json!(true)),
+        "set_sends_all" => h.set_sends_all(project()?, a.get("on")?).map(|_| json!(true)),
+        "assign_me" => to_json(h.assign_me(task()?, a.get("join")?)),
+        "send_words" => h.send_words(task()?).map(|_| json!(true)),
+        "use_github_words" => h.use_github_words(task()?).map(|_| json!(true)),
         "create_issue" => h.create_issue(task()?).map(|_| json!(true)),
         "start_work" => to_json(h.start_work(task()?, a.get("branch")?, a.get("offline")?)),
         "suggested_branch" => to_json(h.suggested_branch(task()?)),
@@ -345,6 +362,7 @@ fn share_call(h: &SharingHub, op: &str, args: &Value) -> Result<Result<Value, Co
     let project = || a.get::<String>("project_id");
     Ok(match op {
         "warning" => Ok(json!(sharing_warning())),
+        "guide" => Ok(json!(sharing_guide())),
         "read_link" => to_json(read_sharing_link(&a.get::<String>("link")?)),
         "start_syncing" => {
             h.start_syncing();
@@ -568,6 +586,9 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "delete_view" => store.delete_view(a.get("id")?).map(|_| json!(true)),
         "move_view" => store.move_view(a.get("id")?, a.get("index")?).map(|_| json!(true)),
         "update_state" => to_json(store.update_state()),
+        "web_images_allowed" => to_json(store.web_images_allowed()),
+        "allow_web_images" => store.allow_web_images(a.get("allowed")?).map(|_| json!(true)),
+        "note_pictures" => Ok(json!(crate::picture::note_pictures(a.get("notes")?))),
         "allow_update_checks" => store.allow_update_checks(a.get("allowed")?).map(|_| json!(true)),
         "update_check_is_due" => to_json(store.update_check_is_due()),
         // It waits for the network: through `job_start`.
@@ -1230,7 +1251,7 @@ mod tests {
 
         assert_eq!(ok(handle.call("github_links", &ids)), json!({}));
         store.set_github_repository(&project.id, Some("ama/site")).unwrap();
-        let link = json!({ (project.id.as_str()): { "repository": "ama/site", "problem": null } });
+        let link = json!({ (project.id.as_str()): { "repository": "ama/site", "problem": null, "adds_new": false, "sends_all": true } });
         assert_eq!(ok(handle.call("github_links", &ids)), link);
         let shown = ok(job("github_preview", &of));
         assert_eq!((shown["issues"][0]["labels"].clone(), shown["already_linked"].clone()), (json!(["bug"]), json!(0)));
@@ -1604,6 +1625,18 @@ mod tests {
         assert_eq!(ok(call(&store, "filter_tasks", &bugs)), json!([]));
         ok(call(&store, "delete_view", &json!({ "id": view["id"] })));
         ok(call(&store, "allow_update_checks", &json!({ "allowed": false })));
+        let notes = json!({ "notes": "<img width=\"40\" src=\"http://a.b/x\">\n\n| a | b |\n|---|---|\n| 1 | 2 |" });
+        let pictures = ok(call(&store, "note_pictures", &notes));
+        assert_eq!(
+            pictures[0]["content"],
+            json!({ "kind": "web_image", "url": "https://a.b/x", "alt": "", "width": 40 })
+        );
+        assert_eq!((&pictures[0]["keeps_text"], &pictures[1]["first_line"]), (&json!(false), &json!(2)));
+        let drawing = &pictures[1]["content"]["drawing"];
+        assert!(drawing["width"].as_f64().unwrap() > 0.0 && drawing["shapes"][0]["kind"].is_string());
+        assert_eq!(ok(call(&store, "web_images_allowed", &json!({}))), json!(true));
+        ok(call(&store, "allow_web_images", &json!({ "allowed": false })));
+        assert_eq!(ok(call(&store, "web_images_allowed", &json!({}))), json!(false));
         assert_eq!(ok(call(&store, "update_state", &Value::Null))["permission"], "no");
         assert_eq!(ok(call(&store, "update_check_is_due", &Value::Null)), false);
         ok(call(&store, "hide_update", &json!({ "version": "9.0.0" })));

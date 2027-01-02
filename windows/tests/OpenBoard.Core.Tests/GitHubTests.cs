@@ -111,6 +111,13 @@ public class GitHubTests
         Assert.All(model.Tasks, task => Assert.StartsWith("#", model.GitHubOf(task)!.Chip));
         Assert.Equal(new[] { "Everything is the same on both sides." }, await model.SyncGitHub(project));
 
+        // A repository becomes a project of its own, unless one follows it already.
+        var made = await hub.AddProject("ama/handbook");
+        model.Reload();
+        Assert.Equal(("handbook", "ama/handbook"), (model.ProjectWithId(made)!.Name, model.GitHubLinkOf(made)!.Repository));
+        await Assert.ThrowsAsync<CoreException>(() => hub.AddProject("ama/site"));
+        Assert.Single(model.Projects, one => one.Name == "site" || one.Id == project.Id);
+
         // An item made here becomes an issue once.
         var own = model.Store.CreateTask(model.BoardLanes[0].Id, "Write the about page", false);
         model.Reload();
@@ -127,6 +134,43 @@ public class GitHubTests
             """;
         await model.SyncGitHub(project);
         Assert.Equal("#9 · Draft", model.GitHubOf(own)!.Chip);
+
+        // Everything comes in, and nothing is redrawn when a reload finds the same.
+        hub.SetAddsNew(project.Id, true);
+        await model.SyncGitHub(project);
+        Assert.Equal(9, model.Tasks.Count);
+        Assert.True(model.GitHubLinkOf(project.Id)!.AddsNew);
+        var revision = hub.Revision;
+        model.Reload();
+        Assert.Equal(revision, hub.Revision);
+
+        // Taking what someone has on GitHub asks; taking what nobody has doesn't.
+        Assert.Null(model.ProblemSavingName("Ama"));
+        var free = model.Tasks.Single(task => model.GitHubOf(task)!.Issue == "#3");
+        model.AssignToMe(free);
+        Assert.Null(model.Joining);
+        await Until(() => model.GitHubOf(free)!.IsMine);
+        Assert.Null(model.GitHubOf(free)!.PeopleChip(isMine: true));
+        var held = model.Tasks.Single(task => model.GitHubOf(task)!.Issue == "#2");
+        Assert.Equal("@kofi", model.GitHubOf(held)!.PeopleChip(isMine: false));
+        model.AssignToMe(held);
+        Assert.Equal("@kofi has this issue. Join them?", model.Joining!.Title);
+        Assert.Null(model.Tasks.Single(task => task.Id == held.Id).AssigneeId);
+        await Until(() => !hub.Busy.Contains(project.Id));
+        model.Take(held, join: true);
+        await Until(() => model.GitHubOf(held)!.IsMine);
+        Assert.Equal("@kofi, @ama", model.GitHubOf(held)!.Names);
+        Assert.Equal("@kofi", model.GitHubOf(held)!.PeopleChip(isMine: true));
+        model.Joining = null;
+        await Until(() => !hub.Busy.Contains(project.Id));
+
+        // Words of one's own stay here until they are sent.
+        hub.SetSendsAll(project.Id, false);
+        model.Store.UpdateTask(model.Tasks.Single(task => task.Id == held.Id) with { Notes = "Ask Kofi first." });
+        await model.SyncGitHub(project);
+        Assert.True(model.GitHubOf(held)!.HasOwnWords);
+        await model.UseGitHubWords(held);
+        Assert.Equal(("Details.", false), (model.Tasks.Single(task => task.Id == held.Id).Notes, model.GitHubOf(held)!.HasOwnWords));
 
         // Out of reach: the project says so, with what would help.
         github.Mode = "lost";
@@ -201,6 +245,15 @@ public class GitHubTests
         Assert.Equal((Presentation.GitHub, null), (model.OpenPresentation, model.ProjectBeingEdited));
         model.TaskStartingWork = temp.Store.Tasks(project.Id)[0];
         Assert.Equal((Presentation.StartWork, null), (model.OpenPresentation, model.GitHubProject));
+        model.AddFromGitHub();
+        Assert.Equal((Presentation.GitHub, null), (model.OpenPresentation, model.TaskStartingWork));
+        model.ShowGitHub(project);
+        Assert.Equal((Presentation.GitHub, false), (model.OpenPresentation, model.IsAddingFromGitHub));
+        model.AddFromGitHub();
+        Assert.Null(model.GitHubProject);
+        model.SharingSheet = new SharingSheet.Guide();
+        Assert.Equal((Presentation.Sharing, false), (model.OpenPresentation, model.IsAddingFromGitHub));
+        model.AddFromGitHub();
         model.CloseAll();
         Assert.Null(model.OpenPresentation);
         Assert.StartsWith("https://github.com/", model.GitHub.AccessUrl);

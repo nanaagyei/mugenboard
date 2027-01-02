@@ -216,6 +216,7 @@ fn chips(app: &A, s: &State, task: &TaskItem, on_card: bool) -> Vec<(gtk::Box, i
     }
     if task.project_id == s.pid {
         chips.extend(github_chip(s.issues.get(&task.id), s.pulls.get(&task.id)));
+        chips.extend(crate::people::github_chip(s, task));
     }
     if let Some(rule) = &task.repeat_rule {
         let chip = ui::chip(None, "↻", "");
@@ -1182,13 +1183,20 @@ fn home(app: &A, s: &State) -> gtk::Widget {
     if all.is_empty() {
         let a = app.clone();
         let create = ui::text_button("New project", "pill primary", move || dialogs::edit_project(&a, None));
-        create.set_halign(gtk::Align::Start);
-        projects.append(&create);
+        let row = ui::hbox(8);
+        row.append(&create);
+        row.append(&from_github(app));
+        projects.append(&row);
     }
     body.append(&projects);
     let page = scrolled(app, "home", &body);
     page.set_vexpand(true);
     page
+}
+
+fn from_github(app: &A) -> gtk::Button {
+    let a = app.clone();
+    ui::text_button("Add from GitHub…", "pill", move || dialogs::github::add_project(&a))
 }
 
 fn welcome(app: &A) -> gtk::Box {
@@ -1202,6 +1210,9 @@ fn welcome(app: &A) -> gtk::Box {
     let create = ui::text_button("New project", "pill primary", move || dialogs::edit_project(&a, None));
     create.set_halign(gtk::Align::Center);
     body.append(&create);
+    let add = from_github(app);
+    add.set_halign(gtk::Align::Center);
+    body.append(&add);
     let a = app.clone();
     let join = ui::text_button("Join a shared project…", "pill", move || dialogs::share::join(&a, ""));
     join.set_halign(gtk::Align::Center);

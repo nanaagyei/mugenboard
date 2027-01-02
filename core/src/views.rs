@@ -81,7 +81,7 @@ pub struct TaskFilter {
     pub kinds: Vec<TaskKind>,
     pub statuses: Vec<TaskStatus>,
     pub due: Vec<DueWindow>,
-    /// Member ids. An empty one stands for unassigned items, and "me" for the person here.
+    /// Member ids. An empty one stands for items nobody has, here or on GitHub, and "me" for the person here.
     pub people: Vec<String>,
     /// Only items that wait for another one.
     pub blocked: bool,
@@ -112,6 +112,8 @@ pub struct SavedView {
 struct Around {
     blocked: HashSet<String>,
     me: HashSet<String>,
+    /// Tasks whose issue someone has on GitHub: nobody's here, and still not free.
+    taken: HashSet<String>,
     today: String,
     in_a_week: String,
 }
@@ -125,6 +127,7 @@ impl Around {
                 .filter(|member| member.is_me)
                 .map(|member| member.id)
                 .collect(),
+            taken: crate::github::people::holders(conn)?.into_keys().collect(),
             today: date_of(today),
             in_a_week: date_of(today + 6),
         })
@@ -166,7 +169,7 @@ impl TaskFilter {
             && any(&self.due, |window| is_due(task, *window, around))
             && any(&self.people, |person| match &task.assignee_id {
                 Some(id) => person == id || person == ME && around.me.contains(id),
-                None => person.is_empty(),
+                None => person.is_empty() && !around.taken.contains(&task.id),
             })
             && (!self.blocked || around.blocked.contains(&task.id))
             && self.has_words(task, key)

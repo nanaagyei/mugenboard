@@ -45,11 +45,12 @@ def labels(names):
 
 
 def issue(number, title, body, names):
-    return {"number": number, "title": title, "body": body, "labels": labels(names), "state": "open",
+    return {"number": number, "title": title, "body": body, "labels": labels(names), "state": "open", "assignees": [],
             "html_url": f"https://github.com/ama/site/issues/{number}", "updated_at": now()}
 
 
 issues = [issue(at + 1, title, "Details.", [name] if name else []) for at, (title, name) in enumerate(ISSUES)]
+issues[1]["assignees"] = [{"login": "kofi"}]
 
 
 def read(name, fallback):
@@ -96,6 +97,10 @@ class GitHub(BaseHTTPRequestHandler):
             self.answer(404, {"message": "Not Found"})
         elif path == "/repos/ama/site":
             self.answer(200, {"full_name": "ama/site", "private": False, "has_issues": True})
+        elif path == "/repos/ama/handbook":
+            self.answer(200, {"full_name": "ama/handbook", "private": False, "has_issues": True})
+        elif path in ("/repos/ama/handbook/issues", "/repos/ama/handbook/pulls"):
+            self.answer(200, [])
         elif path == "/repos/ama/site/issues" and self.command == "POST":
             made = json.loads(sent)
             issues.append(issue(len(issues) + 1, made["title"], made["body"], made["labels"]))
@@ -107,6 +112,12 @@ class GitHub(BaseHTTPRequestHandler):
             self.answer(200, json.loads(read("pulls.json", "[]")) if first_page else [])
         elif path.endswith("/reviews"):
             self.answer(200, [])
+        elif path.endswith("/assignees"):
+            found, named = issues[int(path.split("/")[-2]) - 1], json.loads(sent)["assignees"]
+            kept = [one for one in found["assignees"] if one["login"] not in named]
+            found["assignees"] = kept + [{"login": name} for name in named] if self.command == "POST" else kept
+            found["updated_at"] = now()
+            self.answer(201 if self.command == "POST" else 200, found)
         elif path.startswith("/repos/ama/site/issues/"):
             found = issues[int(path.rsplit("/", 1)[1]) - 1]
             if self.command == "PATCH":
@@ -117,7 +128,7 @@ class GitHub(BaseHTTPRequestHandler):
         else:
             self.answer(404, {"message": "Not Found"})
 
-    do_GET = do_POST = do_PATCH = handle_call
+    do_GET = do_POST = do_PATCH = do_DELETE = handle_call
 
 
 if __name__ == "__main__":

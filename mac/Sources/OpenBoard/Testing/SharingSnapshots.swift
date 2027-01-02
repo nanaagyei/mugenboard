@@ -57,6 +57,7 @@ extension SnapshotRunner {
         let address = SharePlace(address: "git@example.org:ama/board.git")
 
         let sheets: [(String, SharingSheet)] = [
+            ("guide", .guide),
             ("choose", .share(project)),
             ("choose-relay", .share(project, place: SharePlace(address: "https://relay.example.org", password: ""))),
             ("checking", .share(project, at: .checking(address))),

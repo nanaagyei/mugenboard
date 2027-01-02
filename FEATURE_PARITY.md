@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (179 feature rows; a cell's first
+Counts generated mechanically from the tables below (185 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 153 | 12 | 14 | 179 |
-| Windows | 150 | 22 | 7 | 179 |
-| Linux | 89 | 55 | 35 | 179 |
+| macOS | 159 | 12 | 14 | 185 |
+| Windows | 156 | 23 | 6 | 185 |
+| Linux | 95 | 55 | 35 | 185 |
 
 Headline gaps:
 
@@ -38,7 +38,7 @@ Headline gaps:
   display options (layout, backlog, density, swimlanes, done window, card fields/style)
   are still one global setting; Windows keeps them per project.
 - **Windows** matches macOS on everyday features, connectors, GitHub, agents, and shared
-  projects. Its notes don't draw diagrams and tables yet.
+  projects. Its notes draw diagrams and tables in the preview only.
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
@@ -135,10 +135,11 @@ Headline gaps:
 | Block/inline subset (headings, lists, quotes, rules, bold, italic, strike, code, links) | ✅ | ✅ | ◐ h4–h6 render at h3 size; no nested inline marks; `__bold__` renders as italic; rules dimmed, not drawn (`***`/`___` unsupported); list markers and `[ ]` not redrawn |
 | Clickable checklist toggle | ❌ drawn glyphs; complete by editing text | ◐ works in preview surface only | ✅ click the marker in the task panel or new-item editor |
 | Clickable links | ◐ `[text](url)` links in the editor, http/https/mailto only; bare web addresses aren't links | ◐ preview surface only; http/https/mailto only; notes Link uses an inline field (Ctrl+Shift+K) | ✅ Ctrl+click Markdown links and bare web addresses in the editor (HTTP and HTTPS only) |
-| Note images | ✅ drawn in the editor from local `attachments/` files; paste, or Insert › Image…; click the button to open the file | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; web and `file://` sources are not loaded | ◐ drawn in the editor from local `attachments/` files; Insert › Image…; no paste from the clipboard |
-| Diagrams (Mermaid flowchart, sequence) and tables drawn in notes | ✅ in place of their text, below it while the caret is in it; opens larger in a popover | ❌ shows the text | ✅ in place of their text, below it while the caret is in it; opens larger in a window |
+| Note images | ✅ drawn in the editor from local `attachments/` files; paste, or Insert › Image…; click the button to open the file | ◐ preview only local `attachments/` files, including mid-line and list images; click opens the file; Image button calls `AddAttachment`; `file://` sources are not loaded | ◐ drawn in the editor from local `attachments/` files; Insert › Image…; no paste from the clipboard |
+| Images from the web in notes, in Markdown or the `<img>` tags GitHub writes, with a switch in Settings | ✅ in the editor and comments | ✅ in the preview | ✅ in the editor and comments |
+| Diagrams (Mermaid flowchart, sequence) and tables drawn in notes | ✅ in place of their text, below it while the caret is in it; opens larger in a popover | ◐ in the preview; not beside the text being edited, and no larger view | ✅ in place of their text, below it while the caret is in it; opens larger in a window |
 | Insert menu for code, diagrams, tables, lists | ✅ beside the notes, and Task › Insert in Notes (⌃⌥⌘C, F, Q, T, X, L, H, U) | ◐ Link and Image buttons only | ✅ beside the notes (Ctrl+Alt+C, F, Q, T, X, L, H, U) |
-| Fenced code panel + language label + copy button | ✅ one rounded panel per fence | ◐ panel + copy in preview; no panel/copy in edit mode | ◐ shaded editable blocks, language in opening fence, Copy code at cursor (Ctrl+Shift+C) |
+| Fenced code panel + language label + copy button | ✅ one rounded panel per fence | ◐ panel + copy in preview; no panel/copy in edit mode | ◐ shaded editable blocks, only the language shows of the fences while the caret is elsewhere, Copy code at cursor (Ctrl+Shift+C) |
 | Syntax highlighting in fences | ✅ 14 grammars, 41 fence aliases | ✅ same 14 grammars, 44 fence aliases | ◐ line-based tokens for 14 language groups (41 aliases), no multiline syntax state |
 | ⌘B / ⌘I wrap selection | ✅ (⌘B bold, ⌘I italic) | ✅ Ctrl+B/I | ◐ Ctrl+B/I, toggles off when the selection includes the marks; does nothing without a selection (macOS/Windows insert an empty pair) |
 | Editor grows with text then scrolls | ✅ between min/max heights; in the panel down to its bottom | ◐ grows in the panel, down to its bottom at least; capped with scroll in sheet | ◐ panel: fills the remaining height and scrolls; new-item dialog grows uncapped |
@@ -202,7 +203,11 @@ Headline gaps:
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy |
 | Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ✅ Project Settings › GitHub, Ctrl+Alt+G: search, tick issues, filter by label | ✅ Project Settings › GitHub: search, tick issues, filter by label |
+| Make a project of a GitHub repository | ✅ Add from GitHub… in the empty states, File menu, ⌥⇧⌘N, ⌘K | ✅ Add from GitHub… on the welcome screen, in the empty states, File menu, Ctrl+Alt+Shift+N, Ctrl+K | ✅ Add from GitHub… in the empty states, Ctrl+K |
 | Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ✅ once a minute while the app is open, Sync with GitHub Now Ctrl+Alt+Y, Create GitHub Issue Ctrl+Alt+U, a notice on the board when it fails | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
+| New GitHub issues become items by themselves | ✅ asked when linking, with how many come in; a switch in Project Settings | ✅ same | ✅ same, the switch in the project's GitHub window |
+| Who has an issue on GitHub | ✅ `@name` on cards, rows, and in the task panel; taking an item assigns you there and asks before you join someone | ✅ same | ✅ same |
+| Own title and notes kept off GitHub | ✅ a switch per project; Send to GitHub… or Use GitHub's in the task panel | ✅ same | ✅ same |
 | Start Work (a branch in its own folder) | ◐ ⌃⌘B or the task panel; removing the folder is CLI only (`mugen remove-folder`) | ◐ Ctrl+Alt+B or the task panel; not for repositories inside WSL; removing the folder is CLI only (`mugen remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
 | Pull request state on a task, Done when it merges | ✅ on cards and in the task panel | ✅ on cards and list rows, and in the task panel | ✅ on cards and in the task panel |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |
@@ -230,6 +235,7 @@ Headline gaps:
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
 | Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ✅ Share Project Ctrl+Shift+S, Ctrl+K; invite, let in, remove, owners, and leave in People | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
 | Share a project through a relay of your own, without a Git repository | ✅ Share Project, Relay; changes arrive within seconds | ✅ same | ✅ same |
+| Step-by-step guide to sharing a board | ✅ File › Sharing Guide, ⌘K, and from Share, Invite, and Join | ✅ Help › Sharing Guide, Ctrl+K, and from Share, Invite, and Join | ✅ Ctrl+K, and from Share, Invite, and Join |
 | Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ✅ Ctrl+Alt+J, Ctrl+K; Windows opens the links with Mugen, which Settings › General turns off | ✅ Ctrl+K |
 | Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ✅ header, sidebar, People; syncs by itself, or Ctrl+Alt+S | ✅ header, sidebar, People; syncs by itself, or Sync Now |
 | Attached files in a shared project | ✅ up to 10 MB each; the row says when one is on its way, waits to be sent, or isn't shared | ✅ same | ✅ same |

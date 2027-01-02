@@ -66,15 +66,22 @@ public sealed partial class AppModel
 
     /// Whether a project has anyone to tell apart. One person's board shows nothing about people.
     public bool ShowsPeople(string projectId) =>
-        PeopleIn(projectId).Count > 1 || TasksFor(projectId).Any(task => task.AssigneeId is not null);
+        PeopleIn(projectId).Count > 1
+        || TasksFor(projectId).Any(task => task.AssigneeId is not null || GitHubOf(task) is { People.Count: > 0 });
 
     public bool IsMine(TaskItem task) => AssigneeOf(task) is { IsMe: true };
 
     public void Assign(TaskItem task, string? memberId)
     {
         if (task.AssigneeId == memberId) return;
+        if (People.Any(member => member.Id == memberId && member.IsMe))
+        {
+            AssignToMe(task);
+            return;
+        }
         Attempt(() => { Store.SetAssignee(task.Id, memberId); });
         ReloadTasks();
+        TellGitHub(task);
     }
 
     /// Who a new item goes to while the board shows one person's items.
@@ -93,8 +100,7 @@ public sealed partial class AppModel
             TaskWaitingForName = task;
             return;
         }
-        Attempt(() => { Store.AssignToMe(task.Id); });
-        ReloadTasks();
+        Take(task, join: false);
     }
 
     /// Saves the name the others see. Returns what is wrong with it, or nothing once it's saved.

@@ -33,8 +33,8 @@ There is no account and no Mugen server: a board is a file you own.
 - **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
 - **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window in
   all three apps, and `mugen quick` in the command.
-- **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
-  diagrams, tables, and images right in the note.
+- **Notes in Markdown**, formatted as you type, with flowcharts, sequence diagrams, tables, and images
+  drawn right in the note, also images on GitHub or elsewhere on the web.
 - **Saved views** keep a filter under a name in the sidebar, for one project or all of them.
 - **Reminders** each morning for what is due, or for a single item at a time you pick.
 - **Repeating items** come back every day, week, or month, or some days after you finish them.
@@ -61,8 +61,12 @@ There is no account and no Mugen server: a board is a file you own.
 
 <img src="site/shared/shots/mugen-github.webp" alt="Mugen on Windows: an open item shows its GitHub issue, its pull request, its branch, and a button to start an agent." width="720">
 
-- **Issues** come onto the board as items, and the two stay in step: title, notes, labels, open or
-  closed.
+- **Issues** come onto the board as items, new ones by themselves if you like, and the two stay in step:
+  title, notes, labels, open or closed.
+- **Start from a repository**: **Add from GitHub…** makes a project of it, with its issues on the board.
+- **See who has an issue** on its card, and take one that nobody has: GitHub then shows you on it.
+- **Someone else's repository** works too. Use the sign-in of GitHub's [`gh`](https://cli.github.com) command,
+  or ask the owner to install Mugen's GitHub app.
 - **Start Work** makes the branch from the card. The card then shows the state of its pull
   request, and moves to Done once the branch is merged.
 - **Commits**: tie an item to a commit in your local repository, with its exact time.
@@ -76,6 +80,7 @@ There is no account and no Mugen server: a board is a file you own.
 - **Assign items, comment, and mention** people with `@`. The Inbox shows what is for you, and the Activity
   page what changed since you last looked.
 - A board you use alone shows none of this.
+- New to it? [Share your board with your team](#share-your-board-with-your-team) goes step by step.
 
 > [!WARNING]
 > No security specialist has reviewed the encryption yet. Don't share anything that would do harm if it
@@ -108,6 +113,69 @@ To look around with something on the board, import
 
 **Updates:** Mugen asks once whether it may look for new versions, and tells you when one is out. You
 download and install it yourself, and your data stays where it is.
+
+## Share your board with your team
+
+Mugen shows these steps too: **Sharing Guide** in the **File** menu on a Mac, in the **Help** menu on Windows, and in
+the search (Ctrl+K) on Linux.
+
+From download to a board you all work on. One person, the **owner**, has the board; everyone else joins it.
+
+**Everyone, before you start**
+
+1. Make sure you have the latest version of Mugen: [download it](#install) and install it. All of you need the
+   same version.
+2. Install [Git](https://git-scm.com/downloads) if `git --version` in a terminal doesn't answer.
+3. Sign Git in to GitHub. The simplest way is GitHub's [`gh`](https://cli.github.com) command:
+   run `gh auth login`, then `gh auth setup-git`.
+
+**The owner, once**
+
+4. Make a **new, empty, private** repository on GitHub, for example `team-board`, without a README.
+   Don't use the repository of your code: this one only carries the board, encrypted.
+5. Open the board in Mugen, open the project's menu (**⋯**, or right-click its icon), and choose
+   **Share Project…**.
+6. Choose **Git Repository**, enter your name as the others will see it, paste the address of the new
+   repository, and click **Continue**.
+7. Read what will be shared and click **Share Project**.
+
+**The owner, for each teammate**
+
+8. On GitHub, open the new repository › **Settings** › **Collaborators** › **Add people**, and add them.
+   They have to accept GitHub's invitation first.
+9. In Mugen, open the project's **People**, click **Invite Someone…**, and then **Copy Link**.
+10. Send them the link. It is for one person, works once, and ends after 7 days.
+
+**Each teammate**
+
+11. Accept GitHub's invitation to the repository. It comes by email.
+12. Open the link. If nothing opens, choose **Join a Shared Project…** in Mugen and paste it. That is in the
+    **File** menu on a Mac and on Windows, and in the search (Ctrl+K) on Linux.
+13. Enter your name and click **Ask to Join**. Mugen shows a code.
+14. Tell the owner the code by phone or in person, not in the chat the link came through.
+
+**The owner again**
+
+15. Open **People**. The teammate is listed there as asking to join. Click **Let In…**, compare the code with
+    the one they read to you, and let them in.
+
+The board appears on their computer soon after. From then on everyone's changes arrive by themselves, about once
+a minute while Mugen is open.
+
+**If the board also follows a repository on GitHub**
+
+- For now only **one** of you links the board to the repository with the code. If two do, each issue
+  comes in twice.
+- The others see the issues as items and can work on them. What they change reaches GitHub through the computer
+  of the one who linked it, while Mugen is open there.
+
+**If something doesn't work**
+
+| What you see | What helps |
+| --- | --- |
+| The repository can't be reached | Run `git ls-remote ADDRESS` in a terminal. If that fails too, Git isn't signed in (step 3) or GitHub's invitation wasn't accepted (step 11). |
+| The link doesn't work any more | It was used or is older than 7 days. Ask the owner for a new one. |
+| The project doesn't appear after joining | The owner has to click **Let In…** (step 15), with Mugen open on both computers. |
 
 ## The `mugen` command
 
@@ -162,7 +230,7 @@ Everything is in one SQLite file, with attachments in a folder beside it:
 | Linux | `~/.local/share/Mugen/Mugen.sqlite` |
 
 Mugen makes a backup every day, and exports everything or one project as JSON. It has no telemetry. It goes
-online only for what you turn on:
+online only for what you turn on, and for images in your notes that are on the web:
 
 | When you | It talks to |
 | --- | --- |
@@ -171,6 +239,7 @@ online only for what you turn on:
 | allow update checks | GitHub, once a day, with nothing about you |
 | use a planning helper | the AI provider you chose, with what the helper needs from your board |
 | turn on a connector | whatever that connector is for |
+| open notes with an image from the web | the site the image is on, which can see your internet address. Settings turns this off |
 
 An agent you start is a program of its own and uses the network the way it always does.
 

@@ -30,6 +30,7 @@ enum SharingSheet: Identifiable {
     case joining(String)
     case leave(Project)
     case both(TaskItem, SharingClash)
+    case guide
 
     var id: String {
         switch self {
@@ -40,6 +41,7 @@ enum SharingSheet: Identifiable {
         case .joining(let number): "joining-\(number)"
         case .leave(let project): "leave-\(project.id)"
         case .both(let task, let clash): "both-\(task.id)-\(clash.field)"
+        case .guide: "guide"
         }
     }
 }

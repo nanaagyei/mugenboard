@@ -52,8 +52,13 @@ struct AppCommands: Commands {
             Button("New Project…") { model?.beginNewProject() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(model == nil)
+            Button("Add from GitHub…") { model?.addFromGitHub() }
+                .keyboardShortcut("n", modifiers: [.command, .option, .shift])
+                .disabled(model == nil)
             Button("Join a Shared Project…") { model?.sharingSheet = .join(link: "") }
                 .keyboardShortcut("j", modifiers: [.command, .option])
+                .disabled(model == nil)
+            Button("Sharing Guide") { model?.sharingSheet = .guide }
                 .disabled(model == nil)
         }
 

@@ -161,7 +161,7 @@ private struct CommentRow: View {
                         .accessibilityLabel("Edit or delete this comment")
                     }
                 }
-                MarkdownEditor(text: .constant(comment.text), isEditable: false, imagePath: model.noteImagePath, mentions: comment.mentions)
+                MarkdownEditor(text: .constant(comment.text), isEditable: false, images: model.noteImages, mentions: comment.mentions)
             }
         }
     }

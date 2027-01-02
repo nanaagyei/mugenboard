@@ -27,7 +27,7 @@ struct MarkdownEditor: NSViewRepresentable {
     /// Read-only text can be selected and copied, and always shows formatted.
     var isEditable = true
     /// Where the file of an image in the notes is, by the name it is stored under.
-    var imagePath: (String) -> String? = { _ in nil }
+    var images = NoteImageSource()
     var handle: MarkdownHandle?
     /// The "@Name"s that stand out, in a comment.
     var mentions: [String] = []
@@ -102,6 +102,7 @@ struct MarkdownEditor: NSViewRepresentable {
         /// The pictures in the text, and the width they were last fitted to.
         private var found: [NotePicture] = []
         private var pictureWidth: CGFloat = 0
+        private var isLooking = false
 
         init(_ parent: MarkdownEditor) { self.parent = parent }
 
@@ -191,7 +192,6 @@ struct MarkdownEditor: NSViewRepresentable {
 
         /// Finds the pictures, hides the text of those that stand in its place, and keeps their room free.
         private func placePictures(in storage: NSTextStorage, width: CGFloat) -> [ShownPicture] {
-            let text = storage.string as NSString
             found = notePictures(notes: storage.string)
             pictureWidth = width
             guard !found.isEmpty, width > 40 else { return [] }
@@ -202,36 +202,73 @@ struct MarkdownEditor: NSViewRepresentable {
                 lines.append(NSRange(location: start, length: line.utf16.count))
                 start += line.utf16.count + 1
             }
-            return found.compactMap { picture in
-                let first = Int(picture.firstLine), last = Int(picture.lastLine)
-                guard first <= last, last < lines.count else { return nil }
+            var all: [ShownPicture] = []
+            var index = 0
+            while index < found.count {
+                let first = Int(found[index].firstLine), last = Int(found[index].lastLine)
+                // Several images on one line stand below each other, all in place of it or all below it.
+                let same = found[index...].prefix { Int($0.firstLine) == first }
+                index += same.count
+                guard first <= last, last < lines.count else { continue }
                 let range = NSUnionRange(lines[first], lines[last])
                 let isEdited = activeRange.map { NSIntersectionRange($0, range).length > 0 } ?? false
-                let isProblem = if case .problem = picture.content { true } else { false }
-                let isBelow = isEdited || isProblem
-                guard let shown = ShownPicture(
-                    picture, line: lines[isBelow ? last : first], isBelow: isBelow, width: width, imagePath: parent.imagePath)
-                else { return nil }
-                if isBelow {
-                    let old = storage.attribute(.paragraphStyle, at: shown.line.location, effectiveRange: nil) as? NSParagraphStyle
-                    let style = (old ?? .default).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-                    style.paragraphSpacing = shown.room
-                    storage.addAttribute(.paragraphStyle, value: style, range: text.paragraphRange(for: shown.line))
-                    return shown
+                var shown = same.compactMap { picture in
+                    let isProblem = if case .problem = picture.content { true } else { false }
+                    return ShownPicture(
+                        picture, line: lines[first], isBelow: isEdited || isProblem || picture.keepsText, width: width, images: parent.images)
                 }
-                for key: NSAttributedString.Key in [.markdownCodeBlock, .markdownInlineCode, .markdownSymbol, .link, .strikethroughStyle] {
-                    storage.removeAttribute(key, range: range)
+                let isBelow = shown.contains { $0.isBelow }
+                var room: CGFloat = 0
+                for at in shown.indices {
+                    shown[at].isBelow = isBelow
+                    shown[at].line = lines[isBelow ? last : first]
+                    shown[at].above = room
+                    room += shown[at].room
                 }
-                for index in first...last {
-                    let style = NSMutableParagraphStyle()
-                    style.minimumLineHeight = index == first ? shown.room : 0.1
-                    style.maximumLineHeight = style.minimumLineHeight
-                    let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 1), .paragraphStyle: style]
-                    storage.addAttributes(attributes, range: text.paragraphRange(for: lines[index]))
-                    // Not the newline: without it there would be no next line.
-                    storage.addAttribute(.markdownHidden, value: true, range: lines[index])
+                if !shown.isEmpty {
+                    keepRoom(room, isBelow: isBelow, for: first...last, lines: lines, in: storage)
                 }
-                return shown
+                all += shown
+            }
+            if all.contains(where: \.isLoading) { lookAgain() }
+            return all
+        }
+
+        /// Leaves room below the last of the lines, or in place of all of them, which are then hidden.
+        private func keepRoom(_ room: CGFloat, isBelow: Bool, for shown: ClosedRange<Int>, lines: [NSRange], in storage: NSTextStorage) {
+            let text = storage.string as NSString
+            if isBelow {
+                let line = lines[shown.upperBound]
+                let old = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle
+                let style = (old ?? .default).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                style.paragraphSpacing = room
+                storage.addAttribute(.paragraphStyle, value: style, range: text.paragraphRange(for: line))
+                return
+            }
+            let range = NSUnionRange(lines[shown.lowerBound], lines[shown.upperBound])
+            for key: NSAttributedString.Key in [.markdownCodeBlock, .markdownInlineCode, .markdownSymbol, .link, .strikethroughStyle] {
+                storage.removeAttribute(key, range: range)
+            }
+            for index in shown {
+                let style = NSMutableParagraphStyle()
+                style.minimumLineHeight = index == shown.lowerBound ? room : 0.1
+                style.maximumLineHeight = style.minimumLineHeight
+                let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 1), .paragraphStyle: style]
+                storage.addAttributes(attributes, range: text.paragraphRange(for: lines[index]))
+                // Not the newline: without it there would be no next line.
+                storage.addAttribute(.markdownHidden, value: true, range: lines[index])
+            }
+        }
+
+        /// An image is on its way: styles again in a moment, as long as the editor is there.
+        private func lookAgain() {
+            guard !isLooking else { return }
+            isLooking = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard let self else { return }
+                self.isLooking = false
+                if self.view != nil { self.restyle() }
             }
         }
 
@@ -434,7 +471,7 @@ final class MarkdownTextView: NSTextView {
             ? layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).maxY
             : layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
         let origin = textContainerOrigin
-        return NSRect(origin: NSPoint(x: origin.x, y: origin.y + top + ShownPicture.gap), size: picture.size)
+        return NSRect(origin: NSPoint(x: origin.x, y: origin.y + top + picture.above + ShownPicture.gap), size: picture.size)
     }
 
     /// How far down the pictures reach: the text view stays at least this tall.

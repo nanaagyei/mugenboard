@@ -5,6 +5,23 @@ namespace OpenBoard.Core.Tests;
 
 public class PeopleTests
 {
+    [Fact]
+    public void TheGuideCountsItsSteps()
+    {
+        using var temp = new TempStore();
+        var guide = temp.Model().Sharing.Guide;
+        Assert.NotEmpty(guide.About);
+        Assert.NotEmpty(guide.Notes);
+        var next = 1;
+        foreach (var part in guide.Parts)
+        {
+            Assert.Equal(next, part.First);
+            Assert.NotEmpty(part.Steps);
+            next += part.Steps.Count;
+        }
+        Assert.Equal(16, next);
+    }
+
     /// What the People window asks before anything is shared.
     [Fact]
     public void APrivateProjectHasNoSharing()

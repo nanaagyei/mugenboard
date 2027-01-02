@@ -12,7 +12,7 @@ use gtk::{gio, glib};
 use gtk4 as gtk;
 use openboard_core::github::app::{explain_github_problem, label_names, told};
 use openboard_core::github::import::{self, INSTALL, Issue, Preview, Repository};
-use openboard_core::github::{Account, DeviceCode, GitHub, Poll, SignIn, sync};
+use openboard_core::github::{Account, DeviceCode, GitHub, Poll, SignIn, people, sync};
 use openboard_core::{CoreError, Project, ProjectStore, TaskItem, worktree};
 
 use super::{ask, modal};
@@ -120,6 +120,29 @@ fn problem(window: &gtk::Window, message: &str) -> gtk::Box {
     slot
 }
 
+/// Syncs an item's project right away, so GitHub hears who has it now and not within a minute. What goes
+/// wrong shows with the item and the project.
+pub(crate) fn tell_soon(app: &A, task: &str) {
+    let is_tied = app.st.borrow().issues.contains_key(task);
+    let (a, id) = (app.clone(), task.to_string());
+    if !is_tied {
+        return;
+    }
+    work(
+        app,
+        move |github, store| {
+            let task = store.task(id.clone())?.ok_or(CoreError::NotFound { id })?;
+            let project = store.projects(false)?.into_iter().find(|project| project.id == task.project_id);
+            project.map_or(Ok(()), |project| github.sync(store, &project, false).map(drop))
+        },
+        move |_| a.refresh(),
+    );
+}
+
+/// What each sign-in sees, since only one of them reaches someone else's repository by itself.
+const GH_SEES: &str = "Working in someone else’s repository? gh’s sign-in sees every repository you can open. Mugen’s \
+                       own sees those whose owner installed its GitHub app.";
+
 // ---- signing in ----
 
 /// The Connect GitHub window. `done` runs once someone is signed in.
@@ -201,6 +224,11 @@ impl Connect {
         let left = waiting("Waiting for you to enter it…");
         left.set_halign(gtk::Align::Center);
         self.slot.append(&left);
+        self.slot.append(&ui::wrapped(GH_SEES, "dim small", WIDE));
+        let this = self.clone();
+        let gh = ui::text_button("Use gh’s Sign-In", "pill", move || this.use_gh());
+        gh.set_halign(gtk::Align::Start);
+        self.slot.append(&gh);
         let deadline = glib::monotonic_time() + code.expires_in as i64 * 1_000_000;
         self.wait(code.clone(), round, code.interval, deadline);
     }
@@ -351,7 +379,8 @@ fn fill_account(app: &A, window: &gtk::Window, slot: &gtk::Box) {
 /// The GitHub window of a project: choosing its repository, then its sync, import, and Unlink.
 struct Link {
     app: A,
-    project: Project,
+    /// Nothing while a project is still to be made, of the repository that is chosen.
+    project: RefCell<Option<Project>>,
     window: gtk::Window,
     slot: gtk::Box,
 }
@@ -364,7 +393,18 @@ pub(crate) fn repository(app: &A, parent: Option<&gtk::Window>, project: &Projec
     let slot = ui::vbox(12);
     body.append(&slot);
     clear_on_close(&window, &slot);
-    Rc::new(Link { app: app.clone(), project: project.clone(), window: window.clone(), slot }).show();
+    Rc::new(Link { app: app.clone(), project: RefCell::new(Some(project.clone())), window: window.clone(), slot })
+        .show();
+    window.present();
+}
+
+/// Makes a project of a repository: connect, choose it, then its issues.
+pub(crate) fn add_project(app: &A) {
+    let (window, body) = modal(app, "Add from GitHub", 460);
+    let slot = ui::vbox(12);
+    body.append(&slot);
+    clear_on_close(&window, &slot);
+    Rc::new(Link { app: app.clone(), project: RefCell::new(None), window: window.clone(), slot }).show();
     window.present();
 }
 
@@ -372,8 +412,14 @@ pub(crate) fn repository(app: &A, parent: Option<&gtk::Window>, project: &Projec
 type Choices = Option<(Account, Vec<Repository>)>;
 
 impl Link {
+    /// Only for the steps after a repository was chosen: from then on there is one.
+    fn project(&self) -> Project {
+        self.project.borrow().clone().expect("a repository is chosen before its project is used")
+    }
+
     fn show(self: &Rc<Self>) {
-        match self.app.store.github_repository(&self.project.id) {
+        let Some(project) = self.project.borrow().clone() else { return self.load() };
+        match self.app.store.github_repository(&project.id) {
             Ok(Some(name)) => self.linked(&name, None),
             Ok(None) => self.load(),
             Err(error) => self.failed(&error.to_string()),
@@ -410,7 +456,7 @@ impl Link {
                 _ if !is_open(&this.window) => {}
                 Ok(None) => this.signed_out(),
                 Ok(Some((account, found))) if found.is_empty() => this.nothing(&account),
-                Ok(Some((_, found))) => this.choose(found),
+                Ok(Some((account, found))) => this.choose(found, account.sign_in),
                 Err(error) => this.failed(&error),
             },
         );
@@ -418,11 +464,12 @@ impl Link {
 
     fn signed_out(self: &Rc<Self>) {
         ui::clear(&self.slot);
-        self.slot.append(&ui::wrapped(
-            "Link this project to a repository to import its issues and keep both sides the same.",
-            "",
-            WIDE,
-        ));
+        let what = if self.project.borrow().is_some() {
+            "Link this project to a repository to import its issues and keep both sides the same."
+        } else {
+            "Make a project of a repository, with its issues as work items, and keep both sides the same."
+        };
+        self.slot.append(&ui::wrapped(what, "", WIDE));
         self.slot.append(&ui::wrapped("Connect GitHub first. It takes a minute.", "dim", WIDE));
         let this = self.clone();
         self.slot.append(&actions(vec![ui::text_button("Connect GitHub…", "pill primary", move || this.connect())]));
@@ -447,7 +494,7 @@ impl Link {
         self.slot.append(&actions(vec![again, give_access(&self.window, "pill primary")]));
     }
 
-    fn choose(self: &Rc<Self>, found: Vec<Repository>) {
+    fn choose(self: &Rc<Self>, found: Vec<Repository>, sign_in: SignIn) {
         ui::clear(&self.slot);
         self.slot.append(&ui::lbl("Choose a repository", "strong"));
         let search = gtk::Entry::new();
@@ -491,35 +538,121 @@ impl Link {
         });
         fill("");
         search.connect_changed(move |search| fill(&search.text()));
-        let foot = ui::hbox(8);
-        let missing = ui::lbl("Is one missing?", "dim small");
-        foot.append(&missing);
-        foot.append(&give_access(&self.window, "pill"));
-        self.slot.append(&foot);
+        // gh's sign-in has no list of chosen repositories: there is nothing to add to it.
+        if sign_in == SignIn::App {
+            self.missing();
+        }
         search.grab_focus();
+    }
+
+    /// What to do when a repository isn't in the list.
+    fn missing(self: &Rc<Self>) {
+        let text = "Is one missing? Choose it on GitHub if it’s yours. If it’s someone else’s, its owner has to \
+                    install Mugen’s GitHub app, or you use gh’s sign-in, which sees all you can open.";
+        self.slot.append(&ui::wrapped(text, "dim small", WIDE));
+        let foot = ui::hbox(8);
+        foot.append(&give_access(&self.window, "pill"));
+        let clipboard = self.window.clipboard();
+        let copy = gtk::Button::with_label("Copy Link for the Owner");
+        copy.add_css_class("ob-pill");
+        copy.connect_clicked(move |button| {
+            clipboard.set_text(INSTALL);
+            button.set_label("Copied");
+        });
+        foot.append(&copy);
+        self.slot.append(&foot);
+        let this = self.clone();
+        let gh = ui::text_button("Use gh’s Sign-In", "pill", move || this.use_gh());
+        gh.set_halign(gtk::Align::Start);
+        self.slot.append(&gh);
+    }
+
+    fn use_gh(self: &Rc<Self>) {
+        ui::clear(&self.slot);
+        self.slot.append(&waiting("Asking the GitHub command…"));
+        let this = self.clone();
+        work(
+            &self.app,
+            |github, _| github.sign_in_with_gh(),
+            move |answer| match answer {
+                _ if !is_open(&this.window) => {}
+                Ok(_) => this.load(),
+                Err(error) => this.failed(&error),
+            },
+        );
+    }
+
+    /// Which issues come onto the board: every open one from now on, or some chosen by hand.
+    fn bring_in(self: &Rc<Self>) {
+        ui::clear(&self.slot);
+        self.slot.append(&waiting("Looking at the open issues…"));
+        let (this, project) = (self.clone(), self.project());
+        work(
+            &self.app,
+            move |github, store| github.preview(store, &project, &[]),
+            move |answer| match answer {
+                _ if !is_open(&this.window) => {}
+                Ok(preview) => this.which(&preview),
+                Err(error) => this.failed(&error),
+            },
+        );
+    }
+
+    fn which(self: &Rc<Self>, preview: &Preview) {
+        ui::clear(&self.slot);
+        self.slot.append(&ui::lbl("Which issues do you want on the board?", "strong"));
+        let now = preview.issues.len();
+        let text = match now {
+            0 => "No open issue is waiting to come in now. New ones can be added as they’re opened.".to_string(),
+            _ => format!("{} can come in now, and new ones as they’re opened.", open_issues(now)),
+        };
+        self.slot.append(&ui::wrapped(&text, "", WIDE));
+        let about = "Moving a work item to Done closes its issue for everyone. Deleting one here leaves the issue, and \
+                     it doesn’t come back.";
+        self.slot.append(&ui::wrapped(about, "dim small", WIDE));
+        let (later, some, all) = (self.clone(), self.clone(), self.clone());
+        let mut buttons = vec![ui::text_button("Not Now", "pill", move || later.show())];
+        if now > 0 {
+            buttons.push(ui::text_button("Choose Issues…", "pill", move || some.import()));
+        }
+        let title = if now == 0 { "Add New Issues" } else { "Add All of Them" };
+        buttons.push(ui::text_button(title, "pill primary", move || {
+            if all.app.act(people::set_adds_new(&all.app.store, &all.project().id, true)).is_some() {
+                all.sync();
+            }
+        }));
+        self.slot.append(&actions(buttons));
     }
 
     fn link(self: &Rc<Self>, name: &str) {
         ui::clear(&self.slot);
         self.slot.append(&waiting(&format!("Linking {name}…")));
-        let (this, project, name) = (self.clone(), self.project.clone(), name.to_string());
+        let (this, project, name) = (self.clone(), self.project.borrow().clone(), name.to_string());
         work(
             &self.app,
-            move |github, store| github.link(store, &project, &name),
+            move |github, store| match project {
+                Some(project) => github.link(store, &project, &name).map(|_| project),
+                None => github.add_project(store, &name),
+            },
             move |answer| match answer {
-                _ if !is_open(&this.window) => this.app.refresh(),
-                Ok(repository) => {
+                Ok(project) => {
+                    let is_new = this.project.borrow_mut().replace(project.clone()).is_none();
+                    if is_new {
+                        this.app.open_project(&project.id);
+                    }
                     this.app.refresh();
-                    this.linked(&repository.name, None);
-                    this.import();
+                    if is_open(&this.window) {
+                        this.bring_in();
+                    }
                 }
+                _ if !is_open(&this.window) => this.app.refresh(),
                 Err(error) => this.failed(&error),
             },
         );
     }
 
     fn import(&self) {
-        choose_issues(&self.app, &self.window, &self.project);
+        choose_issues(&self.app, &self.window, &self.project());
     }
 
     /// `said` is what the last Sync Now has to tell.
@@ -537,8 +670,8 @@ impl Link {
         }));
         self.slot.append(&head);
 
-        let failing = sync::problem(&self.app.store, &self.project.id).unwrap_or_default();
-        let checked = self.app.last_sync(&self.project.id);
+        let failing = sync::problem(&self.app.store, &self.project().id).unwrap_or_default();
+        let checked = self.app.last_sync(&self.project().id);
         if failing.is_empty() {
             let text = match checked {
                 Some(at) => format!("Up to date. Last sync {}.", ui::stamp(at)),
@@ -559,6 +692,43 @@ impl Link {
             self.slot.append(&ui::wrapped(&line, "dim small", WIDE));
         }
 
+        if let Ok(now) = people::choices(&self.app.store, &self.project().id) {
+            let adds = gtk::CheckButton::with_label("Add new issues by themselves");
+            adds.set_active(now.adds_new);
+            let this = self.clone();
+            adds.connect_toggled(move |check| {
+                if check.is_active() {
+                    // Says first how many would come.
+                    this.bring_in();
+                } else {
+                    this.app.act(people::set_adds_new(&this.app.store, &this.project().id, false));
+                }
+            });
+            self.slot.append(&adds);
+            let sends = gtk::CheckButton::with_label("Send edited titles and notes to GitHub");
+            sends.set_active(now.sends_all);
+            sends.set_tooltip_text(Some("Status, labels, and whether you have an issue are always sent."));
+            let this = self.clone();
+            sends.connect_toggled(move |check| {
+                let set =
+                    |this: &Rc<Self>, on| this.app.act(people::set_sends_all(&this.app.store, &this.project().id, on));
+                if !check.is_active() {
+                    set(&this, false);
+                    return;
+                }
+                // What was kept here until now would go too.
+                check.set_active(false);
+                let this = this.clone();
+                let detail = "Titles and notes you edited here replace those of the issues with the next sync. \
+                              Everyone who can see the issues will see them.";
+                ask(&this.window.clone(), "Send edited titles and notes to GitHub?", detail, "Send", move || {
+                    set(&this, true);
+                    this.show();
+                });
+            });
+            self.slot.append(&sends);
+        }
+
         let (unlink, import, sync) = (self.clone(), self.clone(), self.clone());
         self.slot.append(&actions(vec![
             ui::text_button("Unlink…", "pill", move || unlink.unlink()),
@@ -570,13 +740,13 @@ impl Link {
     fn sync(self: &Rc<Self>) {
         ui::clear(&self.slot);
         self.slot.append(&waiting("Syncing with GitHub…"));
-        let (this, project) = (self.clone(), self.project.clone());
+        let (this, project) = (self.clone(), self.project());
         work(
             &self.app,
             move |github, store| github.sync(store, &project, true),
             move |answer| {
                 let said = answer.ok().map(|report| {
-                    this.app.synced.borrow_mut().insert(this.project.id.clone(), glib::real_time() / 1000);
+                    this.app.synced.borrow_mut().insert(this.project().id, glib::real_time() / 1000);
                     told(&report)
                 });
                 this.app.refresh();
@@ -584,7 +754,7 @@ impl Link {
                     return;
                 }
                 // What failed is kept with the project, so it is there the next time too.
-                match this.app.store.github_repository(&this.project.id) {
+                match this.app.store.github_repository(&this.project().id) {
                     Ok(Some(name)) => this.linked(&name, said),
                     _ => this.show(),
                 }
@@ -600,8 +770,8 @@ impl Link {
             "Work items and issues stop following each other. Nothing is deleted, here or on GitHub.",
             "Unlink",
             move || {
-                if this.app.act(this.app.store.set_github_repository(&this.project.id, None)).is_some() {
-                    this.app.synced.borrow_mut().remove(&this.project.id);
+                if this.app.act(this.app.store.set_github_repository(&this.project().id, None)).is_some() {
+                    this.app.synced.borrow_mut().remove(&this.project().id);
                     this.show();
                 }
             },
@@ -636,6 +806,10 @@ fn choose_issues(app: &A, parent: &gtk::Window, project: &Project) {
     });
     this.load();
     window.present();
+}
+
+fn open_issues(count: usize) -> String {
+    if count == 1 { "1 open issue".into() } else { format!("{count} open issues") }
 }
 
 fn count(issues: usize) -> String {
@@ -837,6 +1011,13 @@ fn issue_row(issue: &Issue, skipped: &Rc<RefCell<HashSet<i64>>>, tally: &Rc<dyn 
     title.set_hexpand(true);
     title.set_tooltip_text(Some(&issue.title));
     row.append(&title);
+    if !issue.people.is_empty() {
+        let who: Vec<String> = issue.people.iter().map(|login| format!("@{login}")).collect();
+        let who = ui::lbl(&who.join(", "), "dim small");
+        who.set_max_width_chars(18);
+        who.set_tooltip_text(Some("Who has it on GitHub"));
+        row.append(&who);
+    }
     let labels: Vec<&str> = issue.labels.iter().map(|label| label.name.as_str()).collect();
     let labels = ui::lbl(&labels.join(", "), "dim small");
     labels.set_max_width_chars(20);
@@ -938,7 +1119,16 @@ mod tests {
     fn issue(number: i64, labels: &[&str]) -> Issue {
         let labels = labels.iter().map(|name| Label { name: name.to_string(), color: String::new() }).collect();
         let text = String::new;
-        Issue { number, title: text(), body: text(), labels, url: text(), updated_at: text(), closed: false }
+        Issue {
+            number,
+            title: text(),
+            body: text(),
+            labels,
+            people: Vec::new(),
+            url: text(),
+            updated_at: text(),
+            closed: false,
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::auth::{GitHub, SignIn};
+use super::people;
 use super::sync::{Agreed, in_one_write, label_ids};
 use crate::error::CoreError;
 use crate::model::{Project, TaskItem, TaskKind, TaskStatus};
@@ -31,6 +32,8 @@ pub struct Issue {
     pub title: String,
     pub body: String,
     pub labels: Vec<Label>,
+    /// Who has it, by their names on GitHub.
+    pub people: Vec<String>,
     pub url: String,
     pub updated_at: String,
     pub closed: bool,
@@ -82,6 +85,13 @@ impl Issue {
                 .map(|label| Label { name: text(label, "name").trim().to_string(), color: text(label, "color") })
                 .filter(|label| !label.name.is_empty())
                 .collect(),
+            people: value["assignees"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|person| text(person, "login"))
+                .filter(|login| !login.is_empty())
+                .collect(),
             url: text(value, "html_url"),
             updated_at: text(value, "updated_at"),
             closed: value["state"] == "closed",
@@ -117,6 +127,31 @@ impl GitHub {
 
     /// Ties `project` to a repository, after asking GitHub for it. Returns it as GitHub spells it.
     pub fn link(&self, store: &ProjectStore, project: &Project, name: &str) -> Result<Repository, CoreError> {
+        let found = self.reach(name)?;
+        self.keep_link(store, project, &found)?;
+        Ok(found)
+    }
+
+    /// Makes a project of its own for a repository, named after it, and links the two. Nothing is made
+    /// when the repository can't be reached, or a project here follows it already.
+    pub fn add_project(&self, store: &ProjectStore, name: &str) -> Result<Project, CoreError> {
+        let found = self.reach(name)?;
+        for project in store.projects(false)? {
+            if store.github_repository(&project.id)?.is_some_and(|linked| linked.eq_ignore_ascii_case(&found.name)) {
+                return Err(CoreError::invalid(format!("{} is linked to {} already.", found.name, project.name)));
+            }
+        }
+        let short = found.name.rsplit('/').next().unwrap_or(&found.name);
+        let project = store.create_project(short.into())?;
+        if let Err(error) = self.keep_link(store, &project, &found) {
+            store.delete_project(project.id)?;
+            return Err(error);
+        }
+        Ok(project)
+    }
+
+    /// The repository by this name, when it's there, may be used, and has issues.
+    fn reach(&self, name: &str) -> Result<Repository, CoreError> {
         let name = repository_name(name)?;
         let answer = self.get(&format!("/repos/{name}"))?;
         match answer.status {
@@ -135,8 +170,19 @@ impl GitHub {
         if answer.body["has_issues"].as_bool() == Some(false) {
             return Err(CoreError::invalid(format!("Issues are turned off for {}.", found.name)));
         }
-        store.set_github_repository(&project.id, Some(&found.name))?;
         Ok(found)
+    }
+
+    fn keep_link(&self, store: &ProjectStore, project: &Project, found: &Repository) -> Result<(), CoreError> {
+        let before = store.github_repository(&project.id)?;
+        store.set_github_repository(&project.id, Some(&found.name))?;
+        if !before.is_some_and(|before| before.eq_ignore_ascii_case(&found.name)) {
+            // In someone else's repository, a person's own notes stay here until they say otherwise.
+            let owner = found.name.split('/').next().unwrap_or_default();
+            let is_own = self.account()?.is_some_and(|account| account.login.eq_ignore_ascii_case(owner));
+            people::set_sends_all(store, &project.id, is_own)?;
+        }
+        Ok(())
     }
 
     /// The open issues an import would bring in: all of them, or those with any of `labels`.
@@ -214,10 +260,21 @@ pub fn import(
     repository: &str,
     issues: &[Issue],
 ) -> Result<Vec<TaskItem>, CoreError> {
+    add(store, project, repository, issues, "")
+}
+
+/// `import`, where the signed-in account is known to be `me`.
+pub(super) fn add(
+    store: &ProjectStore,
+    project: &Project,
+    repository: &str,
+    issues: &[Issue],
+    me: &str,
+) -> Result<Vec<TaskItem>, CoreError> {
     if project.archived {
         return Err(CoreError::invalid(format!("{} is archived. Restore it first.", project.key)));
     }
-    in_one_write(store, || create_all(store, project, repository, issues))
+    in_one_write(store, || create_all(store, project, repository, issues, me))
 }
 
 fn create_all(
@@ -225,6 +282,7 @@ fn create_all(
     project: &Project,
     repository: &str,
     issues: &[Issue],
+    me: &str,
 ) -> Result<Vec<TaskItem>, CoreError> {
     let lanes = store.lanes(project.id.clone())?;
     let lane = lanes
@@ -250,6 +308,7 @@ fn create_all(
         }
         store.connect_task(task.id.clone(), CONNECTOR.into(), id, issue.url.clone())?;
         store.set_outside_state(task.id.clone(), CONNECTOR.into(), issue.agreed())?;
+        people::keep(store, &task.id, &issue.people, me)?;
         tasks.push(task);
     }
     if !tasks.is_empty() {
@@ -265,7 +324,7 @@ pub fn outside_id(repository: &str, number: i64) -> String {
     format!("{repository}#{number}")
 }
 
-fn linked(store: &ProjectStore) -> Result<HashSet<String>, CoreError> {
+pub(super) fn linked(store: &ProjectStore) -> Result<HashSet<String>, CoreError> {
     let links = store.outside_links(None, Some(CONNECTOR.into()))?;
     Ok(links.into_iter().map(|link| link.outside_id).collect())
 }

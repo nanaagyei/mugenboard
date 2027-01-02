@@ -625,9 +625,17 @@ public sealed class MarkdownEditor
         var result = MarkdownStyler.Style(text, null);
         var column = new StackPanel { Spacing = 2 };
         var lines = result.Lines;
+        var pictures = PicturesByLine();
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
+            var found = pictures.GetValueOrDefault(index);
+            if (found?[0] is { Content: { Kind: NotePictureKind.Drawing, Drawing: { } drawing } } drawn && drawn.LastLine < lines.Count)
+            {
+                column.Children.Add(NoteDrawing.View(drawing));
+                index = drawn.LastLine;
+                continue;
+            }
             if (line.CodeBlock > 0)
             {
                 var block = line.CodeBlock;
@@ -641,6 +649,10 @@ public sealed class MarkdownEditor
                 }
                 index--;
                 column.Children.Add(CodePanel(result, codeLines, language, result.CodeBlocks.GetValueOrDefault(block, "")));
+                if (found?[0] is { Content: { Kind: NotePictureKind.Problem } problem })
+                {
+                    column.Children.Add(Ui.Text(problem.Message, 12, null, Ui.TextSecondary, wrap: true));
+                }
                 continue;
             }
             if (line.IsRule)
@@ -653,7 +665,19 @@ public sealed class MarkdownEditor
                 column.Children.Add(new Border { Height = 8 });
                 continue;
             }
-            column.Children.Add(LineView(result, line));
+            // An image in Markdown stands where it is written; the tags GitHub writes are told apart by the core.
+            if (found is null || MarkdownStyler.Images(text, line.Start, line.Start + line.Length).Count > 0)
+            {
+                column.Children.Add(LineView(result, line));
+                continue;
+            }
+            if (found[0].KeepsText) column.Children.Add(LineView(result, line));
+            foreach (var picture in found)
+            {
+                var content = picture.Content;
+                var source = content.Kind == NotePictureKind.Image ? $"attachments/{content.Name}" : content.Url;
+                column.Children.Add(ImageView(source, content.Alt, content.Width));
+            }
         }
         preview.IsHitTestVisible = true;
         preview.Tag = "preview";
@@ -663,6 +687,19 @@ public sealed class MarkdownEditor
         else if (preview.Child is ScrollViewer shown) shown.Content = column;
         else preview.Child = Ui.Scroll(column);
         preview.Background = Ui.Transparent;
+    }
+
+    private Dictionary<int, List<NotePicture>> PicturesByLine()
+    {
+        try
+        {
+            return shell.Model.Store.NotePictures(text).GroupBy(picture => picture.FirstLine).ToDictionary(group => group.Key, group => group.ToList());
+        }
+        catch (CoreException)
+        {
+            // The text shows instead.
+            return new();
+        }
     }
 
     private FrameworkElement LineView(MdResult result, MdLine line)
@@ -1146,16 +1183,19 @@ public sealed class MarkdownEditor
         return row;
     }
 
-    private FrameworkElement ImageView(string source, string alt)
+    private FrameworkElement ImageView(string source, string alt, int? width = null)
     {
         var caption = string.IsNullOrWhiteSpace(alt) ? "Image" : alt;
-        if (AttachmentImagePath(source) is not { } path)
+        var isOnWeb = source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || source.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        var path = isOnWeb ? null : AttachmentImagePath(source);
+        if (path is null && !isOnWeb)
         {
             return Ui.Text(caption, 13, null, Ui.TextSecondary, wrap: true);
         }
         var image = new Image
         {
-            MaxHeight = 180,
+            MaxHeight = 420,
+            MaxWidth = width ?? double.PositiveInfinity,
             Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
@@ -1166,16 +1206,52 @@ public sealed class MarkdownEditor
             Margin = new Thickness(0, 4, 0, 4),
             BorderBrush = Ui.CardStroke,
             BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
         }.Tip(caption);
         frame.Tag = "image";
         frame.Tapped += async (_, e) =>
         {
             e.Handled = true;
-            await OpenImageAsync(path);
+            if (path is not null) await OpenImageAsync(path);
         };
         image.ImageFailed += (_, _) => ShowImageCaption(frame, caption);
-        _ = LoadLocalImage(image, frame, path, caption);
+        // Never larger than it is: a small picture stays sharp.
+        image.ImageOpened += (_, _) =>
+        {
+            if (image.Source is BitmapImage { PixelWidth: > 0 } bitmap) image.MaxWidth = Math.Min(image.MaxWidth, bitmap.PixelWidth);
+        };
+        if (path is not null) _ = LoadLocalImage(image, frame, path, caption);
+        else _ = LoadWebImage();
         return frame;
+
+        async Task LoadWebImage()
+        {
+            try
+            {
+                var state = shell.Model.Store.WebImage(source);
+                if (state.Kind == WebImageKind.Loading) ShowImageCaption(frame, "Loading the image…");
+                // A preview that was made anew in the meantime asks for itself.
+                while (state.Kind == WebImageKind.Loading)
+                {
+                    await Task.Delay(300);
+                    if (!frame.IsLoaded) return;
+                    state = shell.Model.Store.WebImage(source);
+                }
+                if (state.Kind != WebImageKind.Ready)
+                {
+                    ShowImageCaption(frame, state.Kind == WebImageKind.Failed ? $"{caption}: the image couldn’t be loaded. {state.Message}" : caption);
+                    return;
+                }
+                path = state.Path;
+                frame.Padding = new Thickness(0);
+                frame.Child = image;
+                await LoadLocalImage(image, frame, path, caption);
+            }
+            catch (Exception error) when (error is CoreException or ObjectDisposedException)
+            {
+                ShowImageCaption(frame, caption);
+            }
+        }
     }
 
     private static async Task OpenImageAsync(string fullPath)

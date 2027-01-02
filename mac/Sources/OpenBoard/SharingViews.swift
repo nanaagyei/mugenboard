@@ -188,6 +188,7 @@ struct SharingSheets: ViewModifier {
             case .joining(let number): JoiningSheet(model: model, number: number)
             case .leave(let project): LeaveSheet(model: model, project: project)
             case .both(let task, let clash): BothSheet(model: model, task: task, clash: clash)
+            case .guide: SharingGuideSheet(model: model)
             }
         }
     }
@@ -272,6 +273,7 @@ private struct ShareProjectSheet: View {
                     if let url = URL(string: Self.newRepository) { NSWorkspace.shared.open(url) }
                 }
             }
+            SharingGuideButton()
             Spacer()
             cancel
             Button("Continue", action: check)
@@ -409,6 +411,7 @@ private struct InviteSheet: View {
                 SharingProgress(text: "Making a link…")
             }
         } buttons: {
+            SharingGuideButton()
             Spacer()
             // People is where they are let in.
             Button("Done") { model.showPeople(of: project) }.keyboardShortcut(.defaultAction)
@@ -529,6 +532,7 @@ private struct JoinSheet: View {
                 .onSubmit(read)
             SharingProblem(text: problem)
         } buttons: {
+            SharingGuideButton()
             Spacer()
             cancel
             Button("Continue", action: read)
@@ -844,5 +848,60 @@ struct SharingFootnote: View {
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Shows the guide over the step it's opened from, which keeps what was typed.
+private struct SharingGuideButton: View {
+    @ViewState private var isShown = false
+
+    var body: some View {
+        Button("Step-by-Step Guide") { isShown = true }
+            .sheet(isPresented: $isShown) { SharingGuideSheet(model: nil) }
+    }
+}
+
+/// How a team comes to work on one board, in the core's words. Opened by itself, it has a `model` and
+/// offers the two ways to start.
+private struct SharingGuideSheet: View {
+    let model: AppModel?
+    private let guide = sharingGuide()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SharingFrame(title: "Share a Board with Your Team", width: 540) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(verbatim: guide.about).wraps()
+                    ForEach(guide.parts, id: \.first) { part in
+                        Text(verbatim: part.title).font(.headline).padding(.top, 8)
+                        ForEach(Array(part.steps.enumerated()), id: \.offset) { index, step in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(verbatim: "\(Int(part.first) + index).")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24, alignment: .trailing)
+                                Text(verbatim: step).wraps()
+                            }
+                        }
+                    }
+                    Text("Good to Know").font(.headline).padding(.top, 8)
+                    ForEach(guide.notes, id: \.self) { Text(verbatim: $0).aside() }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 12)
+            }
+            .frame(height: 440)
+        } buttons: {
+            if let model {
+                Button("Join a Shared Project…") { model.sharingSheet = .join(link: "") }
+                if let project = model.spaceProject, !model.isShared(project) {
+                    Button("Share \(project.name)…") { model.showSharing(of: project) }
+                }
+            }
+            Spacer()
+            Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+        }
     }
 }

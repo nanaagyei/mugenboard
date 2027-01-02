@@ -109,6 +109,11 @@ impl Http {
         self.write(self.agent.patch(format!("{}{path}", self.api)), token, body)
     }
 
+    /// Takes away (`DELETE`) what `body` names.
+    pub fn delete(&self, path: &str, token: &str, body: &Value) -> Result<Answer, CoreError> {
+        self.write(self.agent.delete(format!("{}{path}", self.api)).force_send_body(), token, body)
+    }
+
     fn write(&self, request: RequestBuilder<WithBody>, token: &str, body: &Value) -> Result<Answer, CoreError> {
         std::thread::sleep(self.pause);
         answer(api_call(request, token).header("Content-Type", "application/json").send(body.to_string()))

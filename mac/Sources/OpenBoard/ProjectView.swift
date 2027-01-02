@@ -702,6 +702,7 @@ struct WorkItemRow: View {
             ForEach(model.labels(of: task).prefix(2), id: \.id) { LabelChip(label: $0) }
             if let gitHub = model.gitHub.tasks[task.id] {
                 GitHubChip(item: gitHub)
+                GitHubPeopleChip(item: gitHub, showsMe: model.isMine(task))
             }
             if task.agentSession.holds {
                 AgentChip(task: task)

@@ -195,6 +195,7 @@ struct TaskCard: View {
                     }
                     if let gitHub {
                         GitHubChip(item: gitHub)
+                        if showsAssignee { GitHubPeopleChip(item: gitHub, showsMe: assignee?.isMe == true) }
                     }
                     if let agentRun {
                         AgentRunChip(run: agentRun)

@@ -44,6 +44,8 @@ public sealed record PaletteCommand(string Id, string Title, string Glyph, strin
             C("new-task", "New Work Item…", "", "Ctrl+N", "create add task issue", m => m.BeginNewTask()),
             C("quick-add", "Quick Add…", "\uE765", "Ctrl+Shift+Space", "create new task line fast", m => m.BeginQuickAdd()),
             C("new-project", "New Project…", "", "Ctrl+Shift+N", "create add space", m => m.BeginNewProject()),
+            C("add-github", "Add from GitHub…", "\uE896", "Ctrl+Alt+Shift+N", "new project repository issues link", m => m.AddFromGitHub()),
+            C("sharing-guide", "Sharing Guide", "\uE897", "", "team share invite join steps help", m => m.SharingSheet = new SharingSheet.Guide()),
             C("home", "Go to Home", "", "Ctrl+0", "", m => m.Destination = Destination.Home),
             C("inbox", "Go to Inbox", "\uE715", "Ctrl+Alt+N", "mentions comments answers assigned notifications", m => m.ShowInbox()),
             C("agents", "Go to Agents", "\uE99A", "Ctrl+Shift+J", "ai runs waiting review claude codex", m => m.Destination = Destination.Agents),

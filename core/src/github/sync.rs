@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::auth::{GitHub, signed_out};
-use super::import::{CONNECTOR, INSTALL, Issue, Label, nearest_color, outside_id};
+use super::import::{self, CONNECTOR, INSTALL, Issue, Label, nearest_color, outside_id};
+use super::people::{self, Choices};
 use super::pulls;
 use crate::connector::is_in_memory;
 use crate::connector::runner::format_time;
@@ -62,6 +63,49 @@ pub(super) struct Agreed {
     /// The task as it was when GitHub refused some of it. Not offered again until it changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refused: Option<Fields>,
+    /// Whether the account `login` has the issue. Said of one account, so signing in with another
+    /// doesn't look like being taken off everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mine: Option<bool>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    login: String,
+    /// The person wants it together with whoever else has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    join: bool,
+    /// The person took it here (or gave it back) and GitHub didn't follow: someone else was first, or
+    /// they may not. They were told, and it isn't tried again until the issue changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held: Option<bool>,
+}
+
+/// The person here, as the sync needs them.
+struct Me {
+    /// The signed-in account.
+    login: String,
+    /// Who they are on the board; `None` before they did anything there.
+    member: Option<String>,
+    /// Without a name in Mugen nothing can be assigned to them.
+    has_name: bool,
+}
+
+impl Me {
+    fn has(&self, task: &TaskItem) -> bool {
+        self.member.is_some() && task.assignee_id == self.member
+    }
+}
+
+/// What to do about the person here and an issue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Nothing,
+    /// On GitHub.
+    Add,
+    Remove,
+    /// On the board.
+    TakeOn,
+    TakeOff,
+    /// Someone else has it, and the person didn't say they want to join them.
+    Hold,
 }
 
 /// What a sync did, by task id (`WEB-12`).
@@ -80,6 +124,8 @@ pub struct Report {
     pub local_pictures: Vec<String>,
     /// What GitHub refused, and why.
     pub problems: Vec<String>,
+    /// Tasks made of new issues.
+    pub added: Vec<String>,
 }
 
 /// Where a field goes.
@@ -90,9 +136,59 @@ enum Way {
     Send,
     /// Sent, though GitHub's side changed too: its value goes to History.
     SendOver,
+    /// Ours differs and stays here, and GitHub's stays there.
+    Keep,
 }
 
 impl Agreed {
+    /// What was agreed about `me`, if it was about the same account.
+    fn mine(&self, me: &Me) -> Option<bool> {
+        self.mine.filter(|_| self.login.eq_ignore_ascii_case(&me.login))
+    }
+
+    /// Whether the person took the task or gave it back since, so GitHub has to hear of it.
+    fn misses(&self, me: &Me, task: &TaskItem, again: bool) -> bool {
+        let here = me.has(task);
+        if me.login.is_empty() || !me.has_name || (self.held == Some(here) && !again) {
+            return false;
+        }
+        match self.mine(me) {
+            Some(mine) => mine != here,
+            None => here && is_open(task),
+        }
+    }
+
+    fn turn(&self, me: &Me, task: &TaskItem, issue: &Issue) -> Turn {
+        let same = |login: &String| login.eq_ignore_ascii_case(&me.login);
+        if me.login.is_empty() || !me.has_name {
+            return Turn::Nothing;
+        }
+        match (me.has(task), issue.people.iter().any(same), self.mine(me)) {
+            (true, false, Some(true)) => Turn::TakeOff,
+            // Finished before Mugen knew about people: not worth telling everyone now.
+            (true, false, None) if issue.closed || !is_open(task) => Turn::Nothing,
+            (true, false, _) if !issue.people.is_empty() && !self.join => Turn::Hold,
+            (true, false, _) => Turn::Add,
+            (false, true, Some(true)) => Turn::Remove,
+            (false, true, None) if task.assignee_id.is_some() => Turn::Nothing,
+            (false, true, _) => Turn::TakeOn,
+            _ => Turn::Nothing,
+        }
+    }
+
+    /// `is`, leaving out title and notes when those stay here.
+    fn has_all(&self, local: &Fields, choices: Choices) -> bool {
+        if choices.sends_all {
+            return self.is(local);
+        }
+        let words = |ours: &str, agreed: &Option<String>| agreed.clone().unwrap_or_else(|| ours.to_string());
+        self.is(&Fields {
+            title: tidy_title(&words(&local.title, &self.title)),
+            body: tidy_body(&words(&local.body, &self.body)),
+            ..local.clone()
+        })
+    }
+
     /// Everything as the issue has it.
     pub(super) fn with(issue: &Issue) -> Agreed {
         let fields = Fields::of_issue(issue);
@@ -140,6 +236,30 @@ impl Fields {
             closed: task.status == TaskStatus::Done,
         }
     }
+}
+
+fn is_open(task: &TaskItem) -> bool {
+    task.status != TaskStatus::Done && task.archived_at.is_none()
+}
+
+/// What a link keeps once the person took its task again, and whether they `join` who has it.
+pub(super) fn asking_again(link: &OutsideLink, join: bool) -> String {
+    let agreed = Agreed::read(link);
+    Agreed { held: None, join: agreed.join || join, ..agreed }.to_text()
+}
+
+/// The person took the task here, and GitHub doesn't have them on its issue.
+pub fn is_held(link: &OutsideLink) -> bool {
+    Agreed::read(link).held == Some(true)
+}
+
+/// Whether the task's title or notes differ from what its issue had last.
+pub fn has_own_words(link: &OutsideLink, task: &TaskItem) -> bool {
+    let agreed = Agreed::read(link);
+    let differs = |agreed: Option<String>, ours: String| agreed.is_some_and(|agreed| agreed != ours);
+    !agreed.disconnected
+        && (differs(agreed.title.as_deref().map(tidy_title), tidy_title(&task.title))
+            || differs(agreed.body.as_deref().map(tidy_body), tidy_body(&task.notes)))
 }
 
 /// Reads everything again from the oldest linked issue on.
@@ -213,6 +333,16 @@ impl GitHub {
                 report.problems.push(format!("Pull requests: {error}"));
             }
         }
+        let choices = people::choices(store, &project.id)?;
+        let login = self.account()?.map(|account| account.login).unwrap_or_default();
+        let is_first = {
+            let connection = store.connection();
+            connection.query_row(
+                "SELECT read_until = '' FROM project_github WHERE project_id = ?1",
+                [&project.id],
+                |row| row.get::<_, bool>(0),
+            )?
+        };
         let links = links(store, project, &repository)?;
         let oldest = links
             .values()
@@ -226,13 +356,15 @@ impl GitHub {
         let mut numbers: Vec<i64> = links.keys().copied().collect();
         numbers.sort_unstable();
         let mut held_up = false;
+        let me = me(store, project, &login)?;
         for number in numbers {
             let (task, link) = &links[&number];
             let agreed = Agreed::read(link);
             let listed = changed.issues.get(&number);
             let local = Fields::of_task(task, &label_names);
             let refused = !again && agreed.refused.as_ref() == Some(&local);
-            let to_send = !agreed.disconnected && !refused && !agreed.is(&local);
+            let to_send = !agreed.disconnected
+                && (!refused && !agreed.has_all(&local, choices) || agreed.misses(&me, task, again));
             if listed.is_none() && !to_send && !(again && agreed.disconnected) {
                 continue;
             }
@@ -252,14 +384,18 @@ impl GitHub {
                     }
                 },
             };
-            if let Err(error) = self.sync_task(store, project, &repository, &task.id, &issue, again, &name, &mut report)
-            {
+            let round = Round { store, project, repository: &repository, login: &login, choices, again };
+            if let Err(error) = self.sync_task(&round, &task.id, &issue, &name, &mut report) {
                 if self.waiting().is_some() {
                     return Err(error);
                 }
                 held_up = true;
                 report.problems.push(format!("{name}: {error}"));
             }
+        }
+        if choices.adds_new && !project.archived {
+            let round = Round { store, project, repository: &repository, login: &login, choices, again };
+            self.add_new(&round, is_first, &changed, &mut report)?;
         }
         if held_up {
             // Not read past what didn't work out: the next round gets the same issues again.
@@ -317,18 +453,53 @@ impl GitHub {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Makes tasks of open issues that have none: all of them the first time, then what changed.
+    fn add_new(&self, round: &Round, is_first: bool, changed: &Changed, report: &mut Report) -> Result<(), CoreError> {
+        let Round { store, project, repository, login, .. } = *round;
+        let mut issues: Vec<Issue> = if is_first {
+            let path = format!("/repos/{repository}/issues?state=open&sort=created&direction=asc&");
+            self.pages(&path, "")?.iter().filter_map(Issue::read).collect()
+        } else {
+            changed.issues.values().filter(|issue| !issue.closed).cloned().collect()
+        };
+        issues.sort_by_key(|issue| issue.number);
+        issues.dedup_by_key(|issue| issue.number);
+        let linked: HashSet<String> = import::linked(store)?.iter().map(|id| id.to_lowercase()).collect();
+        let skipped = people::skipped(store)?;
+        let making = being_made(store, repository)?;
+        issues.retain(|issue| {
+            let id = outside_id(repository, issue.number).to_lowercase();
+            let fields = Fields::of_issue(issue);
+            !linked.contains(&id)
+                && !skipped.contains(&id)
+                && !making
+                    .iter()
+                    .any(|(after, title, body)| issue.number > *after && *title == fields.title && *body == fields.body)
+        });
+        if issues.is_empty() {
+            return Ok(());
+        }
+        let tasks = import::add(store, project, repository, &issues, login)?;
+        for (task, issue) in tasks.iter().zip(&issues) {
+            let name = format!("{}-{}", project.key, task.number);
+            // One that is the person's already becomes theirs here too.
+            if issue.people.iter().any(|person| person.eq_ignore_ascii_case(login)) {
+                self.sync_task(round, &task.id, issue, &name, &mut Report::default())?;
+            }
+            report.added.push(name);
+        }
+        Ok(())
+    }
+
     fn sync_task(
         &self,
-        store: &ProjectStore,
-        project: &Project,
-        repository: &str,
+        round: &Round,
         task_id: &str,
         issue: &Issue,
-        again: bool,
         name: &str,
         report: &mut Report,
     ) -> Result<(), CoreError> {
+        let Round { store, project, repository, login, choices, again } = *round;
         // As it is now: earlier tasks took their time.
         let Some(task) = store.task(task_id.to_string())? else { return Ok(()) };
         let Some(link) = store.outside_link(CONNECTOR.into(), outside_id(repository, issue.number))? else {
@@ -371,6 +542,15 @@ impl GitHub {
             local.closed == remote.closed,
             base_state == Some(local.closed),
         )?;
+        if !choices.sends_all {
+            // Once edited here, title and notes are the person's own and follow nobody.
+            let keep = |way: Way, base: &Option<String>, ours: &str| {
+                let is_edited = base.as_deref() != Some(ours);
+                if way != Way::Nothing && is_edited { Way::Keep } else { way }
+            };
+            title = keep(title, &base_title, &local.title);
+            body = keep(body, &base_body, &local.body);
+        }
         let labels = merged_labels(agreed.labels.as_deref().unwrap_or_default(), &local.labels, &remote.labels);
         let mut send_labels = !same_names(&labels, &remote.labels);
 
@@ -423,8 +603,49 @@ impl GitHub {
         }
         send_labels &= !refused.contains(&"labels");
 
+        let me = me(store, project, login)?;
+        let mut turn = agreed.turn(&me, &task, issue);
+        let mut have = issue.people.clone();
+        let here = me.has(&task);
+        let mut held = None;
+        match turn {
+            Turn::Add | Turn::Remove => {
+                let (people, at) = self.tell_mine(repository, issue.number, login, turn == Turn::Add)?;
+                let has_me = people.iter().any(|person| person.eq_ignore_ascii_case(login));
+                if has_me == (turn == Turn::Add) {
+                    have = people;
+                    updated_at = at;
+                    if !report.sent.iter().any(|sent| sent == name) {
+                        report.sent.push(name.into());
+                    }
+                } else {
+                    // Without the right to, GitHub leaves it out and says nothing.
+                    held = Some(here);
+                    if agreed.held != held || again {
+                        report
+                            .problems
+                            .push(format!("{name}: Changing who has an issue needs write access to the repository."));
+                    }
+                    turn = Turn::Nothing;
+                }
+            }
+            Turn::Hold => {
+                held = Some(here);
+                if agreed.held != held || again {
+                    let who: Vec<String> = have.iter().map(|login| format!("@{login}")).collect();
+                    let has = if who.len() == 1 { "has" } else { "have" };
+                    report.problems.push(format!(
+                        "{name}: {} {has} this issue already, so you weren't added on GitHub.",
+                        who.join(", ")
+                    ));
+                }
+            }
+            _ => {}
+        }
+
         // A refused field keeps its old base, so the difference is still seen as ours.
         let base = |field: &str, way: Way, kept: Option<String>, ours: &str, theirs: &str| match way {
+            Way::Keep => kept,
             _ if refused.contains(&field) => kept,
             Way::Send | Way::SendOver => Some(ours.to_string()),
             _ => Some(theirs.to_string()),
@@ -435,10 +656,34 @@ impl GitHub {
             state: base("state", closed, agreed.state.clone(), state(local.closed), state(remote.closed)),
             labels: Some(if send_labels { labels.clone() } else { remote.labels.clone() }),
             updated_at,
+            login: login.to_string(),
+            held,
+            join: agreed.join && here,
+            mine: match turn {
+                Turn::Add => Some(true),
+                Turn::Remove => Some(false),
+                Turn::Hold => Some(false),
+                // Still not agreed on, as before.
+                Turn::Nothing if here != have.iter().any(|one| one.eq_ignore_ascii_case(login)) => agreed.mine(&me),
+                _ => Some(have.iter().any(|one| one.eq_ignore_ascii_case(login))),
+            },
             ..Agreed::default()
         };
         let took = in_one_write(store, || {
             let Some(mut now) = store.task(task_id.to_string())? else { return Ok(false) };
+            people::keep(store, task_id, &have, login)?;
+            let mut take_mine = matches!(turn, Turn::TakeOn | Turn::TakeOff);
+            if take_mine && now.assignee_id != task.assignee_id {
+                // Someone here was quicker; the next round settles it.
+                take_mine = false;
+                next.mine = agreed.mine(&me);
+            }
+            if take_mine {
+                now = match turn {
+                    Turn::TakeOn => store.assign_in_write(task_id)?,
+                    _ => store.unassign_in_write(task_id)?,
+                };
+            }
             let before = Fields::of_task(&now, &label_names(store, project)?);
             // An edit made here in the meantime stays, and is settled in the next round.
             let take = |way: Way, unchanged: bool, base: &mut Option<String>, kept: &Option<String>| {
@@ -481,12 +726,66 @@ impl GitHub {
                 next.refused = Some(Fields::of_task(&now, &label_names(store, project)?));
             }
             store.set_outside_state(task_id.to_string(), CONNECTOR.into(), next.to_text())?;
-            Ok(take_title || take_body || take_labels || take_state)
+            Ok(take_title || take_body || take_labels || take_state || take_mine)
         })?;
         if took {
             report.received.push(name.into());
         }
         Ok(())
+    }
+
+    /// Puts the signed-in account on an issue, or takes it off, and nobody else. Returns who has the
+    /// issue then, and its new time.
+    fn tell_mine(
+        &self,
+        repository: &str,
+        number: i64,
+        login: &str,
+        on: bool,
+    ) -> Result<(Vec<String>, String), CoreError> {
+        let path = format!("/repos/{repository}/issues/{number}/assignees");
+        let body = json!({ "assignees": [login] });
+        let answer =
+            self.ask(|http, token| if on { http.post(&path, token, &body) } else { http.delete(&path, token, &body) })?;
+        match (answer.status, Issue::read(&answer.body)) {
+            (200 | 201, Some(issue)) => Ok((issue.people, issue.updated_at)),
+            _ => Err(answer.refused()),
+        }
+    }
+
+    /// Sends the task's title and notes to its issue, where the project keeps them here otherwise.
+    pub fn send_words(&self, store: &ProjectStore, project: &Project, task: &TaskItem) -> Result<(), CoreError> {
+        let _lock = self.sync_lock()?;
+        let (repository, number, agreed) = tied(store, project, task)?;
+        let (title, body) = (tidy_title(&task.title), tidy_body(&task.notes));
+        let sent = self.send(&repository, number, &[("title", json!(title)), ("body", json!(body))])?;
+        if sent.gone {
+            return Err(CoreError::invalid(
+                "The issue was deleted or moved, or Mugen may no longer use its repository.",
+            ));
+        }
+        if !sent.refused.is_empty() {
+            return Err(CoreError::invalid(format!("GitHub didn't take them. {}", sent.reason)));
+        }
+        let agreed = Agreed { title: Some(title), body: Some(body), ..agreed };
+        store.set_outside_state(task.id.clone(), CONNECTOR.into(), agreed.to_text()).map(drop)
+    }
+
+    /// Gives the task its issue's title and notes again. What it had stays in History.
+    pub fn use_github_words(&self, store: &ProjectStore, project: &Project, task: &TaskItem) -> Result<(), CoreError> {
+        let _lock = self.sync_lock()?;
+        let (repository, number, agreed) = tied(store, project, task)?;
+        let issue = self.issue(&repository, number)?.ok_or_else(|| {
+            CoreError::invalid("The issue was deleted or moved, or Mugen may no longer use its repository.")
+        })?;
+        let fields = Fields::of_issue(&issue);
+        in_one_write(store, || {
+            let mut now = store.task(task.id.clone())?.ok_or_else(|| CoreError::not_found(&task.id))?;
+            (now.title, now.notes) = (fields.title.clone(), fields.body.clone());
+            store.update_task_fields(now, false, false)?;
+            let agreed = Agreed { title: Some(fields.title), body: Some(fields.body), ..agreed };
+            store.set_outside_state(task.id.clone(), CONNECTOR.into(), agreed.to_text()).map(drop)
+        })
     }
 
     /// Changes `fields` of an issue. When GitHub refuses them together, each on its own, so one bad
@@ -601,6 +900,44 @@ impl GitHub {
         })?;
         Ok(id)
     }
+}
+
+/// What one sync of a project goes by.
+#[derive(Clone, Copy)]
+struct Round<'a> {
+    store: &'a ProjectStore,
+    project: &'a Project,
+    repository: &'a str,
+    /// The signed-in account.
+    login: &'a str,
+    choices: Choices,
+    again: bool,
+}
+
+fn me(store: &ProjectStore, project: &Project, login: &str) -> Result<Me, CoreError> {
+    let connection = store.connection();
+    Ok(Me {
+        login: login.to_string(),
+        member: crate::people::me(&connection, &project.id, false)?,
+        has_name: crate::people::profile(&connection)?.is_some(),
+    })
+}
+
+/// Issues that were being made of tasks when it broke off: number before them, title, and body.
+fn being_made(store: &ProjectStore, repository: &str) -> Result<Vec<(i64, String, String)>, CoreError> {
+    let connection = store.connection();
+    let mut statement = connection.prepare("SELECT after, title, body FROM github_creating WHERE repository = ?1")?;
+    let rows = statement.query_map([repository], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The issue a task is tied to, in the repository its project is linked to.
+fn tied(store: &ProjectStore, project: &Project, task: &TaskItem) -> Result<(String, i64, Agreed), CoreError> {
+    let repository = linked_repository(store, project)?;
+    let links = links(store, project, &repository)?;
+    let found = links.into_iter().find(|(_, (other, _))| other.id == task.id);
+    let (number, (_, link)) = found.ok_or_else(|| CoreError::invalid("This item has no issue on GitHub."))?;
+    Ok((repository, number, Agreed::read(&link)))
 }
 
 struct Changed {
@@ -880,7 +1217,7 @@ fn next_wait(last: Duration, good: bool, resting: i64) -> Duration {
 
 impl Report {
     pub fn did_something(&self) -> bool {
-        [&self.received, &self.sent, &self.finished, &self.disconnected, &self.problems]
+        [&self.received, &self.sent, &self.finished, &self.disconnected, &self.problems, &self.added]
             .iter()
             .any(|list| !list.is_empty())
     }

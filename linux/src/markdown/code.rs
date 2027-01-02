@@ -5,6 +5,19 @@ pub(super) fn fence(line: &str) -> Option<&str> {
     line.trim_start_matches(' ').strip_prefix("```")
 }
 
+/// The lines of the block that `caret` is in, its marks included. One without an end goes on to the last.
+pub(super) fn lines(text: &str, caret: usize) -> Option<std::ops::RangeInclusive<usize>> {
+    let mut opening = None;
+    for (number, _) in text.split('\n').enumerate().filter(|(_, line)| fence(line).is_some()) {
+        match opening.take() {
+            Some(from) if (from..=number).contains(&caret) => return Some(from..=number),
+            Some(_) => {}
+            None => opening = Some(number),
+        }
+    }
+    opening.filter(|from| *from <= caret).map(|from| from..=usize::MAX)
+}
+
 pub(super) fn block(text: &str, caret: usize) -> Option<&str> {
     let mut start = None;
     let mut offset = 0;

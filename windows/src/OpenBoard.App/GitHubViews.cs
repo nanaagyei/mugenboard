@@ -53,6 +53,39 @@ internal static class GitHubParts
     public static Border? Chip(GitHubTask? item) => item?.Chip is not { } text ? null
         : Parts.Chip(PullIcon(item.Pull, 11), text, tip: item.Pull is { Title.Length: > 0 } pull ? pull.Title : $"GitHub issue {item.Issue}")
             .Id("github-chip", $"GitHub {text}");
+
+    /// `@kofi` on a card or row: who has the issue on GitHub.
+    public static Border? People(AppModel model, TaskItem task) =>
+        model.GitHubOf(task) is not { } item || item.PeopleChip(model.IsMine(task)) is not { } text ? null
+            : Parts.Chip(Ui.Icon(PersonParts.Glyph, 11, Ui.TextSecondary), text, tip: $"On GitHub: {item.Names}").Id("github-people-chip", $"On GitHub: {item.Names}");
+
+    /// What each sign-in reaches, since only one of them sees someone else's repository by itself.
+    public static TextBlock WhatSignInsSee() => Ui.Text(
+        "Working in someone else’s repository? gh’s sign-in sees every repository you can open. Mugen’s own sees those whose owner installed its GitHub app.",
+        12, null, Ui.TextSecondary, wrap: true);
+
+    /// What to do when a repository isn't in the list. gh's sign-in has nothing to add to it.
+    public static FrameworkElement? Missing(GitHubModel hub)
+    {
+        if (hub.Account.Value is { UsesGh: true }) return null;
+        Button copy = null!;
+        copy = Ui.Button("Copy Link for the Owner", () =>
+        {
+            Copy(hub.AccessUrl);
+            copy.Content = "Copied";
+        }).Id("github-copy-access");
+        return Ui.Column(8,
+            Ui.Text("Is one missing? Choose it on GitHub if it’s yours. If it’s someone else’s, its owner has to install Mugen’s GitHub app, or you use gh’s sign-in, which sees all you can open.",
+                12, null, Ui.TextSecondary, wrap: true),
+            new FlowPanel { Spacing = 8 }.With(AccessButton(hub), copy,
+                Ui.Button("Use gh’s Sign-In", () => _ = hub.ConnectWithGh()).Id("github-use-gh")));
+    }
+
+    private static FlowPanel With(this FlowPanel panel, params UIElement[] children)
+    {
+        foreach (var child in children) panel.Children.Add(child);
+        return panel;
+    }
 }
 
 /// Connecting GitHub, step by step. Settings and a project's GitHub dialog show the same one, and
@@ -91,6 +124,7 @@ internal sealed partial class GitHubSignInView : UserControl
             null => Ui.Column(14,
                 Ui.Text("Import issues, keep them the same as your work items, and see each item’s pull request. Mugen sees only the repositories you choose.",
                     14, null, Ui.TextSecondary, wrap: true),
+                GitHubParts.WhatSignInsSee(),
                 Ui.Row(8, Ui.Button("Connect GitHub…", () => _ = hub.Connect(), accent: true).Id("github-connect"), useGh)),
             { Problem: { } problem } => Ui.Column(14, GitHubParts.Problem(hub, problem),
                 Ui.Row(8, Ui.Button("Get a New Code", () => _ = hub.Connect()).Id("github-connect"), useGh)),
@@ -280,7 +314,37 @@ internal sealed partial class ProjectGitHubView : UserControl
         unlink.Flyout = ask;
         var import = Ui.Button("Import Issues…", () => Show(false)).Id("project-github-import");
         var sync = Ui.Button("Sync Now", () => _ = Sync()).Id("project-github-sync");
-        unlink.IsEnabled = import.IsEnabled = sync.IsEnabled = !isSyncing;
+        var adds = new CheckBox { Content = "Add new issues by themselves", IsChecked = link.AddsNew }.Id("project-github-adds-new");
+        // The dialog says first how many would come.
+        adds.Click += (_, _) =>
+        {
+            if (adds.IsChecked != true) model.SetAddsNewIssues(project, false);
+            else
+            {
+                adds.IsChecked = false;
+                if (leave()) model.ShowGitHub(project, addingAll: true);
+            }
+        };
+        var sends = new CheckBox { Content = "Send edited titles and notes to GitHub", IsChecked = link.SendsAll }
+            .Tip("Status, labels, and whether you have an issue are always sent").Id("project-github-sends-all");
+        var sendAsk = new Flyout();
+        sendAsk.Content = Ui.Column(12,
+            Ui.Text("Titles and notes you edited here replace those of the issues with the next sync. Everyone who can see the issues will see them.", 14, wrap: true).Width(280),
+            Ui.Button("Send", () =>
+            {
+                sendAsk.Hide();
+                model.SetSendsAllWords(project, true);
+            }).Id("project-github-sends-confirm"));
+        sends.Click += (_, _) =>
+        {
+            if (sends.IsChecked != true) model.SetSendsAllWords(project, false);
+            else
+            {
+                sends.IsChecked = false;
+                sendAsk.ShowAt(sends);
+            }
+        };
+        unlink.IsEnabled = import.IsEnabled = sync.IsEnabled = adds.IsEnabled = sends.IsEnabled = !isSyncing;
         FrameworkElement status = lastSync;
         if (isSyncing) status = GitHubParts.Waiting("Syncing with GitHub…");
         else if (link.Problem is { } problem)
@@ -291,6 +355,7 @@ internal sealed partial class ProjectGitHubView : UserControl
             Ui.Row(4, Ui.Text(link.Repository).Id("project-github-repository"),
                 Ui.IconButton("\uE8A7", "Open on GitHub", () => GitHubParts.OpenPage($"https://github.com/{link.Repository}"), 12)),
             status,
+            Ui.Column(0, adds, sends),
             Ui.Row(8, import, sync, unlink));
     }
 
@@ -318,6 +383,10 @@ internal static class TaskGitHub
             var gone = found.IsDisconnected
                 ? Ui.Text("Out of reach", 12, null, Ui.Caution).Tip("The issue was deleted or moved, or Mugen may no longer use its repository.") : null;
             rows.Children.Add(Property("Issue", "\uEA3A", Ui.Row(8, Page(found.Issue, found.IssueUrl, "panel-github-issue"), gone)));
+            if (found.People.Count > 0)
+                rows.Children.Add(Property("On GitHub", PersonParts.Glyph, Ui.Text(found.Names, 13, wrap: true).Id("panel-github-people", found.Names)));
+            if (found.IsHeld && task.AssigneeId is not null) rows.Children.Add(Held(model, task, found));
+            if (found.HasOwnWords) rows.Children.Add(OwnWords(model, task));
         }
         else if (isLinked)
         {
@@ -337,6 +406,26 @@ internal static class TaskGitHub
             rows.Children.Add(Property("Agent", AgentParts.Glyph, Ui.Button("Start with Agent…", () => model.TaskStartingAgent = task)
                 .Tip("Read what an agent would be told, then start it in a terminal (Ctrl+Shift+B)").Id("panel-start-agent")));
         card.Visibility = rows.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// The person took the item here, and isn't on its issue.
+    private static Grid Held(AppModel model, TaskItem task, GitHubTask found)
+    {
+        var text = found.People.Count == 0
+            ? "You’re not on the issue on GitHub. That needs write access to the repository."
+            : $"You’re not on the issue on GitHub, because {found.Names} took it first.";
+        return Ui.Columns("*,auto", Ui.Text(text, 12, null, Ui.TextSecondary, wrap: true).Id("panel-github-held"),
+            found.People.Count == 0 ? null : Ui.Button("Join", () => model.Take(task, join: true)).Margin(8, 0, 0, 0).Id("panel-github-join"));
+    }
+
+    /// Title and notes are the person's own here: send them, or go back to the issue's.
+    private static StackPanel OwnWords(AppModel model, TaskItem task)
+    {
+        var send = Ui.Button("Send to GitHub…", () => model.TaskSendingWords = task).Id("panel-github-send");
+        var use = Ui.Button("Use GitHub’s", () => _ = model.UseGitHubWords(task)).Id("panel-github-use");
+        send.IsEnabled = use.IsEnabled = !model.GitHub.Busy.Contains(task.Id);
+        return Ui.Column(6, Ui.Text("Your title or notes differ from the issue’s. They stay here.", 12, null, Ui.TextSecondary, wrap: true),
+            Ui.Row(8, send, use));
     }
 
     private static async Task ChooseFolder(MainWindow shell, TaskItem task)

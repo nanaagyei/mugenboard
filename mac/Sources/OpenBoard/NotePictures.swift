@@ -2,6 +2,12 @@ import AppKit
 import OpenBoardCore
 import SwiftUI
 
+/// Where the images in notes come from: a file's path for an attached one, and how far one on the web is.
+struct NoteImageSource {
+    var attached: (String) -> String? = { _ in nil }
+    var web: (String) -> WebImageState = { _ in .off }
+}
+
 /// A diagram, table, or image in notes, and where it shows. The core finds and lays them out
 /// (`core/src/picture.rs`); the editor keeps the room free and draws them.
 struct ShownPicture {
@@ -13,11 +19,16 @@ struct ShownPicture {
     let size: NSSize
     /// Whether it stands below its text, which shows because the caret is in it (or because it can't
     /// be drawn), or in place of its text.
-    let isBelow: Bool
+    var isBelow: Bool
     /// The line it hangs on: the last of its text, or the first.
-    let line: NSRange
+    var line: NSRange
     var image: NSImage?
     var imagePath: String?
+    /// What shows in place of an image that is still loading, or that can't be had.
+    private(set) var words: String?
+    private(set) var isLoading = false
+    /// The room of the pictures above it on the same line.
+    var above: CGFloat = 0
 
     var room: CGFloat { size.height + 2 * Self.gap }
 
@@ -25,12 +36,12 @@ struct ShownPicture {
     var opensLarger: Bool {
         switch content {
         case .drawing(let drawing): size.width < drawing.width - 1
-        case .image: true
+        case .image, .webImage: image != nil
         case .problem: false
         }
     }
 
-    init?(_ picture: NotePicture, line: NSRange, isBelow: Bool, width: CGFloat, imagePath: (String) -> String?) {
+    init?(_ picture: NotePicture, line: NSRange, isBelow: Bool, width: CGFloat, images: NoteImageSource) {
         content = picture.content
         self.line = line
         self.isBelow = isBelow
@@ -39,16 +50,42 @@ struct ShownPicture {
             let scale = min(width / drawing.width, Self.maxHeight / drawing.height, 1)
             size = NSSize(width: ceil(drawing.width * scale), height: ceil(drawing.height * scale))
         case .image(let name, _):
-            guard let path = imagePath(name), let found = Self.image(at: path), found.size.width > 0, found.size.height > 0
-            else { return nil }
-            let scale = min(width / found.size.width, Self.maxHeight / found.size.height, 1)
-            size = NSSize(width: ceil(found.size.width * scale), height: ceil(found.size.height * scale))
+            guard let path = images.attached(name), let found = Self.image(at: path) else { return nil }
+            size = Self.size(of: found, width: width)
             image = found
-            self.imagePath = path
+            imagePath = path
+        case .webImage(let url, _, let wanted):
+            switch images.web(url) {
+            case .off: return nil
+            case .ready(let path):
+                if let found = Self.image(at: path) {
+                    size = Self.size(of: found, width: min(width, wanted.map { CGFloat($0) } ?? width))
+                    image = found
+                    imagePath = path
+                    return
+                }
+                words = "This kind of image can’t be shown on this Mac."
+            case .loading:
+                words = "Loading the image…"
+                isLoading = true
+            case .failed(let message): words = "The image couldn’t be loaded. \(message)"
+            }
+            size = Self.size(of: words ?? "", width: width)
+            if !isLoading { self.isBelow = true }
         case .problem(let message):
-            let box = Self.problem(message).boundingRect(with: NSSize(width: width, height: 200), options: .usesLineFragmentOrigin)
-            size = NSSize(width: width, height: ceil(box.height))
+            words = message
+            size = Self.size(of: message, width: width)
         }
+    }
+
+    private static func size(of image: NSImage, width: CGFloat) -> NSSize {
+        let scale = min(width / image.size.width, maxHeight / image.size.height, 1)
+        return NSSize(width: ceil(image.size.width * scale), height: ceil(image.size.height * scale))
+    }
+
+    private static func size(of words: String, width: CGFloat) -> NSSize {
+        let box = problem(words).boundingRect(with: NSSize(width: width, height: 200), options: .usesLineFragmentOrigin)
+        return NSSize(width: width, height: ceil(box.height))
     }
 
     private static let images = NSCache<NSString, NSImage>()
@@ -56,7 +93,7 @@ struct ShownPicture {
     /// Kept, since the notes are styled at every key press. A stored file never changes.
     private static func image(at path: String) -> NSImage? {
         if let kept = images.object(forKey: path as NSString) { return kept }
-        guard let image = NSImage(contentsOfFile: path) else { return nil }
+        guard let image = NSImage(contentsOfFile: path), image.size.width > 0, image.size.height > 0 else { return nil }
         images.setObject(image, forKey: path as NSString)
         return image
     }
@@ -69,16 +106,19 @@ struct ShownPicture {
 
     /// Draws it in a flipped view.
     func draw(in frame: NSRect) {
+        if let words {
+            Self.problem(words).draw(with: frame, options: .usesLineFragmentOrigin)
+            return
+        }
         switch content {
         case .drawing(let drawing):
             NotePictureArt.draw(drawing, at: frame.origin, scale: frame.width / drawing.width)
-        case .image:
+        case .image, .webImage:
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6).addClip()
             image?.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             NSGraphicsContext.restoreGraphicsState()
-        case .problem(let message):
-            Self.problem(message).draw(with: frame, options: .usesLineFragmentOrigin)
+        case .problem: break
         }
     }
 }
@@ -393,5 +433,20 @@ struct ReadyBar: View {
                 model.readyTasks = []
             }
         }
+    }
+}
+
+/// The switch in Settings for images on the web.
+struct WebImageSettings: View {
+    let model: AppModel
+    @ViewState private var isOn = true
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { isOn = $0; model.loadsWebImages = $0 })) {
+            Text(SettingEntry.webImages.title)
+            Text("Mugen loads them from the sites they are on, which can see your internet address, and keeps them on this Mac. GitHub is sent your sign-in only for images it refuses without it.")
+        }
+        .settingAnchor(.webImages)
+        .onAppear { isOn = model.loadsWebImages }
     }
 }

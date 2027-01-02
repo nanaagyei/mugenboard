@@ -5,13 +5,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Account, GitHub, Poll, import, sync};
+use super::{Account, GitHub, Poll, import, people, sync};
 use crate::agent::{project_by_key, task_by_key};
 use crate::error::CoreError;
 use crate::store::ProjectStore;
 
 const USAGE: &str = "mugen github login [--gh] | status | logout | repos | link KEY [owner/name] | unlink KEY | \
                      import KEY [--label NAME]… [--yes] | \
+                     new KEY on|off | sends KEY all|work | send ID | \
                      sync [KEY] [--follow] | create ID";
 
 /// Runs `mugen github …` and returns what to print.
@@ -34,16 +35,44 @@ pub fn run(store: &Arc<ProjectStore>, store_path: &str, args: &[String]) -> Resu
         ["repos"] => Ok(json!(github.repositories()?)),
         ["link", key] => {
             let project = project_by_key(store, key)?;
-            Ok(json!({
+            let mut shown = json!({
                 "project": project.key,
                 "repository": store.github_repository(&project.id)?,
                 "problem": sync::problem(store, &project.id)?,
-            }))
+            });
+            if let Ok(choices) = people::choices(store, &project.id) {
+                shown["adds_new_issues"] = json!(choices.adds_new);
+                shown["sends"] = json!(if choices.sends_all { "all" } else { "work" });
+            }
+            Ok(shown)
         }
         ["link", key, name] => {
             let project = project_by_key(store, key)?;
             let linked = github.link(store, &project, name)?;
-            Ok(json!({ "project": project.key, "repository": linked.name, "private": linked.private }))
+            let choices = people::choices(store, &project.id)?;
+            let key = &project.key;
+            Ok(json!({
+                "project": key,
+                "repository": linked.name,
+                "private": linked.private,
+                "sends": if choices.sends_all { "all" } else { "work" },
+                "next": format!("Bring in every open issue, and new ones by themselves: mugen github new {key} on"),
+            }))
+        }
+        ["new", key, on @ ("on" | "off")] => {
+            let project = project_by_key(store, key)?;
+            people::set_adds_new(store, &project.id, on == "on")?;
+            Ok(json!({ "project": project.key, "adds_new_issues": on == "on" }))
+        }
+        ["sends", key, what @ ("all" | "work")] => {
+            let project = project_by_key(store, key)?;
+            people::set_sends_all(store, &project.id, what == "all")?;
+            Ok(json!({ "project": project.key, "sends": what }))
+        }
+        ["send", id] => {
+            let (project, task) = task_by_key(store, id)?;
+            github.send_words(store, &project, &task)?;
+            Ok(json!({ "id": id.to_uppercase(), "sent": ["title", "notes"] }))
         }
         ["unlink", key] => {
             let project = project_by_key(store, key)?;
@@ -115,7 +144,13 @@ fn import_issues(store: &ProjectStore, github: &GitHub, key: &str, options: &[&s
             .iter()
             .map(|issue| {
                 let labels: Vec<&str> = issue.labels.iter().map(|label| label.name.as_str()).collect();
-                json!({ "issue": issue.number, "title": issue.title, "type": issue.kind().as_str(), "labels": labels })
+                json!({
+                    "issue": issue.number,
+                    "title": issue.title,
+                    "type": issue.kind().as_str(),
+                    "labels": labels,
+                    "github_assignees": issue.people,
+                })
             })
             .collect();
         answer["next"] = json!("Nothing was changed. Run it again with --yes to import these.");

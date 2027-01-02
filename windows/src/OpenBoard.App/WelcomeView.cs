@@ -165,6 +165,13 @@ public sealed class WelcomeView
         createButton.Padding = new Thickness(16, 10, 16, 10);
         createButton.CornerRadius = new CornerRadius(6);
 
+        var gitHubButton = Ui.Button("Add from GitHub", Model.AddFromGitHub, glyph: GitHubParts.Glyph)
+            .Id("welcome-github", "Add from GitHub");
+        gitHubButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        gitHubButton.MinHeight = 42;
+        gitHubButton.Padding = new Thickness(16, 10, 16, 10);
+        gitHubButton.CornerRadius = new CornerRadius(6);
+
         importButton = Ui.Button("Import existing data", () => _ = DataTransfer.Import(shell), glyph: "")
             .Id("welcome-import", "Import existing data");
         importButton.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -184,6 +191,7 @@ public sealed class WelcomeView
         skipButton.Click += (_, _) => Model.SkipWelcome();
 
         actions.Children.Add(createButton);
+        actions.Children.Add(gitHubButton);
         actions.Children.Add(importButton);
         actions.Children.Add(skipButton);
     }

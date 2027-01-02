@@ -14,7 +14,9 @@ extension AppModel {
 
     /// Whether a project has anyone to tell apart. One person's board shows nothing about people.
     func showsPeople(inProject projectID: String) -> Bool {
-        people(inProject: projectID).count > 1 || tasks.contains { $0.projectId == projectID && $0.assigneeId != nil }
+        people(inProject: projectID).count > 1 || tasks.contains {
+            $0.projectId == projectID && ($0.assigneeId != nil || gitHub.tasks[$0.id]?.people.isEmpty == false)
+        }
     }
 
     /// The members this person is, one in each project.
@@ -34,8 +36,10 @@ extension AppModel {
 
     func assign(_ task: TaskItem, to memberID: String?) {
         guard task.assigneeId != memberID else { return }
+        if let memberID, myMemberIDs.contains(memberID) { return assignToMe(task) }
         attempt { try store.setAssignee(taskId: task.id, memberId: memberID) }
         reloadTasks()
+        tellGitHub(about: task)
     }
 
     /// Asks for their name first when it isn't set yet.
@@ -44,8 +48,7 @@ extension AppModel {
             taskWaitingForName = task
             return
         }
-        attempt { try store.assignToMe(taskId: task.id) }
-        reloadTasks()
+        take(task, join: false)
     }
 
     /// The answer to that question.

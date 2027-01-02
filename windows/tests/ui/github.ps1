@@ -101,7 +101,12 @@ foreach ($theme in 'light', 'dark') {
             Wait 'github-repository-ama/site'
             Click 'github-repository-ama/site'
             Invoke-Ui 'PrimaryButton'
-            Wait 'github-issues' 20000
+            # A repository that was just linked offers every issue first.
+            Wait 'github-adds-new' 20000
+            if ((Ui get-property 'PrimaryButton' --property Name) -notmatch 'Add All 8 Issues') { throw 'It does not say how many issues come in' }
+            Shot 'github-add-all'
+            Invoke-Ui 'github-adds-new'
+            Wait 'github-issues'
             if ((Ui get-focused) -match 'CloseButton') { throw 'The focus stayed on Cancel' }
             Shot 'github-issues'
         }
@@ -117,6 +122,21 @@ foreach ($theme in 'light', 'dark') {
             Wait "card-$($script:first)"
             Wait 'github-chip'
             Shot 'github-board'
+        }
+
+        Step 'add a project from GitHub' {
+            Keys 'ctrl+alt+shift+n'
+            Wait 'github-repository-ama/handbook' 20000
+            Shot 'github-add-project'
+            Click 'github-repository-ama/handbook'
+            Invoke-Ui 'PrimaryButton'
+            Wait 'github-adds-new' 20000
+            Invoke-Ui 'CloseButton'
+            Gone 'github-dialog'
+            if (-not (@(Agent projects) | Where-Object { $_.name -eq 'handbook' })) { throw 'The repository did not become a project' }
+            Invoke-Ui 'spacebar-project-WEB'
+            Keys 'ctrl+2'
+            Wait "card-$($script:first)"
         }
 
         Step 'start work on an item' {

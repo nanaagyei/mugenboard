@@ -550,6 +550,10 @@ public sealed class SettingsWindow : Window
             Switch(SettingKey.NotifiesInbox, "setting-notifies-inbox"), InboxView.Glyph);
         yield return Card(SettingEntry.MorningReminder, "One notification with what is due today and late, while Mugen is open.",
             MorningReminder(), "\uE823");
+        var images = new ToggleSwitch { IsOn = Model.LoadsWebImages, OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-web-images");
+        images.Toggled += (_, _) => Model.LoadsWebImages = images.IsOn;
+        yield return Card(SettingEntry.WebImages, "Mugen loads them from the sites they are on, which can see your internet address, and keeps them on this computer. GitHub is sent your sign-in only for images it refuses without it.",
+            images, "\uEB9F");
         yield return Card(SettingEntry.Updates, AppModel.UpdateQuestion, UpdateParts.Settings(Model), UpdateParts.Glyph);
         var links = new ToggleSwitch { IsOn = LinkScheme.IsOurs(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-opens-links");
         links.Toggled += (_, _) =>

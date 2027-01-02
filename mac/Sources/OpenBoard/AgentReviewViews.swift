@@ -160,7 +160,7 @@ struct AgentReviewSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 12) {
                         if !run.summary.isEmpty {
-                            MarkdownEditor(text: .constant(run.summary), maxHeight: 200, isEditable: false, imagePath: model.noteImagePath)
+                            MarkdownEditor(text: .constant(run.summary), maxHeight: 200, isEditable: false, images: model.noteImages)
                         }
                         if !review.taskChanges.isEmpty { taskChanges(review.taskChanges) }
                         checks(review)

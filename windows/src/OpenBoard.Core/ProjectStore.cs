@@ -13,7 +13,7 @@ public sealed class CoreException : Exception
     public string UserMessage => Kind == CoreErrorKind.NotFound ? "That item no longer exists." : Message;
 }
 
-public sealed class ProjectStore : IDisposable
+public sealed partial class ProjectStore : IDisposable
 {
     public const string InMemory = ":memory:";
 

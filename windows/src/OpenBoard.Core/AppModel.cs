@@ -77,7 +77,7 @@ public enum Presentation
 {
     Search, NewTask, ThemeEditor, IconEditor, ManageProjects, Archive, ProjectSettings,
     ProjectDeletion, LaneRename, LaneDeletion, ModuleDeletion, LabelDeletion, TaskDeletion, AddLink, ModuleEditor, NewModule, ProjectList, ConnectorQuestion,
-    GitHub, StartWork, CreateIssue, GitHubNotice,
+    GitHub, StartWork, CreateIssue, GitHubNotice, JoinIssue, SendWords,
     StartAgent, AgentReview, StopAgent, QueueTasks, QueueLimits, UsageLimits,
     OpenSubtasks, AskName, Sharing, SaveView, ViewDeletion, FilterWords, WhatsNew, Planning,
 }
@@ -935,10 +935,12 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : IsCreatingModule ? Presentation.NewModule
         : IsShowingProjectList ? Presentation.ProjectList
         : ConnectorAsking is not null ? Presentation.ConnectorQuestion
-        : GitHubProject is not null ? Presentation.GitHub
+        : GitHubProject is not null || IsAddingFromGitHub ? Presentation.GitHub
         : TaskStartingWork is not null ? Presentation.StartWork
         : TaskBecomingIssue is not null ? Presentation.CreateIssue
         : GitHubNotice is not null ? Presentation.GitHubNotice
+        : Joining is not null ? Presentation.JoinIssue
+        : TaskSendingWords is not null ? Presentation.SendWords
         : TaskStartingAgent is not null ? Presentation.StartAgent
         : RunBeingReviewed is not null ? Presentation.AgentReview
         : RunBeingStopped is not null ? Presentation.StopAgent
@@ -981,10 +983,16 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.NewModule) IsCreatingModule = false;
             if (kept != Presentation.ProjectList) IsShowingProjectList = false;
             if (kept != Presentation.ConnectorQuestion) ConnectorAsking = null;
-            if (kept != Presentation.GitHub) GitHubProject = null;
+            if (kept != Presentation.GitHub)
+            {
+                GitHubProject = null;
+                IsAddingFromGitHub = false;
+            }
             if (kept != Presentation.StartWork) TaskStartingWork = null;
             if (kept != Presentation.CreateIssue) TaskBecomingIssue = null;
             if (kept != Presentation.GitHubNotice) GitHubNotice = null;
+            if (kept != Presentation.JoinIssue) Joining = null;
+            if (kept != Presentation.SendWords) TaskSendingWords = null;
             if (kept != Presentation.StartAgent) TaskStartingAgent = null;
             if (kept != Presentation.AgentReview) RunBeingReviewed = null;
             if (kept != Presentation.StopAgent) RunBeingStopped = null;
@@ -1033,9 +1041,12 @@ public sealed partial class AppModel : INotifyPropertyChanged
         IsShowingProjectList = false;
         ConnectorAsking = null;
         GitHubProject = null;
+        IsAddingFromGitHub = false;
         TaskStartingWork = null;
         TaskBecomingIssue = null;
         GitHubNotice = null;
+        Joining = null;
+        TaskSendingWords = null;
         TaskStartingAgent = null;
         RunBeingReviewed = null;
         RunBeingStopped = null;
@@ -1554,12 +1565,13 @@ public sealed partial class AppModel : INotifyPropertyChanged
             var labels = now.LabelIds.Except(baseTask.LabelIds.Except(draft.LabelIds)).Union(draft.LabelIds.Except(baseTask.LabelIds));
             Attempt(() => Store.SetTaskLabels(id, labels));
         }
-        if (draft.AssigneeId != baseTask.AssigneeId) Attempt(() => Store.SetAssignee(id, draft.AssigneeId));
         if (draft.LaneId != baseTask.LaneId && LanesFor(task.ProjectId).FirstOrDefault(lane => lane.Id == draft.LaneId) is { } target)
         {
             MoveTask(id, target, 0);
         }
         ReloadTasks();
+        // Last, since taking an item someone has on GitHub asks.
+        if (draft.AssigneeId != baseTask.AssigneeId) Assign(Tasks.FirstOrDefault(item => item.Id == id) ?? task, draft.AssigneeId);
         return true;
     }
 

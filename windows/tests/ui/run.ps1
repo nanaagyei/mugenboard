@@ -34,6 +34,7 @@ foreach ($theme in @('light', 'dark')) {
         Step 'first-run welcome and create flow' {
             Wait 'welcome-view' 30000
             Wait 'welcome-create'
+            Wait 'welcome-github'
             Wait 'welcome-import'
             Wait 'welcome-skip'
             Start-Sleep -Milliseconds 1300
