@@ -203,6 +203,8 @@ fn someone_who_was_quicker_keeps_it_and_the_person_is_told_once() {
     assert_eq!(board.there(), ["kofi"]);
     assert_eq!(board.here(), ["kofi"]);
     board.assert_settled();
+    let hub = GitHubHub::with(signed_in(&board.fake.url), board.store.clone(), ":memory:".into());
+    assert!(hub.tasks(Vec::new()).unwrap()[&board.task().id].is_held);
     // Asked for by hand it's said again.
     assert_eq!(board.github.sync(&board.store, &board.project, true).unwrap().problems.len(), 1);
     // Once they let go, it's the person's.

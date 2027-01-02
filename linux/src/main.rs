@@ -41,6 +41,7 @@ use openboard_core::agents::{AgentHub, AgentQueue, AgentRun};
 use openboard_core::comments::Inbox;
 use openboard_core::github::GitHub;
 use openboard_core::github::import::CONNECTOR;
+use openboard_core::github::people::{Holder, on_github};
 use openboard_core::github::pulls::{self, PullRequest};
 use openboard_core::github::sync::{self, Watcher};
 use openboard_core::news::News;
@@ -173,6 +174,8 @@ pub struct State {
     /// By work item, for this project.
     pub issues: HashMap<String, OutsideLink>,
     pub pulls: HashMap<String, PullRequest>,
+    /// Who has the issues on GitHub, by work item of any project.
+    pub holders: HashMap<String, Vec<Holder>>,
     /// Of every project, as last looked at.
     pub runs: Vec<AgentRun>,
     /// Tasks lined up for agents.
@@ -489,6 +492,7 @@ impl App {
         let links = self.store.outside_links(None, Some(CONNECTOR.into())).unwrap_or_default();
         s.issues = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
         s.pulls = pulls::pull_requests(&self.store, &pid).unwrap_or_default();
+        s.holders = on_github(&self.store).unwrap_or_default();
         s.pins = self.store.pins(pid.clone()).unwrap_or_default();
         s.news = if pid.is_empty() {
             News::default()

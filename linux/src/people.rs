@@ -4,6 +4,7 @@
 use gtk::prelude::*;
 use gtk::{glib, pango};
 use gtk4 as gtk;
+use openboard_core::github::people::Holder;
 use openboard_core::{Member, MemberState, TaskItem, initials};
 
 use crate::ui::{self, Rgb};
@@ -13,9 +14,29 @@ pub fn active<'a>(people: &'a [Member], project: &str) -> impl Iterator<Item = &
     people.iter().filter(move |m| m.project_id == project && m.state == MemberState::Active)
 }
 
-/// Whether the project has anyone to tell apart: someone else in it, or something assigned.
+/// Whether the project has anyone to tell apart: someone else in it, or something assigned, here or on
+/// GitHub.
 pub fn in_use(s: &State) -> bool {
-    active(&s.people, &s.pid).count() > 1 || s.tasks.iter().any(|task| task.assignee_id.is_some())
+    active(&s.people, &s.pid).count() > 1
+        || s.tasks.iter().any(|task| task.assignee_id.is_some() || s.holders.contains_key(&task.id))
+}
+
+/// `@kofi, @efua`, by their names on GitHub.
+pub fn on_github(holders: &[Holder]) -> String {
+    holders.iter().map(|holder| format!("@{}", holder.login)).collect::<Vec<_>>().join(", ")
+}
+
+/// Who else has the item's issue on GitHub, in one chip. Someone who is shown as its assignee already
+/// isn't said twice.
+pub fn github_chip(s: &State, task: &TaskItem) -> Option<(gtk::Box, i32)> {
+    let is_mine = s.people.iter().any(|m| m.is_me && Some(&m.id) == task.assignee_id.as_ref());
+    let holders = s.holders.get(&task.id).filter(|_| s.show[5])?;
+    let shown: Vec<&Holder> = holders.iter().filter(|holder| !(is_mine && holder.is_me)).collect();
+    let first = shown.first()?;
+    let more = if shown.len() > 1 { format!(" +{}", shown.len() - 1) } else { String::new() };
+    let chip = ui::chip(Some(ui::glyph(ui::Glyph::Icon("person"), 12)), &format!("@{}{more}", first.login), "");
+    chip.0.set_tooltip_text(Some(&format!("On GitHub: {}", on_github(holders))));
+    Some(chip)
 }
 
 pub fn show_assignee(people: &[Member], task: &TaskItem) -> bool {

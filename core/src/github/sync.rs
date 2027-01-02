@@ -248,8 +248,13 @@ pub(super) fn asking_again(link: &OutsideLink, join: bool) -> String {
     Agreed { held: None, join: agreed.join || join, ..agreed }.to_text()
 }
 
+/// The person took the task here, and GitHub doesn't have them on its issue.
+pub fn is_held(link: &OutsideLink) -> bool {
+    Agreed::read(link).held == Some(true)
+}
+
 /// Whether the task's title or notes differ from what its issue had last.
-pub(super) fn has_own_words(link: &OutsideLink, task: &TaskItem) -> bool {
+pub fn has_own_words(link: &OutsideLink, task: &TaskItem) -> bool {
     let agreed = Agreed::read(link);
     let differs = |agreed: Option<String>, ours: String| agreed.is_some_and(|agreed| agreed != ours);
     !agreed.disconnected

@@ -122,6 +122,8 @@ pub struct GitHubTask {
     pub people: Vec<String>,
     /// The signed-in account is one of them.
     pub is_mine: bool,
+    /// The person took it here, but isn't on the issue: someone else was first, or they may not.
+    pub is_held: bool,
     /// Title or notes differ from the issue's, and stay here until the person sends them.
     pub has_own_words: bool,
 }
@@ -379,6 +381,7 @@ impl GitHubHub {
             task.issue =
                 link.outside_id.rsplit_once('#').map_or(link.outside_id.clone(), |(_, number)| format!("#{number}"));
             task.issue_url = link.url.clone();
+            task.is_held = sync::is_held(link);
         }
         for (id, holders) in people::holders(&self.store.connection())? {
             let task = found.entry(id).or_default();

@@ -430,7 +430,11 @@ fn task_form(app: &A, lane: Option<String>, editing: Option<TaskItem>) {
             task = labeled;
         }
         let person = (person_menu.selected() as usize).checked_sub(1).and_then(|i| people.get(i)).map(|m| m.id.clone());
-        if (editing.is_none() || person_menu.selected() != person_at)
+        let to_me = people.iter().any(|m| m.is_me && Some(&m.id) == person.as_ref());
+        if to_me && editing.is_some() && person != task.assignee_id {
+            // Someone may have its issue on GitHub: this asks.
+            people::to_me(&a, &task.id);
+        } else if (editing.is_none() || person_menu.selected() != person_at)
             && person != task.assignee_id
             && let Some(assigned) = a.act(a.store.set_assignee(task.id.clone(), person))
         {

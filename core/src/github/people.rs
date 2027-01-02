@@ -46,7 +46,7 @@ pub struct Choices {
     pub sends_all: bool,
 }
 
-pub(super) fn choices(store: &ProjectStore, project_id: &str) -> Result<Choices, CoreError> {
+pub fn choices(store: &ProjectStore, project_id: &str) -> Result<Choices, CoreError> {
     store
         .connection()
         .query_row("SELECT adds_new, sends_all FROM project_github WHERE project_id = ?1", [project_id], |row| {
@@ -56,7 +56,7 @@ pub(super) fn choices(store: &ProjectStore, project_id: &str) -> Result<Choices,
         .ok_or_else(|| CoreError::invalid("This project isn't linked to a repository."))
 }
 
-pub(super) fn set_adds_new(store: &ProjectStore, project_id: &str, on: bool) -> Result<(), CoreError> {
+pub fn set_adds_new(store: &ProjectStore, project_id: &str, on: bool) -> Result<(), CoreError> {
     choices(store, project_id)?;
     store
         .connection()
@@ -65,7 +65,7 @@ pub(super) fn set_adds_new(store: &ProjectStore, project_id: &str, on: bool) -> 
     if on { super::sync::start_over(&store.connection(), project_id) } else { Ok(()) }
 }
 
-pub(super) fn set_sends_all(store: &ProjectStore, project_id: &str, on: bool) -> Result<(), CoreError> {
+pub fn set_sends_all(store: &ProjectStore, project_id: &str, on: bool) -> Result<(), CoreError> {
     choices(store, project_id)?;
     store
         .connection()
@@ -91,7 +91,7 @@ pub(super) fn skipped(store: &ProjectStore) -> Result<HashSet<String>, CoreError
 
 /// Someone who has an issue on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Holder {
+pub struct Holder {
     pub login: String,
     /// The signed-in account.
     pub is_me: bool,
@@ -138,9 +138,14 @@ pub(crate) fn holders(conn: &Connection) -> Result<HashMap<String, Vec<Holder>>,
     Ok(found)
 }
 
+/// `holders`, for an app.
+pub fn on_github(store: &ProjectStore) -> Result<HashMap<String, Vec<Holder>>, CoreError> {
+    holders(&store.connection())
+}
+
 /// Assigns the task to the person here. When others have its issue it does nothing and returns them,
 /// unless the person wants to `join` them. The sync tells GitHub, after reading the issue again.
-pub(super) fn assign_me(store: &ProjectStore, task_id: &str, join: bool) -> Result<Vec<String>, CoreError> {
+pub fn assign_me(store: &ProjectStore, task_id: &str, join: bool) -> Result<Vec<String>, CoreError> {
     let holders = of_task(&store.connection(), task_id)?;
     if !join && !holders.is_empty() && !holders.iter().any(|holder| holder.is_me) {
         return Ok(holders.into_iter().map(|holder| holder.login).collect());

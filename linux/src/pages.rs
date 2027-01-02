@@ -216,6 +216,7 @@ fn chips(app: &A, s: &State, task: &TaskItem, on_card: bool) -> Vec<(gtk::Box, i
     }
     if task.project_id == s.pid {
         chips.extend(github_chip(s.issues.get(&task.id), s.pulls.get(&task.id)));
+        chips.extend(crate::people::github_chip(s, task));
     }
     if let Some(rule) = &task.repeat_rule {
         let chip = ui::chip(None, "↻", "");

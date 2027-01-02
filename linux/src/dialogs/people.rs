@@ -6,13 +6,14 @@ use std::rc::Rc;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk4 as gtk;
+use openboard_core::github::people::assign_me;
 use openboard_core::share::app::{
     SharedProject, SharingHub, SharingPeople, SharingPerson, SharingRequest, SharingState, sharing_warning,
 };
 use openboard_core::{CoreError, Member, MemberState, Profile, Project, TaskItem};
 
 use super::github::clear_on_close;
-use super::{ask, field, modal, prompt_over, share};
+use super::{ask, confirm, field, modal, prompt_over, share};
 use crate::people::{active, avatar, named, picture};
 use crate::ui::{self, Glyph, Item, Rgb};
 use crate::{A, State};
@@ -46,16 +47,34 @@ pub fn assign_selected(app: &A) {
     }
 }
 
-fn to_me(app: &A, id: &str) {
+pub(crate) fn to_me(app: &A, id: &str) {
     if app.st.borrow().profile.name.is_empty() {
         // The name first, then what they asked for.
         let (a, id) = (app.clone(), id.to_string());
-        ask_name(app, move || {
-            a.act(a.store.assign_to_me(id.clone()));
-        });
+        ask_name(app, move || take(&a, &id, false));
         return;
     }
-    app.act(app.store.assign_to_me(id.to_string()));
+    take(app, id, false);
+}
+
+/// Assigns the item to the person here, and its issue on GitHub. Asks before they `join` someone.
+pub(crate) fn take(app: &A, id: &str, join: bool) {
+    match app.act(assign_me(&app.store, id, join)) {
+        Some(others) if !others.is_empty() => {
+            let who = others.iter().map(|login| format!("@{login}")).collect::<Vec<_>>().join(", ");
+            let has = if others.len() == 1 { "has" } else { "have" };
+            let (a, id) = (app.clone(), id.to_string());
+            confirm(
+                app,
+                &format!("{who} {has} this issue. Join them?"),
+                "On GitHub you’ll be assigned to it together.",
+                "Join",
+                move || take(&a, &id, true),
+            );
+        }
+        Some(_) => super::github::tell_soon(app, id),
+        None => {}
+    }
 }
 
 /// Asks for this computer's person's name the first time it's needed.
@@ -125,11 +144,14 @@ pub fn assign(app: &A, id: &str) {
         }
         match choice {
             Choice::Me => to_me(&a, &id),
+            Choice::Person(member) if member.is_me => to_me(&a, &id),
             Choice::Person(member) => {
                 a.act(a.store.set_assignee(id.clone(), Some(member.id.clone())));
             }
             Choice::NoOne => {
-                a.act(a.store.set_assignee(id.clone(), None));
+                if a.act(a.store.set_assignee(id.clone(), None)).is_some() {
+                    super::github::tell_soon(&a, &id);
+                }
             }
         }
     });
