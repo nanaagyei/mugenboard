@@ -36,8 +36,71 @@ public sealed partial class AppModel
         set { if (Set(ref gitHubNotice, value) && value is not null) Opened(Presentation.GitHubNotice); }
     }
 
-    public void ShowGitHub(Project project, bool connectingAgain = false)
+    /// Someone has the issue on GitHub that the person here wants to take.
+    public sealed record JoinQuestion(TaskItem Task, IReadOnlyList<string> Logins)
     {
+        public string Title => $"{GitHubTask.NamesOf(Logins)} {(Logins.Count == 1 ? "has" : "have")} this issue. Join them?";
+    }
+
+    private JoinQuestion? joining;
+    public JoinQuestion? Joining
+    {
+        get => joining;
+        set { if (Set(ref joining, value) && value is not null) Opened(Presentation.JoinIssue); }
+    }
+
+    private TaskItem? taskSendingWords;
+    /// The item whose title and notes are to replace its issue's, once that is confirmed.
+    public TaskItem? TaskSendingWords
+    {
+        get => taskSendingWords;
+        set { if (Set(ref taskSendingWords, value) && value is not null) Opened(Presentation.SendWords); }
+    }
+
+    /// Assigns an item to the person here, and its issue on GitHub. Asks before they join someone.
+    public void Take(TaskItem task, bool join)
+    {
+        var others = Attempt(() => GitHub.AssignMe(task.Id, join));
+        ReloadTasks();
+        if (others is null) return;
+        if (others.Count > 0) Joining = new JoinQuestion(task, others);
+        else TellGitHub(task);
+    }
+
+    /// Syncs the item's project in the background, so GitHub hears who has it now and not within a
+    /// minute. What goes wrong shows with the item and the project.
+    private async void TellGitHub(TaskItem task)
+    {
+        if (GitHubOf(task) is not { Issue.Length: > 0 } || GitHubLinkOf(task.ProjectId) is null || !GitHub.Busy.Add(task.ProjectId)) return;
+        try { await GitHub.Sync(task.ProjectId); }
+        catch (CoreException) { }
+        GitHub.Busy.Remove(task.ProjectId);
+        Reload();
+        GitHub.Notify();
+    }
+
+    public Task SendWords(TaskItem task) => WhileBusy(task.Id, ProjectOf(task), () => GitHub.SendWords(task.Id));
+
+    public Task UseGitHubWords(TaskItem task) => WhileBusy(task.Id, ProjectOf(task), () => GitHub.UseGitHubWords(task.Id));
+
+    public void SetAddsNewIssues(Project project, bool on)
+    {
+        Attempt(() => GitHub.SetAddsNew(project.Id, on));
+        Reload();
+    }
+
+    public void SetSendsAllWords(Project project, bool on)
+    {
+        Attempt(() => GitHub.SetSendsAll(project.Id, on));
+        Reload();
+    }
+
+    /// The project's GitHub dialog was opened to add all open issues, rather than to choose some.
+    public bool IsAddingAllIssues { get; private set; }
+
+    public void ShowGitHub(Project project, bool connectingAgain = false, bool addingAll = false)
+    {
+        IsAddingAllIssues = addingAll;
         GitHubProject = project;
         if (connectingAgain) _ = GitHub.Connect();
     }

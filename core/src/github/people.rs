@@ -120,14 +120,15 @@ pub(super) fn keep(store: &ProjectStore, task_id: &str, logins: &[String], me: &
 
 pub(super) fn of_task(conn: &Connection, task_id: &str) -> Result<Vec<Holder>, CoreError> {
     let mut statement =
-        conn.prepare_cached("SELECT login, is_me FROM github_assignee WHERE task_id = ?1 ORDER BY login")?;
+        conn.prepare_cached("SELECT login, is_me FROM github_assignee WHERE task_id = ?1 ORDER BY is_me, login")?;
     let rows = statement.query_map([task_id], |row| Ok(Holder { login: row.get(0)?, is_me: row.get(1)? }))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Everyone who has an issue on GitHub, by task.
 pub(crate) fn holders(conn: &Connection) -> Result<HashMap<String, Vec<Holder>>, CoreError> {
-    let mut statement = conn.prepare_cached("SELECT task_id, login, is_me FROM github_assignee ORDER BY login")?;
+    let mut statement =
+        conn.prepare_cached("SELECT task_id, login, is_me FROM github_assignee ORDER BY is_me, login")?;
     let rows = statement
         .query_map([], |row| Ok((row.get::<_, String>(0)?, Holder { login: row.get(1)?, is_me: row.get(2)? })))?;
     let mut found: HashMap<String, Vec<Holder>> = HashMap::new();

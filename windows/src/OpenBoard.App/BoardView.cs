@@ -1228,9 +1228,10 @@ public sealed class BoardView
             column.Children.Add(title);
         }
         var gitHub = GitHubParts.Chip(Model.GitHubOf(task));
+        var holders = Settings.Bool(SettingKey.ShowAssignee) ? GitHubParts.People(Model, task) : null;
         var current = Model.Agents.Current(task);
         var agentRun = AgentParts.Chip(current);
-        if (isBlocked || showsSubtasks || task.RepeatRule is not null || showsDue || showsLabels || showsModule || gitHub is not null || agentRun is not null || task.AgentSession.Holds())
+        if (isBlocked || showsSubtasks || task.RepeatRule is not null || showsDue || showsLabels || showsModule || gitHub is not null || holders is not null || agentRun is not null || task.AgentSession.Holds())
         {
             var chips = new FlowPanel { Spacing = 4 };
             if (isBlocked) chips.Children.Add(Parts.BlockedChip());
@@ -1253,6 +1254,7 @@ public sealed class BoardView
             if (task.RepeatRule is { } rule) chips.Children.Add(Parts.Chip(null, "↻", tip: $"Repeat · {rule}"));
             if (showsDue && task.DueDate is { } due) chips.Children.Add(Parts.DueChip(due, isDone));
             if (gitHub is not null) chips.Children.Add(gitHub);
+            if (holders is not null) chips.Children.Add(holders);
             if (agentRun is not null) chips.Children.Add(agentRun);
             else if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
             column.Children.Add(chips);

@@ -36,6 +36,8 @@ public sealed record GitHubIssue
     public long Number { get; init; }
     public string Title { get; init; } = "";
     public List<string> Labels { get; init; } = new();
+    /// Who has it on GitHub, by login.
+    public List<string> People { get; init; } = new();
 }
 
 public sealed record GitHubPreview
@@ -51,6 +53,10 @@ public sealed record GitHubLink
 {
     public string Repository { get; init; } = "";
     public GitHubProblem? Problem { get; init; }
+    /// Issues opened from now on become work items by themselves.
+    public bool AddsNew { get; init; }
+    /// Edited titles and notes go to GitHub too, not only how the work goes.
+    public bool SendsAll { get; init; }
 }
 
 public enum GitHubPullState { Draft, Open, ChangesRequested, Approved, Merged, Closed }
@@ -73,6 +79,14 @@ public sealed record GitHubTask
     public string IssueUrl { get; init; } = "";
     /// The issue was deleted, moved, or went out of reach.
     public bool IsDisconnected { get; init; }
+    /// Who has the issue on GitHub, by login.
+    public List<string> People { get; init; } = new();
+    /// The person signed in here is one of them.
+    public bool IsMine { get; init; }
+    /// The person took it here, but isn't on the issue: someone else was first, or they may not.
+    public bool IsHeld { get; init; }
+    /// Title or notes differ from the issue's, and the project keeps them here.
+    public bool HasOwnWords { get; init; }
     public GitHubPull? Pull { get; init; }
     /// Empty until work was started.
     public string Branch { get; init; } = "";
@@ -85,6 +99,29 @@ public sealed record GitHubTask
     /// for a task with only a branch.
     public string? Chip => Pull is { } pull ? $"{(Issue.Length == 0 ? $"#{pull.Number}" : Issue)} · {pull.StateTitle}"
         : Issue.Length == 0 ? null : Issue;
+
+    /// `@kofi, @efua`.
+    public string Names => NamesOf(People);
+
+    public static string NamesOf(IEnumerable<string> logins) => string.Join(", ", logins.Select(login => $"@{login}"));
+
+    /// `@kofi +1` on a card: who has the issue on GitHub. `isMine` is a card that shows the person here
+    /// as its assignee already, who isn't said twice.
+    public string? PeopleChip(bool isMine)
+    {
+        var others = People.Count - (isMine && IsMine ? 1 : 0);
+        if (others <= 0) return null;
+        // The core puts the person here last, so the first is someone else whenever there is one.
+        return others == 1 ? $"@{People[0]}" : $"@{People[0]} +{others - 1}";
+    }
+
+    /// Lists are compared by what is in them: a reload that changed nothing must not redraw the cards.
+    public bool Equals(GitHubTask? other) => other is not null
+        && (Issue, IssueUrl, IsDisconnected, IsMine, IsHeld, HasOwnWords, Pull, Branch, Folder)
+            .Equals((other.Issue, other.IssueUrl, other.IsDisconnected, other.IsMine, other.IsHeld, other.HasOwnWords, other.Pull, other.Branch, other.Folder))
+        && People.SequenceEqual(other.People);
+
+    public override int GetHashCode() => HashCode.Combine(Issue, Branch, People.Count);
 }
 
 /// Something asked of GitHub, for a view that shows each step of it.
@@ -336,6 +373,19 @@ public sealed class GitHubModel
         store.RunAsync<string>("github_start_work", new { task_id = taskId, branch, offline });
 
     public string SuggestedBranch(string taskId) => store.GitHub<string>("suggested_branch", new { task_id = taskId });
+
+    public void SetAddsNew(string projectId, bool on) => store.GitHub<bool>("set_adds_new", new { project_id = projectId, on });
+
+    public void SetSendsAll(string projectId, bool on) => store.GitHub<bool>("set_sends_all", new { project_id = projectId, on });
+
+    /// Assigns the task to the person here. Names who has its issue on GitHub instead, and assigns
+    /// nothing, unless they `join` them.
+    public List<string> AssignMe(string taskId, bool join) => store.GitHub<List<string>>("assign_me", new { task_id = taskId, join });
+
+    /// Replaces the issue's title and description with the ones here.
+    public Task SendWords(string taskId) => store.RunAsync<bool>("github_send_words", new { task_id = taskId });
+
+    public Task UseGitHubWords(string taskId) => store.RunAsync<bool>("github_use_github_words", new { task_id = taskId });
 
     public void Unlink(string projectId) => store.GitHub<bool>("unlink", new { project_id = projectId });
 

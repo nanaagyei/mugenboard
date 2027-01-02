@@ -128,6 +128,43 @@ public class GitHubTests
         await model.SyncGitHub(project);
         Assert.Equal("#9 · Draft", model.GitHubOf(own)!.Chip);
 
+        // Everything comes in, and nothing is redrawn when a reload finds the same.
+        hub.SetAddsNew(project.Id, true);
+        await model.SyncGitHub(project);
+        Assert.Equal(9, model.Tasks.Count);
+        Assert.True(model.GitHubLinkOf(project.Id)!.AddsNew);
+        var revision = hub.Revision;
+        model.Reload();
+        Assert.Equal(revision, hub.Revision);
+
+        // Taking what someone has on GitHub asks; taking what nobody has doesn't.
+        Assert.Null(model.ProblemSavingName("Ama"));
+        var free = model.Tasks.Single(task => model.GitHubOf(task)!.Issue == "#3");
+        model.AssignToMe(free);
+        Assert.Null(model.Joining);
+        await Until(() => model.GitHubOf(free)!.IsMine);
+        Assert.Null(model.GitHubOf(free)!.PeopleChip(isMine: true));
+        var held = model.Tasks.Single(task => model.GitHubOf(task)!.Issue == "#2");
+        Assert.Equal("@kofi", model.GitHubOf(held)!.PeopleChip(isMine: false));
+        model.AssignToMe(held);
+        Assert.Equal("@kofi has this issue. Join them?", model.Joining!.Title);
+        Assert.Null(model.Tasks.Single(task => task.Id == held.Id).AssigneeId);
+        await Until(() => !hub.Busy.Contains(project.Id));
+        model.Take(held, join: true);
+        await Until(() => model.GitHubOf(held)!.IsMine);
+        Assert.Equal("@kofi, @ama", model.GitHubOf(held)!.Names);
+        Assert.Equal("@kofi", model.GitHubOf(held)!.PeopleChip(isMine: true));
+        model.Joining = null;
+        await Until(() => !hub.Busy.Contains(project.Id));
+
+        // Words of one's own stay here until they are sent.
+        hub.SetSendsAll(project.Id, false);
+        model.Store.UpdateTask(model.Tasks.Single(task => task.Id == held.Id) with { Notes = "Ask Kofi first." });
+        await model.SyncGitHub(project);
+        Assert.True(model.GitHubOf(held)!.HasOwnWords);
+        await model.UseGitHubWords(held);
+        Assert.Equal(("Details.", false), (model.Tasks.Single(task => task.Id == held.Id).Notes, model.GitHubOf(held)!.HasOwnWords));
+
         // Out of reach: the project says so, with what would help.
         github.Mode = "lost";
         Assert.Null(await model.SyncGitHub(project));

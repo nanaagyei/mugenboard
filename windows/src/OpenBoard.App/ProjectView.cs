@@ -1043,6 +1043,7 @@ public sealed class ProjectView
         if (Model.ModuleOf(task) is { } module) chips.Children.Add(Parts.ModuleChip(module));
         foreach (var label in Model.LabelsOf(task)) chips.Children.Add(Parts.LabelChip(label));
         if (GitHubParts.Chip(Model.GitHubOf(task)) is { } gitHub) chips.Children.Add(gitHub);
+        if (GitHubParts.People(Model, task) is { } holders) chips.Children.Add(holders);
         if (AgentParts.Chip(Model.Agents.Current(task)) is { } agentRun) chips.Children.Add(agentRun);
         else if (task.AgentSession.Holds()) chips.Children.Add(Parts.AgentChip(task));
         if (Model.AssigneeOf(task) is { } assignee) chips.Children.Add(PersonParts.Assignee(assignee, 20).Id($"assignee-{Model.Identifier(task)}"));
