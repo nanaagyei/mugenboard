@@ -97,6 +97,10 @@ class GitHub(BaseHTTPRequestHandler):
             self.answer(404, {"message": "Not Found"})
         elif path == "/repos/ama/site":
             self.answer(200, {"full_name": "ama/site", "private": False, "has_issues": True})
+        elif path == "/repos/ama/handbook":
+            self.answer(200, {"full_name": "ama/handbook", "private": False, "has_issues": True})
+        elif path in ("/repos/ama/handbook/issues", "/repos/ama/handbook/pulls"):
+            self.answer(200, [])
         elif path == "/repos/ama/site/issues" and self.command == "POST":
             made = json.loads(sent)
             issues.append(issue(len(issues) + 1, made["title"], made["body"], made["labels"]))

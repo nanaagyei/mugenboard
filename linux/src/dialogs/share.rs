@@ -12,6 +12,7 @@ use gtk4 as gtk;
 use openboard_core::share::app::{
     SharedProject, SharingClash, SharingHub, SharingLink, SharingRequest, read_sharing_link, sharing_warning,
 };
+use openboard_core::share::guide::sharing_guide;
 use openboard_core::{CoreError, Member, Profile, Project};
 
 use super::github::{actions, clear_on_close, is_open, open_page, waiting};
@@ -22,8 +23,6 @@ use crate::{A, sharing, ui};
 const WIDE: i32 = 56;
 /// Where a new private repository is made. The project's name isn't told to GitHub.
 const NEW_REPOSITORY: &str = "https://github.com/new?visibility=private";
-/// The same steps in the README, for everyone who takes part.
-const GUIDE: &str = "https://github.com/nanaagyei/mugenboard#share-your-board-with-your-team";
 /// How often an open window looks for an answer, faster than the project syncs by itself.
 const LOOK: u32 = 10;
 
@@ -235,7 +234,7 @@ impl Share {
             row.insert(0, new);
         }
         self.slot.append(&actions(row));
-        self.slot.append(&guide(&self.window));
+        self.slot.append(&guide(&self.app));
         entry.grab_focus();
     }
 
@@ -334,7 +333,7 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
     body.append(&slot);
     clear_on_close(&window, &slot);
     slot.append(&waiting("Making a link…"));
-    let (shown, pid) = (window.clone(), project.id.clone());
+    let (a, shown, pid) = (app.clone(), window.clone(), project.id.clone());
     let access =
         if on_relay(app, &project.id) { "" } else { " They also need access to the repository: add them there." };
     work(
@@ -362,7 +361,7 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
                          under People. The link isn’t shown again."
                     };
                     slot.append(&ui::wrapped(next, "dim small", WIDE));
-                    slot.append(&guide(&shown));
+                    slot.append(&guide(&a));
                 }
                 Err(error) => slot.append(&ui::wrapped(&error, "problem", WIDE)),
             }
@@ -377,15 +376,82 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
     window.present();
 }
 
-fn guide(window: &gtk::Window) -> gtk::Button {
-    let weak = window.downgrade();
-    let button = ui::text_button("Step-by-Step Guide", "pill", move || {
-        if let Some(window) = weak.upgrade() {
-            open_page(&window, GUIDE);
-        }
-    });
+fn guide(app: &A) -> gtk::Button {
+    let a = app.clone();
+    let button = ui::text_button("Step-by-Step Guide", "pill", move || steps(&a, false));
     button.set_halign(gtk::Align::Start);
     button
+}
+
+/// How a team comes to work on one board, with the two ways to start.
+pub fn show_guide(app: &A) {
+    steps(app, true)
+}
+
+/// The guide over the window in front. Opened from a step of sharing, it only explains that step.
+fn steps(app: &A, starts: bool) {
+    let over = front();
+    let (window, body) = modal(app, "Share a board with your team", 520);
+    if let Some(over) = over.filter(|_| !starts) {
+        window.set_transient_for(Some(&over));
+    }
+    let told = sharing_guide();
+    let list = ui::vbox(8);
+    list.set_margin_end(12);
+    list.append(&ui::wrapped(&told.about, "", WIDE));
+    for part in told.parts {
+        let title = ui::lbl(&part.title, "strong");
+        title.set_margin_top(8);
+        list.append(&title);
+        for (number, step) in (part.first..).zip(part.steps) {
+            let row = ui::hbox(8);
+            let count = ui::lbl(&format!("{number}."), "dim");
+            count.set_width_chars(3);
+            count.set_xalign(1.0);
+            count.set_valign(gtk::Align::Start);
+            row.append(&count);
+            let words = ui::wrapped(&step, "", WIDE);
+            words.set_hexpand(true);
+            row.append(&words);
+            list.append(&row);
+        }
+    }
+    let title = ui::lbl("Good to know", "strong");
+    title.set_margin_top(8);
+    list.append(&title);
+    for note in told.notes {
+        list.append(&ui::wrapped(&note, "dim small", WIDE));
+    }
+    body.append(
+        &gtk::ScrolledWindow::builder()
+            .child(&list)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .max_content_height(480)
+            .build(),
+    );
+    let closing = |run: Box<dyn Fn()>| {
+        let weak = window.downgrade();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                window.close();
+            }
+            run();
+        }
+    };
+    let mut foot = vec![ui::text_button("Close", "pill", closing(Box::new(|| {})))];
+    if starts {
+        let a = app.clone();
+        let join_one = closing(Box::new(move || join(&a, "")));
+        foot.push(ui::text_button("Join a Shared Project…", "pill", join_one));
+        if let Some(project) = app.project().filter(|project| sharing::of(&app.st.borrow(), &project.id).is_none()) {
+            let a = app.clone();
+            let share_it = closing(Box::new(move || share(&a, None, &project)));
+            foot.push(ui::text_button("Share This Project…", "pill primary", share_it));
+        }
+    }
+    body.append(&actions(foot));
+    window.present();
 }
 
 /// The window in front, so a new one opens over it.
@@ -474,6 +540,7 @@ impl Join {
         if let Some(problem) = problem {
             self.slot.append(&ui::wrapped(problem, "problem", WIDE));
         }
+        self.slot.append(&guide(&self.app));
         let (this, text) = (self.clone(), entry.clone());
         let go = Rc::new(move || this.read(&text.text()));
         let on_enter = go.clone();

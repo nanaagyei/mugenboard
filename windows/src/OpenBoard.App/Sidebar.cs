@@ -306,7 +306,9 @@ public sealed class SidebarView
         if (project is null)
         {
             return Ui.Unavailable("", "No Projects", "Projects show here one at a time.",
-                Ui.Button("New Project", Model.BeginNewProject, accent: true).Id("sidebar-new-project"));
+                Ui.Column(8, Ui.Button("New Project", Model.BeginNewProject, accent: true).Id("sidebar-new-project").Center(),
+                    Ui.Button("Add from GitHub…", Model.AddFromGitHub).Id("sidebar-add-github").Center(),
+                    Ui.Button("Join a Shared Project…", () => Model.SharingSheet = new SharingSheet.Join("")).Id("sidebar-join").Center()));
         }
         var column = new StackPanel { Margin = new Thickness(8, 0, 8, 12) };
         column.Children.Add(Header(project));

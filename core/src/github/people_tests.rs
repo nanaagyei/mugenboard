@@ -458,3 +458,27 @@ fn an_issue_that_is_being_made_of_a_task_doesnt_come_in_as_another() {
     board.sync();
     assert_eq!((board.tasks().len(), board.fake.repo().issues.len()), (1, 1));
 }
+
+#[test]
+fn a_repository_becomes_a_project_of_its_own() {
+    let store = ProjectStore::open(":memory:".into()).unwrap();
+    let repo = |name: &str, issues: bool| (200, json!({ "full_name": name, "private": true, "has_issues": issues }));
+    let gone = (404, json!({ "message": "Not Found" }));
+    let (url, _) = super::super::testing::stand_in(vec![
+        repo("club/Team-Site", true),
+        repo("club/Team-Site", true),
+        gone,
+        repo("club/quiet", false),
+    ]);
+    let github = signed_in(&url);
+    let project = github.add_project(&store, "club/team-site").unwrap();
+    assert_eq!(project.name, "Team-Site");
+    assert_eq!(store.github_repository(&project.id).unwrap().as_deref(), Some("club/Team-Site"));
+    // Someone else's repository: what is written here stays here, as with any other link to it.
+    assert!(!choices(&store, &project.id).unwrap().sends_all);
+    let again = github.add_project(&store, "club/team-site").unwrap_err().to_string();
+    assert!(again.contains("club/Team-Site is linked to Team-Site already."), "{again}");
+    assert!(github.add_project(&store, "club/gone").is_err());
+    assert!(github.add_project(&store, "club/quiet").is_err());
+    assert_eq!(store.projects(true).unwrap().len(), 1);
+}

@@ -358,6 +358,9 @@ public sealed class GitHubModel
     public Task Link(string projectId, string repository) =>
         store.RunAsync<bool>("github_link", new { project_id = projectId, repository });
 
+    /// Makes a project for a repository and links them. Answers the project's id.
+    public Task<string> AddProject(string repository) => store.RunAsync<string>("github_add_project", new { repository });
+
     /// Imports the issues with these numbers from the last preview, all or none.
     public Task<int> Import(string projectId, IEnumerable<long> numbers) =>
         store.RunAsync<int>("github_import", new { project_id = projectId, numbers });

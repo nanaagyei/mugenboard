@@ -69,6 +69,12 @@ extension AppModel {
         if connectingAgain { gitHub.connect() }
     }
 
+    /// Opens the GitHub sheet to make a project of a repository.
+    func addFromGitHub() {
+        addsAllIssues = false
+        isAddingFromGitHub = true
+    }
+
     func isLinkedToGitHub(_ project: Project?) -> Bool {
         project.map { gitHub.links[$0.id] != nil } ?? false
     }

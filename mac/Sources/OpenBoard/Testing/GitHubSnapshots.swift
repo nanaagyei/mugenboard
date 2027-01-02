@@ -49,6 +49,8 @@ extension SnapshotRunner {
             set()
             await captureGitHubSheet(model: model, window: window, output: output, name: name) { model.showGitHub(for: project) }
         }
+        gitHub.pretend(account: account, repositories: .loaded(repositories))
+        await captureGitHubSheet(model: model, window: window, output: output, name: "add-project") { model.addFromGitHub() }
         gitHub.pretend(links: [project.id: link], tasks: [:], projectsWithFolder: [project.id])
         let imports: [(String, Loading<GitHubPreview>)] = [
             ("import", .loaded(preview)),
@@ -146,6 +148,7 @@ extension SnapshotRunner {
             open()
         } dismiss: {
             model.gitHubProject = nil
+            model.isAddingFromGitHub = false
             model.taskStartingWork = nil
             model.taskStartingAgent = nil
             model.projectBeingEdited = nil

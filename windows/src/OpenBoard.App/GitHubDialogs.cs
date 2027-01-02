@@ -12,7 +12,8 @@ internal sealed class GitHubDialog
     private enum Stage { SignIn, Repository, Issues }
 
     private readonly AppModel model;
-    private readonly Project project;
+    /// Nothing until a repository is chosen, when the dialog is to make a project of it.
+    private string? projectId;
     private readonly GitHubModel hub;
     private readonly ContentDialog dialog;
     private readonly ContentControl problemHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
@@ -30,10 +31,10 @@ internal sealed class GitHubDialog
     /// Every open issue, and new ones by themselves, instead of some chosen by hand.
     private bool addsAll;
 
-    private GitHubDialog(AppModel model, Project project)
+    private GitHubDialog(AppModel model, Project? project)
     {
         this.model = model;
-        this.project = project;
+        projectId = project?.Id;
         hub = model.GitHub;
         addsAll = model.IsAddingAllIssues;
         dialog = new ContentDialog { CloseButtonText = "Cancel" }.Id("github-dialog");
@@ -66,9 +67,11 @@ internal sealed class GitHubDialog
         Update();
     }
 
-    public static ContentDialog Build(AppModel model, Project project) => new GitHubDialog(model, project).dialog;
+    public static ContentDialog Build(AppModel model, Project? project) => new GitHubDialog(model, project).dialog;
 
-    private GitHubLink? Linked => model.GitHubLinkOf(project.Id);
+    private GitHubLink? Linked => model.GitHubLinkOf(projectId);
+
+    private Task LoadPreview() => projectId is { } id ? hub.LoadPreview(id) : Task.CompletedTask;
 
     private void Update()
     {
@@ -90,7 +93,7 @@ internal sealed class GitHubDialog
             picked = null;
             // These say so through `Changed`, which comes back here.
             if (now == Stage.Repository) _ = hub.LoadRepositories();
-            if (now == Stage.Issues) _ = hub.LoadPreview(project.Id);
+            if (now == Stage.Issues) _ = LoadPreview();
         }
         object shows = stage switch
         {
@@ -130,7 +133,7 @@ internal sealed class GitHubDialog
         var count = stage == Stage.Issues && hub.Preview.Value is { } preview ? choice.Chosen(preview.Issues).Count : 0;
         dialog.PrimaryButtonText = stage switch
         {
-            Stage.Repository when hub.Repositories.Value is { Count: > 0 } => "Link Repository",
+            Stage.Repository when hub.Repositories.Value is { Count: > 0 } => projectId is null ? "Add Project" : "Link Repository",
             Stage.Issues when addsAll && hub.Preview.Value is { } all => all.Issues.Count == 0 ? "Add New Issues" : $"Add All {IssueChoice.Count(all.Issues.Count)}",
             Stage.Issues when hub.Preview.Value is { Issues.Count: > 0 } => $"Import {IssueChoice.Count(count)}",
             _ => "",
@@ -210,7 +213,7 @@ internal sealed class GitHubDialog
     private FrameworkElement Issues()
     {
         if (!hub.Preview.IsDone) return GitHubParts.Waiting("Loading the open issues…");
-        if (hub.Preview.Problem is { } problem) return Failure("Couldn’t Load the Issues", problem, () => hub.LoadPreview(project.Id));
+        if (hub.Preview.Problem is { } problem) return Failure("Couldn’t Load the Issues", problem, LoadPreview);
         if (hub.Preview.Value is not { } preview) return new Grid();
         var adds = Linked is { AddsNew: true };
         if (adds) addsAll = false;
@@ -295,31 +298,45 @@ internal sealed class GitHubDialog
         return names;
     }
 
-    private Task Link() => picked is not { } repository ? Task.CompletedTask
-        : Run($"Linking {repository}…", () => hub.Link(project.Id, repository), () =>
+    private Task Link()
+    {
+        if (picked is not { } repository) return Task.CompletedTask;
+        if (projectId is { } known) return Run($"Linking {repository}…", () => hub.Link(known, repository), Follow);
+        var made = "";
+        return Run($"Adding {repository}…", async () => made = await hub.AddProject(repository), () =>
+        {
+            projectId = made;
+            Follow();
+            // Whoever stops here finds the new board open.
+            model.Destination = Destination.Project(made);
+            model.ProjectTab = ProjectTab.WorkItems;
+        });
+
+        void Follow()
         {
             // Everything is the usual choice for a repository that was just linked; the next step says how many.
             addsAll = true;
             model.Reload();
-        });
+        }
+    }
 
     /// Turns the switch on, then syncs once, which brings the issues in.
-    private Task AddAll() => Run("Adding the open issues…", async () =>
+    private Task AddAll() => projectId is not { } id ? Task.CompletedTask : Run("Adding the open issues…", async () =>
     {
-        hub.SetAddsNew(project.Id, true);
-        await hub.Sync(project.Id);
+        hub.SetAddsNew(id, true);
+        await hub.Sync(id);
     }, ShowBoard);
 
     private Task Import()
     {
-        if (hub.Preview.Value is not { } preview) return Task.CompletedTask;
+        if (projectId is not { } id || hub.Preview.Value is not { } preview) return Task.CompletedTask;
         var numbers = choice.Chosen(preview.Issues).Select(issue => issue.Number).ToList();
-        return Run($"Importing {IssueChoice.Count(numbers.Count)}…", () => hub.Import(project.Id, numbers), ShowBoard);
+        return Run($"Importing {IssueChoice.Count(numbers.Count)}…", () => hub.Import(id, numbers), ShowBoard);
     }
 
     private void ShowBoard()
     {
-        model.Destination = Destination.Project(project.Id);
+        if (projectId is { } id) model.Destination = Destination.Project(id);
         model.ProjectTab = ProjectTab.WorkItems;
         model.Reload();
         if (!isClosed) dialog.Hide();

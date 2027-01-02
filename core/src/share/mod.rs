@@ -24,6 +24,7 @@ pub mod command;
 mod crypto;
 mod files;
 mod git;
+pub mod guide;
 pub mod hub;
 mod invite;
 mod keys;

@@ -13,10 +13,12 @@ struct HomeView: View {
             ContentUnavailableView {
                 Label("No Projects Yet", systemImage: "square.stack.3d.up")
             } description: {
-                Text("Create a project to start planning, or import data with File > Import.")
+                Text("Create a project to start planning, add one from a repository on GitHub, or import data with File > Import.")
             } actions: {
                 Button("New Project") { model.beginNewProject() }
                     .glassButton(prominent: true)
+                Button("Add from GitHub…") { model.addFromGitHub() }
+                    .glassButton()
             }
         } else {
             VStack(spacing: 0) {

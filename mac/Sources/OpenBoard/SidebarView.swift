@@ -146,6 +146,8 @@ private struct PagerPages: View {
                     } actions: {
                         Button("New Project") { model.beginNewProject() }
                             .glassButton(prominent: true)
+                        Button("Add from GitHub…") { model.addFromGitHub() }
+                            .glassButton()
                         Button("Join a Shared Project…") { model.sharingSheet = .join(link: "") }
                             .glassButton()
                         JoiningRows(model: model)
@@ -279,6 +281,7 @@ private struct SpacePage: View {
             ProjectMenu(model: model, project: project)
             Divider()
             Button("New Project…") { model.beginNewProject() }
+            Button("Add from GitHub…") { model.addFromGitHub() }
         }
     }
 

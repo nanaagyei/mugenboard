@@ -124,6 +124,21 @@ foreach ($theme in 'light', 'dark') {
             Shot 'github-board'
         }
 
+        Step 'add a project from GitHub' {
+            Keys 'ctrl+alt+shift+n'
+            Wait 'github-repository-ama/handbook' 20000
+            Shot 'github-add-project'
+            Click 'github-repository-ama/handbook'
+            Invoke-Ui 'PrimaryButton'
+            Wait 'github-adds-new' 20000
+            Invoke-Ui 'CloseButton'
+            Gone 'github-dialog'
+            if (-not (@(Agent projects) | Where-Object { $_.name -eq 'handbook' })) { throw 'The repository did not become a project' }
+            Invoke-Ui 'spacebar-project-WEB'
+            Keys 'ctrl+2'
+            Wait "card-$($script:first)"
+        }
+
         Step 'start work on an item' {
             Invoke-Ui "card-$($script:first)"
             Wait 'panel-github-issue'

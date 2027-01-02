@@ -67,6 +67,7 @@ public static class Commands
     private const VirtualKeyModifiers Ctrl = VirtualKeyModifiers.Control;
     private const VirtualKeyModifiers CtrlShift = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift;
     private const VirtualKeyModifiers CtrlAlt = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu;
+    private const VirtualKeyModifiers CtrlAltShift = CtrlAlt | VirtualKeyModifiers.Shift;
     private const VirtualKeyModifiers Alt = VirtualKeyModifiers.Menu;
     private const VirtualKeyModifiers None = VirtualKeyModifiers.None;
 
@@ -94,6 +95,7 @@ public static class Commands
             C("new-task", "New Work Item…", "", VirtualKey.N, Ctrl, Always, () => model.BeginNewTask()),
             C("quick-add", "Quick Add…", "\uE765", VirtualKey.Space, CtrlShift, Always, model.BeginQuickAdd),
             C("new-project", "New Project…", "", VirtualKey.N, CtrlShift, Always, model.BeginNewProject),
+            C("add-github", "Add from GitHub…", GitHubParts.Glyph, VirtualKey.N, CtrlAltShift, Always, model.AddFromGitHub),
             null,
             C("join", "Join a Shared Project…", PersonParts.Glyph, VirtualKey.J, CtrlAlt, Always, () => model.SharingSheet = new SharingSheet.Join("")),
             null,
@@ -240,6 +242,7 @@ public static class Commands
         var help = new List<AppCommand?>
         {
             C("shortcuts", "Keyboard Shortcuts…", "", Slash, Ctrl, Always, () => shell.ShowShortcuts()),
+            C("sharing-guide", "Sharing Guide", "\uE897", VirtualKey.None, None, Always, () => model.SharingSheet = new SharingSheet.Guide()),
             C("agent-guide", "Agents and the mugen Command…", "", VirtualKey.None, None, Always, () => shell.ShowAgentGuide()),
             C("about", "About Mugen", "", VirtualKey.None, None, Always, () => shell.ShowAbout()),
         };

@@ -262,6 +262,12 @@ impl GitHubHub {
         self.github.link(&store, &project_of(&store, &project_id)?, &repository).map(|_| ())
     }
 
+    /// Makes a project for a repository and links them. Returns the project's id.
+    pub fn add_project(&self, repository: String) -> Result<String, CoreError> {
+        let store = self.own_store()?;
+        self.github.add_project(&store, &repository).map(|project| project.id)
+    }
+
     pub fn preview(&self, project_id: String) -> Result<GitHubPreview, CoreError> {
         let store = self.own_store()?;
         let preview = self.github.preview(&store, &project_of(&store, &project_id)?, &[])?;

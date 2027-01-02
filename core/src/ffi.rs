@@ -38,6 +38,7 @@ use crate::people::{Member, Profile};
 use crate::picture::note_gist;
 use crate::quick;
 use crate::share::app::{SharingHub, read_sharing_link, sharing_warning};
+use crate::share::guide::sharing_guide;
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -313,6 +314,7 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "sign_out" => h.sign_out().map(|_| json!(true)),
         "repositories" => to_json(h.repositories()),
         "link" => h.link(project()?, a.get("repository")?).map(|_| json!(true)),
+        "add_project" => to_json(h.add_project(a.get("repository")?)),
         "preview" => to_json(h.preview(project()?)),
         "import" => to_json(h.import_issues(project()?, a.get("numbers")?)),
         "sync" => to_json(h.sync_now(project()?)),
@@ -350,6 +352,7 @@ fn share_call(h: &SharingHub, op: &str, args: &Value) -> Result<Result<Value, Co
     let project = || a.get::<String>("project_id");
     Ok(match op {
         "warning" => Ok(json!(sharing_warning())),
+        "guide" => Ok(json!(sharing_guide())),
         "read_link" => to_json(read_sharing_link(&a.get::<String>("link")?)),
         "start_syncing" => {
             h.start_syncing();

@@ -14,10 +14,27 @@ internal static class SharingParts
     /// Where a new private repository is made. The project's name isn't told to GitHub.
     public const string NewRepository = "https://github.com/new?visibility=private";
 
-    /// The same steps in the README, for everyone who takes part.
-    public static Button Guide() => Ui.Button("Step-by-Step Guide",
-        () => GitHubParts.OpenPage("https://github.com/nanaagyei/mugenboard#share-your-board-with-your-team")).Id("sharing-guide");
+    /// Shows the guide in the same dialog; `back` draws the step it was opened from again.
+    public static Button Guide(AppModel model, SharingFrame frame, Action back) => Ui.Button("Step-by-Step Guide",
+        () => frame.Show(GuideTitle, Steps(model), "Back", back)).Id("sharing-guide");
 
+    public const string GuideTitle = "Share a Board with Your Team";
+
+    /// How a team comes to work on one board, in the core's words.
+    public static FrameworkElement Steps(AppModel model)
+    {
+        var guide = model.Sharing.Guide;
+        var column = Ui.Column(10, Ui.Text(guide.About, wrap: true)).Id("sharing-guide-steps");
+        foreach (var part in guide.Parts)
+        {
+            column.Children.Add(Ui.BodyStrong(part.Title).Margin(0, 8, 0, 0));
+            for (var i = 0; i < part.Steps.Count; i++)
+                column.Children.Add(Ui.Columns("28,*", Ui.Text($"{part.First + i}.", 14, null, Ui.TextSecondary), Ui.Text(part.Steps[i], wrap: true)));
+        }
+        column.Children.Add(Ui.BodyStrong("Good to know").Margin(0, 8, 0, 0));
+        foreach (var note in guide.Notes) column.Children.Add(Aside(note));
+        return column;
+    }
 
     public static FontIcon Icon(SharedProject shared, double size) => shared.State switch
     {
@@ -175,8 +192,21 @@ internal static class SharingDialogs
         SharingSheet.Joining one => Joining(shell.Model, one.Number),
         SharingSheet.Leave one => Leave(shell.Model, one.Project),
         SharingSheet.Both one => Both(shell.Model, one.Task, one.Clash),
+        SharingSheet.Guide => Guide(shell.Model),
         _ => null,
     };
+
+    /// The guide by itself, with the two ways to start.
+    private static ContentDialog Guide(AppModel model)
+    {
+        var frame = new SharingFrame(model, "guide-dialog");
+        void Join() => model.SharingSheet = new SharingSheet.Join("");
+        if (model.SpaceProject is { } project && !model.IsShared(project))
+            frame.Show(SharingParts.GuideTitle, SharingParts.Steps(model), $"Share {project.Name}…", () => model.ShowSharing(project),
+                "Join a Shared Project…", Join, close: "Close");
+        else frame.Show(SharingParts.GuideTitle, SharingParts.Steps(model), "Join a Shared Project…", Join, close: "Close");
+        return frame.Dialog;
+    }
 
     /// Enter in a field does what the main button does, unless an input method is still composing.
     private static TextBox Field(string id, string name, string text, string placeholder, Action enter)
@@ -205,13 +235,13 @@ internal static class SharingDialogs
         FrameworkElement Step(int number, params UIElement?[] rest) =>
             Ui.Column(12, rest.Prepend(Ui.Caption($"Step {number} of 4").Id($"share-step-{number}")).ToArray());
 
-        void Choose(Place typed)
+        void Choose(Place typed, string typedName = "")
         {
             var isRelay = typed.Password is not null;
             TextBox? name = null;
             TextBox address = null!;
             PasswordBox password = null!;
-            if (model.Profile.Name.Length == 0) name = Field("share-name", "Your name", "", "What others see", Go);
+            if (model.Profile.Name.Length == 0) name = Field("share-name", "Your name", typedName, "What others see", Go);
             address = isRelay ? Field("share-relay", "Relay", typed.Address, "https://relay.example.org", Go)
                 : Field("share-address", "Repository", typed.Address, "https://… or git@example.org:team/board.git", Go);
             password = new PasswordBox { Header = "Password", Password = typed.Password ?? "", PlaceholderText = "Whoever runs the relay has it" }
@@ -242,7 +272,8 @@ internal static class SharingDialogs
                 isRelay ? password : null,
                 isRelay ? SharingParts.Aside("People you invite don’t need the password.")
                     : Ui.Button("New Repository on GitHub…", () => GitHubParts.OpenPage(SharingParts.NewRepository)).Id("share-new-repository"),
-                SharingParts.Guide()),
+                SharingParts.Guide(model, frame,
+                    () => Choose(new(address.Text, isRelay ? password.Password : null), name?.Text ?? ""))),
                 "Continue", Go);
 
             void Go()
@@ -297,7 +328,9 @@ internal static class SharingDialogs
             if (!await frame.Run("Making a link…", async () => link = await model.Sharing.Invite(project.Id, forMe))) return;
             var shown = new TextBox { Text = link, IsReadOnly = true, FontFamily = Ui.Mono, FontSize = 12 }.Id("invite-link", "Invitation link");
             shown.GotFocus += (_, _) => shown.SelectAll();
-            frame.Show(title, Ui.Column(12,
+            Ready();
+
+            void Ready() => frame.Show(title, Ui.Column(12,
                 Ui.Text(forMe ? "Open this link in Mugen on your other computer. It works once, within 7 days."
                     : "Send this link to one person. It works once, within 7 days."
                         + (model.Sharing.IsOnRelay(project.Id) ? "" : " They also need access to the repository: add them there."), wrap: true),
@@ -305,7 +338,7 @@ internal static class SharingDialogs
                 SharingParts.Aside(forMe
                     ? "When you open it there, you get a code. Compare it with the one here, then let that computer in under People. The link isn’t shown again."
                     : "When they open it, they get a code. Ask them for it by phone or in person, then let them in under People. The link isn’t shown again."),
-                SharingParts.Guide()),
+                SharingParts.Guide(model, frame, Ready)),
                 "Copy Link", Copy, "People…", () => model.SharingSheet = new SharingSheet.People(project), close: "Done");
 
             void Copy()
@@ -357,7 +390,8 @@ internal static class SharingDialogs
         {
             TextBox field = null!;
             field = Field("join-link", "Invitation", typed, "mugen://join#…", () => Read(field.Text));
-            frame.Show("Join a Shared Project", Ui.Column(12, Ui.Text("Paste the invitation someone sent you.", wrap: true), field),
+            frame.Show("Join a Shared Project", Ui.Column(12, Ui.Text("Paste the invitation someone sent you.", wrap: true), field,
+                    SharingParts.Guide(model, frame, () => Paste(field.Text))),
                 "Continue", () => Read(field.Text));
         }
 

@@ -394,7 +394,8 @@ struct ProjectGitHubSection: View {
 /// the first of these that isn't done.
 struct GitHubSheet: View {
     let model: AppModel
-    let project: Project
+    /// Nothing until a repository is chosen, when the sheet is to make a project of it.
+    @ViewState private var project: Project?
     @ViewState private var query = ""
     @ViewState private var picked: String?
     @ViewState private var choice = IssueChoice()
@@ -405,10 +406,15 @@ struct GitHubSheet: View {
     @ViewState private var problem: GitHubProblem?
     @Environment(\.dismiss) private var dismiss
 
+    init(model: AppModel, project: Project?) {
+        self.model = model
+        _project = State(initialValue: project)
+    }
+
     private enum Stage { case signIn, repository, issues }
 
     private var gitHub: GitHubModel { model.gitHub }
-    private var link: GitHubLink? { gitHub.links[project.id] }
+    private var link: GitHubLink? { project.flatMap { gitHub.links[$0.id] } }
 
     private var stage: Stage {
         if gitHub.signIn != nil || !gitHub.isSignedIn { return .signIn }
@@ -419,7 +425,7 @@ struct GitHubSheet: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
-                Text(verbatim: link.map { "\(project.name) · \($0.repository)" } ?? project.name)
+                Text(verbatim: subtitle)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,6 +451,11 @@ struct GitHubSheet: View {
         .onDisappear { gitHub.cancelSignIn() }
     }
 
+    private var subtitle: String {
+        guard let project else { return "Mugen makes a project of it, with its issues as work items." }
+        return link.map { "\(project.name) · \($0.repository)" } ?? project.name
+    }
+
     private var title: String {
         switch stage {
         case .signIn: "Connect GitHub"
@@ -460,7 +471,7 @@ struct GitHubSheet: View {
         case .repository: await gitHub.loadRepositories()
         case .issues:
             choice = IssueChoice()
-            await gitHub.loadPreview(projectID: project.id)
+            if let project { await gitHub.loadPreview(projectID: project.id) }
         }
     }
 
@@ -487,7 +498,9 @@ struct GitHubSheet: View {
         case .issues:
             switch gitHub.preview {
             case .idle, .loading: Waiting(text: "Loading the open issues…")
-            case .failed(let problem): failure("Couldn’t Load the Issues", problem) { await gitHub.loadPreview(projectID: project.id) }
+            case .failed(let problem): failure("Couldn’t Load the Issues", problem) {
+                if let project { await gitHub.loadPreview(projectID: project.id) }
+            }
             case .loaded(let preview): issues(preview)
             }
         }
@@ -555,13 +568,20 @@ struct GitHubSheet: View {
 
     private func linkPicked() {
         guard let picked else { return }
-        let hub = gitHub.hub, id = project.id
-        run("Linking \(picked)…") {
-            try hub.link(projectId: id, repository: picked)
-        } done: {
+        let hub = gitHub.hub, known = project?.id
+        run(known == nil ? "Adding \(picked)…" : "Linking \(picked)…") {
+            guard let known else { return try hub.addProject(repository: picked) }
+            try hub.link(projectId: known, repository: picked)
+            return known
+        } done: { id in
             // Everything is the usual choice for a repository that was just linked; the next step says how many.
             addsAll = true
             model.reload()
+            guard known == nil else { return }
+            project = model.project(withID: id)
+            // Whoever stops here finds the new board open.
+            model.destination = .project(id)
+            model.projectTab = .workItems
         }
     }
 
@@ -590,18 +610,19 @@ struct GitHubSheet: View {
 
     /// Turns the switch on, then syncs once, which brings the issues in.
     private func addAll() {
-        let hub = gitHub.hub, id = project.id
+        guard let id = project?.id else { return }
+        let hub = gitHub.hub
         run("Adding the open issues…") {
             try hub.setAddsNew(projectId: id, on: true)
             _ = try hub.syncNow(projectId: id)
-        } done: {
+        } done: { _ in
             showBoard()
         }
     }
 
     private func showBoard() {
         dismiss()
-        model.destination = .project(project.id)
+        if let project { model.destination = .project(project.id) }
         model.projectTab = .workItems
         model.reload()
     }
@@ -680,10 +701,11 @@ struct GitHubSheet: View {
     }
 
     private func importIssues(_ numbers: [Int64]) {
-        let hub = gitHub.hub, id = project.id
+        guard let id = project?.id else { return }
+        let hub = gitHub.hub
         run("Importing \(IssueChoice.count(numbers.count))…") {
             _ = try hub.importIssues(projectId: id, numbers: numbers)
-        } done: {
+        } done: { _ in
             showBoard()
         }
     }
@@ -700,7 +722,7 @@ struct GitHubSheet: View {
             case .signIn:
                 EmptyView()
             case .repository:
-                Button("Link Repository", action: linkPicked)
+                Button(project == nil ? "Add Project" : "Link Repository", action: linkPicked)
                     .keyboardShortcut(.defaultAction)
                     .disabled(picked == nil || working != nil)
             case .issues:
@@ -718,15 +740,14 @@ struct GitHubSheet: View {
         }
     }
 
-    private func run(
-        _ text: String, _ work: @escaping @Sendable () throws -> Void, done: @escaping () -> Void
+    private func run<Answer: Sendable>(
+        _ text: String, _ work: @escaping @Sendable () throws -> Answer, done: @escaping (Answer) -> Void
     ) {
         working = text
         problem = nil
         Task {
             do {
-                try await offMain(work)
-                done()
+                done(try await offMain(work))
             } catch {
                 problem = GitHubModel.problem(error)
             }
@@ -1073,6 +1094,9 @@ struct GitHubPrompts: ViewModifier {
                 set: { model.gitHubProject = $0?.project }
             )) { shown in
                 GitHubSheet(model: model, project: shown.project)
+            }
+            .sheet(isPresented: Bindable(model).isAddingFromGitHub) {
+                GitHubSheet(model: model, project: nil)
             }
             .sheet(item: Binding(
                 get: { model.taskStartingWork.map(StartingTask.init) },

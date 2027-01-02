@@ -63,6 +63,7 @@ There is no account and no Mugen server: a board is a file you own.
 
 - **Issues** come onto the board as items, new ones by themselves if you like, and the two stay in step:
   title, notes, labels, open or closed.
+- **Start from a repository**: **Add from GitHub…** makes a project of it, with its issues on the board.
 - **See who has an issue** on its card, and take one that nobody has: GitHub then shows you on it.
 - **Someone else's repository** works too. Use the sign-in of GitHub's [`gh`](https://cli.github.com) command,
   or ask the owner to install Mugen's GitHub app.
@@ -114,6 +115,9 @@ To look around with something on the board, import
 download and install it yourself, and your data stays where it is.
 
 ## Share your board with your team
+
+Mugen shows these steps too: **Sharing Guide** in the **File** menu on a Mac, in the **Help** menu on Windows, and in
+the search (Ctrl+K) on Linux.
 
 From download to a board you all work on. One person, the **owner**, has the board; everyone else joins it.
 

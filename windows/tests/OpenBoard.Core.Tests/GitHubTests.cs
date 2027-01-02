@@ -111,6 +111,13 @@ public class GitHubTests
         Assert.All(model.Tasks, task => Assert.StartsWith("#", model.GitHubOf(task)!.Chip));
         Assert.Equal(new[] { "Everything is the same on both sides." }, await model.SyncGitHub(project));
 
+        // A repository becomes a project of its own, unless one follows it already.
+        var made = await hub.AddProject("ama/handbook");
+        model.Reload();
+        Assert.Equal(("handbook", "ama/handbook"), (model.ProjectWithId(made)!.Name, model.GitHubLinkOf(made)!.Repository));
+        await Assert.ThrowsAsync<CoreException>(() => hub.AddProject("ama/site"));
+        Assert.Single(model.Projects, one => one.Name == "site" || one.Id == project.Id);
+
         // An item made here becomes an issue once.
         var own = model.Store.CreateTask(model.BoardLanes[0].Id, "Write the about page", false);
         model.Reload();
@@ -238,6 +245,15 @@ public class GitHubTests
         Assert.Equal((Presentation.GitHub, null), (model.OpenPresentation, model.ProjectBeingEdited));
         model.TaskStartingWork = temp.Store.Tasks(project.Id)[0];
         Assert.Equal((Presentation.StartWork, null), (model.OpenPresentation, model.GitHubProject));
+        model.AddFromGitHub();
+        Assert.Equal((Presentation.GitHub, null), (model.OpenPresentation, model.TaskStartingWork));
+        model.ShowGitHub(project);
+        Assert.Equal((Presentation.GitHub, false), (model.OpenPresentation, model.IsAddingFromGitHub));
+        model.AddFromGitHub();
+        Assert.Null(model.GitHubProject);
+        model.SharingSheet = new SharingSheet.Guide();
+        Assert.Equal((Presentation.Sharing, false), (model.OpenPresentation, model.IsAddingFromGitHub));
+        model.AddFromGitHub();
         model.CloseAll();
         Assert.Null(model.OpenPresentation);
         Assert.StartsWith("https://github.com/", model.GitHub.AccessUrl);

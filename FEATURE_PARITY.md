@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (182 feature rows; a cell's first
+Counts generated mechanically from the tables below (184 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 156 | 12 | 14 | 182 |
-| Windows | 153 | 22 | 7 | 182 |
-| Linux | 92 | 55 | 35 | 182 |
+| macOS | 158 | 12 | 14 | 184 |
+| Windows | 155 | 22 | 7 | 184 |
+| Linux | 94 | 55 | 35 | 184 |
 
 Headline gaps:
 
@@ -202,6 +202,7 @@ Headline gaps:
 | Outside links create/disconnect in GUI | ❌ CLI/connector only | ❌ CLI only | ❌ CLI only |
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy |
 | Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ✅ Project Settings › GitHub, Ctrl+Alt+G: search, tick issues, filter by label | ✅ Project Settings › GitHub: search, tick issues, filter by label |
+| Make a project of a GitHub repository | ✅ Add from GitHub… in the empty states, File menu, ⌥⇧⌘N, ⌘K | ✅ Add from GitHub… on the welcome screen, in the empty states, File menu, Ctrl+Alt+Shift+N, Ctrl+K | ✅ Add from GitHub… in the empty states, Ctrl+K |
 | Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ✅ once a minute while the app is open, Sync with GitHub Now Ctrl+Alt+Y, Create GitHub Issue Ctrl+Alt+U, a notice on the board when it fails | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
 | New GitHub issues become items by themselves | ✅ asked when linking, with how many come in; a switch in Project Settings | ✅ same | ✅ same, the switch in the project's GitHub window |
 | Who has an issue on GitHub | ✅ `@name` on cards, rows, and in the task panel; taking an item assigns you there and asks before you join someone | ✅ same | ✅ same |
@@ -233,6 +234,7 @@ Headline gaps:
 | Claim a task / set yourself Working or Blocked in GUI | ❌ by design (apps never claim) | ❌ by design | ❌ by design |
 | Share a project with invited people through a private Git repository | ✅ Share Project ⇧⌘S; invite, let in, remove, owners, and leave in Project Settings › People | ✅ Share Project Ctrl+Shift+S, Ctrl+K; invite, let in, remove, owners, and leave in People | ✅ the project menu, Ctrl+K; invite, let in, remove, owners, and leave in People |
 | Share a project through a relay of your own, without a Git repository | ✅ Share Project, Relay; changes arrive within seconds | ✅ same | ✅ same |
+| Step-by-step guide to sharing a board | ✅ File › Sharing Guide, ⌘K, and from Share, Invite, and Join | ✅ Help › Sharing Guide, Ctrl+K, and from Share, Invite, and Join | ✅ Ctrl+K, and from Share, Invite, and Join |
 | Join a shared project from a `mugen://` link or by pasting it | ✅ ⌥⌘J, ⌘K | ✅ Ctrl+Alt+J, Ctrl+K; Windows opens the links with Mugen, which Settings › General turns off | ✅ Ctrl+K |
 | Whether a shared project is up to date, and what waits to be sent | ✅ header, sidebar, Project Settings › People; syncs by itself, or ⌥⌘S | ✅ header, sidebar, People; syncs by itself, or Ctrl+Alt+S | ✅ header, sidebar, People; syncs by itself, or Sync Now |
 | Attached files in a shared project | ✅ up to 10 MB each; the row says when one is on its way, waits to be sent, or isn't shared | ✅ same | ✅ same |

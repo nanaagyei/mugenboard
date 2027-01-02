@@ -1229,7 +1229,7 @@ pub fn palette(app: &A) {
                     rows.push((ui::icon("filter").upcast(), name, "View".into(), open));
                 }
             }
-            let commands: [Command; 31] = [
+            let commands: [Command; 33] = [
                 ("Work item links", "Ctrl L", links::show),
                 ("New work item", "Ctrl N", |a| new_task(a, None)),
                 ("Quick Add", "Ctrl Alt N", quick::show),
@@ -1245,7 +1245,9 @@ pub fn palette(app: &A) {
                     }
                 }),
                 ("Join a shared project…", "", |a| share::join(a, "")),
+                ("Sharing guide", "", share::show_guide),
                 ("New project", "Ctrl Shift N", |a| edit_project(a, None)),
+                ("Add a project from GitHub…", "", github::add_project),
                 ("Go to Home", "Ctrl 0", |a| a.go(View::Home)),
                 ("Go to Agents", "Ctrl Shift J", |a| a.go(View::Agents)),
                 ("Dependencies", "Ctrl 6", |a| a.go(View::Dependencies)),

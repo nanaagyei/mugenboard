@@ -192,6 +192,21 @@ public sealed record LeaveQuestion
 }
 
 /// A dialog about sharing. One is open at a time (`AppModel.SharingSheet`).
+/// How a team comes to work on one board, in the core's words. Steps count on from part to part.
+public sealed record SharingGuide
+{
+    public string About { get; init; } = "";
+    public List<SharingGuidePart> Parts { get; init; } = new();
+    public List<string> Notes { get; init; } = new();
+}
+
+public sealed record SharingGuidePart
+{
+    public string Title { get; init; } = "";
+    public int First { get; init; }
+    public List<string> Steps { get; init; } = new();
+}
+
 public abstract record SharingSheet
 {
     /// Who is in the project, shared or not.
@@ -205,6 +220,7 @@ public abstract record SharingSheet
     public sealed record Joining(string Number) : SharingSheet;
     public sealed record Leave(Project Project) : SharingSheet;
     public sealed record Both(TaskItem Task, SharingClash Clash) : SharingSheet;
+    public sealed record Guide : SharingSheet;
 
     /// The same while it's about the same thing, so a reload doesn't open it anew.
     public string Key => this switch
@@ -217,6 +233,7 @@ public abstract record SharingSheet
         Joining one => $"joining-{one.Number}",
         Leave one => $"leave-{one.Project.Id}",
         Both one => $"both-{one.Task.Id}-{one.Clash.Field}",
+        Guide => "guide",
         _ => "",
     };
 }
@@ -255,6 +272,8 @@ public sealed class SharingModel
 
     /// Has to show wherever people share.
     public string Warning => Ask<string>("warning");
+
+    public SharingGuide Guide => Ask<SharingGuide>("guide");
 
     /// Syncs shared projects by itself from now on, until the store closes.
     public void Start() => Ask<bool>("start_syncing");

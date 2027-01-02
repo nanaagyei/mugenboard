@@ -11,7 +11,31 @@ public sealed partial class AppModel
     public Project? GitHubProject
     {
         get => gitHubProject;
-        set { if (Set(ref gitHubProject, value) && value is not null) Opened(Presentation.GitHub); }
+        set
+        {
+            if (!Set(ref gitHubProject, value) || value is null) return;
+            IsAddingFromGitHub = false;
+            Opened(Presentation.GitHub);
+        }
+    }
+
+    private bool isAddingFromGitHub;
+    /// The same dialog without a project: one is made of the repository that is chosen.
+    public bool IsAddingFromGitHub
+    {
+        get => isAddingFromGitHub;
+        set
+        {
+            if (!Set(ref isAddingFromGitHub, value) || !value) return;
+            GitHubProject = null;
+            Opened(Presentation.GitHub);
+        }
+    }
+
+    public void AddFromGitHub()
+    {
+        IsAddingAllIssues = false;
+        IsAddingFromGitHub = true;
     }
 
     private TaskItem? taskStartingWork;

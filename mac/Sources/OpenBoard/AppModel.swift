@@ -390,7 +390,19 @@ final class AppModel {
     }
     /// The project whose way to GitHub is open: connecting, its repository, or the issues to import.
     var gitHubProject: Project? {
-        didSet { if gitHubProject != nil { opened(.gitHub) } }
+        didSet {
+            guard gitHubProject != nil else { return }
+            isAddingFromGitHub = false
+            opened(.gitHub)
+        }
+    }
+    /// The same sheet without a project: one is made of the repository that is chosen.
+    var isAddingFromGitHub = false {
+        didSet {
+            guard isAddingFromGitHub else { return }
+            gitHubProject = nil
+            opened(.gitHub)
+        }
     }
     var taskStartingWork: TaskItem? {
         didSet { if taskStartingWork != nil { opened(.startWork) } }
@@ -919,7 +931,10 @@ final class AppModel {
         if kept != .newModule { isCreatingModule = false }
         if kept != .projectList { isShowingProjectList = false }
         if kept != .connectorQuestion { connectorAsking = nil }
-        if kept != .gitHub { gitHubProject = nil }
+        if kept != .gitHub {
+            gitHubProject = nil
+            isAddingFromGitHub = false
+        }
         if kept != .startWork { taskStartingWork = nil }
         if kept != .startAgent { taskStartingAgent = nil }
         if kept != .reviewAgent { runBeingReviewed = nil }
@@ -948,7 +963,7 @@ final class AppModel {
             || iconEditorProjectID != nil || isManagingProjects || archiveProjectID != nil || projectBeingEdited != nil
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || subtasksAsking != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
-            || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
+            || connectorAsking != nil || gitHubProject != nil || isAddingFromGitHub || taskStartingWork != nil || taskStartingAgent != nil
             || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || isSettingUsageLimits || taskBecomingIssue != nil || gitHubNotice != nil || joining != nil || taskSendingWords != nil || taskWaitingForName != nil
             || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || showsPlanning || quickAdd != nil || errorMessage != nil
     }

@@ -117,8 +117,9 @@ public sealed class HomeView
                 UpdateDraftPreview();
                 return;
             }
-            host.Content = Ui.Unavailable("", "No Projects Yet", "Create a project to start planning, or import data with File › Import.",
-                Ui.Button("New Project", Model.BeginNewProject, accent: true).Id("home-new-project"));
+            host.Content = Ui.Unavailable("", "No Projects Yet", "Create a project to start planning, add one from a repository on GitHub, or import data with File › Import.",
+                Ui.Button("New Project", Model.BeginNewProject, accent: true).Id("home-new-project"),
+                Ui.Button("Add from GitHub…", Model.AddFromGitHub).Id("home-add-github"));
             return;
         }
         var open = Model.Tasks.Where(task => task.Status != TaskStatus.Done).ToList();

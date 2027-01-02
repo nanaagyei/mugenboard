@@ -379,7 +379,8 @@ fn fill_account(app: &A, window: &gtk::Window, slot: &gtk::Box) {
 /// The GitHub window of a project: choosing its repository, then its sync, import, and Unlink.
 struct Link {
     app: A,
-    project: Project,
+    /// Nothing while a project is still to be made, of the repository that is chosen.
+    project: RefCell<Option<Project>>,
     window: gtk::Window,
     slot: gtk::Box,
 }
@@ -392,7 +393,18 @@ pub(crate) fn repository(app: &A, parent: Option<&gtk::Window>, project: &Projec
     let slot = ui::vbox(12);
     body.append(&slot);
     clear_on_close(&window, &slot);
-    Rc::new(Link { app: app.clone(), project: project.clone(), window: window.clone(), slot }).show();
+    Rc::new(Link { app: app.clone(), project: RefCell::new(Some(project.clone())), window: window.clone(), slot })
+        .show();
+    window.present();
+}
+
+/// Makes a project of a repository: connect, choose it, then its issues.
+pub(crate) fn add_project(app: &A) {
+    let (window, body) = modal(app, "Add from GitHub", 460);
+    let slot = ui::vbox(12);
+    body.append(&slot);
+    clear_on_close(&window, &slot);
+    Rc::new(Link { app: app.clone(), project: RefCell::new(None), window: window.clone(), slot }).show();
     window.present();
 }
 
@@ -400,8 +412,14 @@ pub(crate) fn repository(app: &A, parent: Option<&gtk::Window>, project: &Projec
 type Choices = Option<(Account, Vec<Repository>)>;
 
 impl Link {
+    /// Only for the steps after a repository was chosen: from then on there is one.
+    fn project(&self) -> Project {
+        self.project.borrow().clone().expect("a repository is chosen before its project is used")
+    }
+
     fn show(self: &Rc<Self>) {
-        match self.app.store.github_repository(&self.project.id) {
+        let Some(project) = self.project.borrow().clone() else { return self.load() };
+        match self.app.store.github_repository(&project.id) {
             Ok(Some(name)) => self.linked(&name, None),
             Ok(None) => self.load(),
             Err(error) => self.failed(&error.to_string()),
@@ -446,11 +464,12 @@ impl Link {
 
     fn signed_out(self: &Rc<Self>) {
         ui::clear(&self.slot);
-        self.slot.append(&ui::wrapped(
-            "Link this project to a repository to import its issues and keep both sides the same.",
-            "",
-            WIDE,
-        ));
+        let what = if self.project.borrow().is_some() {
+            "Link this project to a repository to import its issues and keep both sides the same."
+        } else {
+            "Make a project of a repository, with its issues as work items, and keep both sides the same."
+        };
+        self.slot.append(&ui::wrapped(what, "", WIDE));
         self.slot.append(&ui::wrapped("Connect GitHub first. It takes a minute.", "dim", WIDE));
         let this = self.clone();
         self.slot.append(&actions(vec![ui::text_button("Connect GitHub…", "pill primary", move || this.connect())]));
@@ -567,7 +586,7 @@ impl Link {
     fn bring_in(self: &Rc<Self>) {
         ui::clear(&self.slot);
         self.slot.append(&waiting("Looking at the open issues…"));
-        let (this, project) = (self.clone(), self.project.clone());
+        let (this, project) = (self.clone(), self.project());
         work(
             &self.app,
             move |github, store| github.preview(store, &project, &[]),
@@ -598,7 +617,7 @@ impl Link {
         }
         let title = if now == 0 { "Add New Issues" } else { "Add All of Them" };
         buttons.push(ui::text_button(title, "pill primary", move || {
-            if all.app.act(people::set_adds_new(&all.app.store, &all.project.id, true)).is_some() {
+            if all.app.act(people::set_adds_new(&all.app.store, &all.project().id, true)).is_some() {
                 all.sync();
             }
         }));
@@ -608,23 +627,32 @@ impl Link {
     fn link(self: &Rc<Self>, name: &str) {
         ui::clear(&self.slot);
         self.slot.append(&waiting(&format!("Linking {name}…")));
-        let (this, project, name) = (self.clone(), self.project.clone(), name.to_string());
+        let (this, project, name) = (self.clone(), self.project.borrow().clone(), name.to_string());
         work(
             &self.app,
-            move |github, store| github.link(store, &project, &name),
+            move |github, store| match project {
+                Some(project) => github.link(store, &project, &name).map(|_| project),
+                None => github.add_project(store, &name),
+            },
             move |answer| match answer {
-                _ if !is_open(&this.window) => this.app.refresh(),
-                Ok(_) => {
+                Ok(project) => {
+                    let is_new = this.project.borrow_mut().replace(project.clone()).is_none();
+                    if is_new {
+                        this.app.open_project(&project.id);
+                    }
                     this.app.refresh();
-                    this.bring_in();
+                    if is_open(&this.window) {
+                        this.bring_in();
+                    }
                 }
+                _ if !is_open(&this.window) => this.app.refresh(),
                 Err(error) => this.failed(&error),
             },
         );
     }
 
     fn import(&self) {
-        choose_issues(&self.app, &self.window, &self.project);
+        choose_issues(&self.app, &self.window, &self.project());
     }
 
     /// `said` is what the last Sync Now has to tell.
@@ -642,8 +670,8 @@ impl Link {
         }));
         self.slot.append(&head);
 
-        let failing = sync::problem(&self.app.store, &self.project.id).unwrap_or_default();
-        let checked = self.app.last_sync(&self.project.id);
+        let failing = sync::problem(&self.app.store, &self.project().id).unwrap_or_default();
+        let checked = self.app.last_sync(&self.project().id);
         if failing.is_empty() {
             let text = match checked {
                 Some(at) => format!("Up to date. Last sync {}.", ui::stamp(at)),
@@ -664,7 +692,7 @@ impl Link {
             self.slot.append(&ui::wrapped(&line, "dim small", WIDE));
         }
 
-        if let Ok(now) = people::choices(&self.app.store, &self.project.id) {
+        if let Ok(now) = people::choices(&self.app.store, &self.project().id) {
             let adds = gtk::CheckButton::with_label("Add new issues by themselves");
             adds.set_active(now.adds_new);
             let this = self.clone();
@@ -673,7 +701,7 @@ impl Link {
                     // Says first how many would come.
                     this.bring_in();
                 } else {
-                    this.app.act(people::set_adds_new(&this.app.store, &this.project.id, false));
+                    this.app.act(people::set_adds_new(&this.app.store, &this.project().id, false));
                 }
             });
             self.slot.append(&adds);
@@ -683,7 +711,7 @@ impl Link {
             let this = self.clone();
             sends.connect_toggled(move |check| {
                 let set =
-                    |this: &Rc<Self>, on| this.app.act(people::set_sends_all(&this.app.store, &this.project.id, on));
+                    |this: &Rc<Self>, on| this.app.act(people::set_sends_all(&this.app.store, &this.project().id, on));
                 if !check.is_active() {
                     set(&this, false);
                     return;
@@ -712,13 +740,13 @@ impl Link {
     fn sync(self: &Rc<Self>) {
         ui::clear(&self.slot);
         self.slot.append(&waiting("Syncing with GitHub…"));
-        let (this, project) = (self.clone(), self.project.clone());
+        let (this, project) = (self.clone(), self.project());
         work(
             &self.app,
             move |github, store| github.sync(store, &project, true),
             move |answer| {
                 let said = answer.ok().map(|report| {
-                    this.app.synced.borrow_mut().insert(this.project.id.clone(), glib::real_time() / 1000);
+                    this.app.synced.borrow_mut().insert(this.project().id, glib::real_time() / 1000);
                     told(&report)
                 });
                 this.app.refresh();
@@ -726,7 +754,7 @@ impl Link {
                     return;
                 }
                 // What failed is kept with the project, so it is there the next time too.
-                match this.app.store.github_repository(&this.project.id) {
+                match this.app.store.github_repository(&this.project().id) {
                     Ok(Some(name)) => this.linked(&name, said),
                     _ => this.show(),
                 }
@@ -742,8 +770,8 @@ impl Link {
             "Work items and issues stop following each other. Nothing is deleted, here or on GitHub.",
             "Unlink",
             move || {
-                if this.app.act(this.app.store.set_github_repository(&this.project.id, None)).is_some() {
-                    this.app.synced.borrow_mut().remove(&this.project.id);
+                if this.app.act(this.app.store.set_github_repository(&this.project().id, None)).is_some() {
+                    this.app.synced.borrow_mut().remove(&this.project().id);
                     this.show();
                 }
             },

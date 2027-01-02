@@ -935,7 +935,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         : IsCreatingModule ? Presentation.NewModule
         : IsShowingProjectList ? Presentation.ProjectList
         : ConnectorAsking is not null ? Presentation.ConnectorQuestion
-        : GitHubProject is not null ? Presentation.GitHub
+        : GitHubProject is not null || IsAddingFromGitHub ? Presentation.GitHub
         : TaskStartingWork is not null ? Presentation.StartWork
         : TaskBecomingIssue is not null ? Presentation.CreateIssue
         : GitHubNotice is not null ? Presentation.GitHubNotice
@@ -983,7 +983,11 @@ public sealed partial class AppModel : INotifyPropertyChanged
             if (kept != Presentation.NewModule) IsCreatingModule = false;
             if (kept != Presentation.ProjectList) IsShowingProjectList = false;
             if (kept != Presentation.ConnectorQuestion) ConnectorAsking = null;
-            if (kept != Presentation.GitHub) GitHubProject = null;
+            if (kept != Presentation.GitHub)
+            {
+                GitHubProject = null;
+                IsAddingFromGitHub = false;
+            }
             if (kept != Presentation.StartWork) TaskStartingWork = null;
             if (kept != Presentation.CreateIssue) TaskBecomingIssue = null;
             if (kept != Presentation.GitHubNotice) GitHubNotice = null;
@@ -1037,6 +1041,7 @@ public sealed partial class AppModel : INotifyPropertyChanged
         IsShowingProjectList = false;
         ConnectorAsking = null;
         GitHubProject = null;
+        IsAddingFromGitHub = false;
         TaskStartingWork = null;
         TaskBecomingIssue = null;
         GitHubNotice = null;

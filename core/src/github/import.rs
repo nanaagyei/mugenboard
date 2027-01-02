@@ -127,6 +127,31 @@ impl GitHub {
 
     /// Ties `project` to a repository, after asking GitHub for it. Returns it as GitHub spells it.
     pub fn link(&self, store: &ProjectStore, project: &Project, name: &str) -> Result<Repository, CoreError> {
+        let found = self.reach(name)?;
+        self.keep_link(store, project, &found)?;
+        Ok(found)
+    }
+
+    /// Makes a project of its own for a repository, named after it, and links the two. Nothing is made
+    /// when the repository can't be reached, or a project here follows it already.
+    pub fn add_project(&self, store: &ProjectStore, name: &str) -> Result<Project, CoreError> {
+        let found = self.reach(name)?;
+        for project in store.projects(false)? {
+            if store.github_repository(&project.id)?.is_some_and(|linked| linked.eq_ignore_ascii_case(&found.name)) {
+                return Err(CoreError::invalid(format!("{} is linked to {} already.", found.name, project.name)));
+            }
+        }
+        let short = found.name.rsplit('/').next().unwrap_or(&found.name);
+        let project = store.create_project(short.into())?;
+        if let Err(error) = self.keep_link(store, &project, &found) {
+            store.delete_project(project.id)?;
+            return Err(error);
+        }
+        Ok(project)
+    }
+
+    /// The repository by this name, when it's there, may be used, and has issues.
+    fn reach(&self, name: &str) -> Result<Repository, CoreError> {
         let name = repository_name(name)?;
         let answer = self.get(&format!("/repos/{name}"))?;
         match answer.status {
@@ -145,6 +170,10 @@ impl GitHub {
         if answer.body["has_issues"].as_bool() == Some(false) {
             return Err(CoreError::invalid(format!("Issues are turned off for {}.", found.name)));
         }
+        Ok(found)
+    }
+
+    fn keep_link(&self, store: &ProjectStore, project: &Project, found: &Repository) -> Result<(), CoreError> {
         let before = store.github_repository(&project.id)?;
         store.set_github_repository(&project.id, Some(&found.name))?;
         if !before.is_some_and(|before| before.eq_ignore_ascii_case(&found.name)) {
@@ -153,7 +182,7 @@ impl GitHub {
             let is_own = self.account()?.is_some_and(|account| account.login.eq_ignore_ascii_case(owner));
             people::set_sends_all(store, &project.id, is_own)?;
         }
-        Ok(found)
+        Ok(())
     }
 
     /// The open issues an import would bring in: all of them, or those with any of `labels`.
