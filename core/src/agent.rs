@@ -5,13 +5,14 @@
 //! Agents name things the way people see them: projects by key (`WEB`), tasks by id (`WEB-12`), lanes
 //! by name or status ("In Progress", "doing"), labels and modules by name.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
 use crate::comments::Comment;
 use crate::error::CoreError;
+use crate::github::people::{Holder, holders};
 use crate::github::pulls::pull_requests;
 use crate::model::{
     AgentSession, Attachment, ItemLink, Lane, LinkKind, Module, OutsideLink, Priority, Project, TaskItem, TaskKind,
@@ -777,6 +778,8 @@ struct Context {
     modules: Vec<Module>,
     /// Everyone who is or was in the project.
     members: Vec<Member>,
+    /// Who has the issues of the tasks on GitHub, by task.
+    holders: HashMap<String, Vec<Holder>>,
 }
 
 impl Context {
@@ -786,6 +789,7 @@ impl Context {
             labels: store.labels(project.id.clone())?,
             modules: store.modules(project.id.clone())?,
             members: store.members(Some(project.id.clone()))?,
+            holders: holders(&store.connection())?,
             project,
         })
     }
@@ -814,6 +818,9 @@ impl Context {
         }
         if let Some(member) = self.members.iter().find(|member| Some(&member.id) == task.assignee_id.as_ref()) {
             value["assignee"] = json!(member.name);
+        }
+        if let Some(holders) = self.holders.get(&task.id) {
+            value["github_assignees"] = holders.iter().map(|holder| holder.login.as_str()).collect();
         }
         if !task.agent.is_empty() {
             value["agent"] = json!(task.agent);
@@ -1388,7 +1395,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         lanes.as_ref().is_none_or(|ids| ids.contains(&task.lane_id))
             && label.as_ref().is_none_or(|ids| ids.iter().all(|id| task.label_ids.contains(id)))
             && module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id))
-            && assignee.as_ref().is_none_or(|wanted| wanted.matches(task))
+            && assignee.as_ref().is_none_or(|wanted| wanted.matches(task, &context))
             && agent.as_ref().is_none_or(|agent| &task.agent == agent)
             && session.is_none_or(|session| task.agent_session == session)
     };
@@ -1823,9 +1830,9 @@ impl Wanted {
         }
     }
 
-    fn matches(&self, task: &TaskItem) -> bool {
+    fn matches(&self, task: &TaskItem, context: &Context) -> bool {
         match self {
-            Self::NoOne => task.assignee_id.is_none(),
+            Self::NoOne => task.assignee_id.is_none() && !context.holders.contains_key(&task.id),
             Self::Person(id) => task.assignee_id.as_ref() == Some(id),
         }
     }
@@ -2228,7 +2235,12 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             {
                 continue;
             }
-            if assignee.as_ref().is_some_and(|wanted| !wanted.matches(&task)) {
+            if assignee.as_ref().is_some_and(|wanted| !wanted.matches(&task, &context)) {
+                continue;
+            }
+            // Someone else is on it, on GitHub.
+            let others = context.holders.get(&task.id).is_some_and(|all| !all.iter().any(|holder| holder.is_me));
+            if others && task.assignee_id.is_none() {
                 continue;
             }
             let due_missing = u8::from(task.due_date.is_none());

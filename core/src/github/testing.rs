@@ -74,6 +74,8 @@ pub struct Repo {
     pub clock: i64,
     /// Reaches the repository but may not label: GitHub then ignores labels without a word.
     pub drops_labels: bool,
+    /// The same for who has an issue.
+    pub drops_people: bool,
     /// Does the next write, then hangs up before answering.
     pub hang_up: bool,
     /// The sign-in may not read pull requests.
@@ -121,6 +123,17 @@ impl Repo {
             self.issue(number)[name] = if name == "labels" { named(value) } else { value.clone() };
         }
         self.touch(number);
+    }
+
+    /// Who has the issue, from now on.
+    pub fn assign(&mut self, number: i64, people: &[&str]) {
+        let people: Vec<Value> = people.iter().map(|login| json!({ "login": login })).collect();
+        self.edit(number, json!({ "assignees": people }));
+    }
+
+    pub fn people(&mut self, number: i64) -> Vec<String> {
+        let people = self.issue(number)["assignees"].as_array().cloned().unwrap_or_default();
+        people.iter().map(|person| person["login"].as_str().unwrap().to_string()).collect()
     }
 
     pub fn labels(&mut self, number: i64) -> Vec<String> {
@@ -207,12 +220,29 @@ impl Repo {
             return Some(self.list_pulls(rest, option("page").parse().unwrap_or(1), head));
         }
         let sent: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let who = path.strip_prefix("/repos/ama/site/issues/").and_then(|rest| rest.strip_suffix("/assignees"));
+        if let Some(number) = who.map(|number| number.parse::<i64>().unwrap()) {
+            let mut people = self.people(number);
+            for login in sent["assignees"].as_array().unwrap().iter().map(|login| login.as_str().unwrap()) {
+                people.retain(|one| one != login);
+                if method == "POST" {
+                    people.push(login.into());
+                }
+            }
+            if !self.drops_people {
+                let people: Vec<&str> = people.iter().map(String::as_str).collect();
+                self.assign(number, &people);
+            }
+            let status = if method == "POST" { 201 } else { 200 };
+            return Some((status, String::new(), self.issue(number).clone()));
+        }
         let number = path.strip_prefix("/repos/ama/site/issues/").and_then(|text| text.parse::<i64>().ok());
         let missing = Some((404, String::new(), json!({ "message": "Not Found" })));
         let answer = match (method, number) {
             ("GET", None) => {
                 let mut found: Vec<Value> = self.issues.clone();
                 found.retain(|issue| issue["updated_at"].as_str().unwrap() >= option("since"));
+                found.retain(|issue| option("state") == "all" || issue["state"] == "open");
                 if option("direction") == "desc" {
                     found.reverse();
                 }

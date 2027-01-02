@@ -601,6 +601,21 @@ impl ProjectStore {
         Ok(task)
     }
 
+    /// `assign_to_me` inside a write that is open already.
+    pub(crate) fn assign_in_write(&self, task_id: &str) -> Result<TaskItem, CoreError> {
+        let actor = self.current_actor();
+        let connection = self.connection();
+        let project_id = db::task(&connection, task_id)?.project_id;
+        let me = me(&connection, &project_id, true)?.ok_or_else(no_profile)?;
+        assign(&connection, task_id, Some(&me), &actor)
+    }
+
+    /// Takes whoever it is off the task, inside a write that is open already.
+    pub(crate) fn unassign_in_write(&self, task_id: &str) -> Result<TaskItem, CoreError> {
+        let actor = self.current_actor();
+        assign(&self.connection(), task_id, None, &actor)
+    }
+
     /// Assigns the task to this device's person, who joins its project if they weren't in it.
     pub fn assign_to_me(&self, task_id: String) -> Result<TaskItem, CoreError> {
         let actor = self.current_actor();

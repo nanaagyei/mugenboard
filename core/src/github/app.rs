@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::import::{self, CONNECTOR, INSTALL, Issue, Preview};
+use super::people;
 use super::pulls::{self, PullRequest, PullState};
 use super::sync::{self, Report, is_disconnected};
 use super::{DeviceCode, GitHub, Poll, SignIn};
@@ -59,6 +60,8 @@ pub struct GitHubRepository {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubIssue {
+    /// Who has it on GitHub.
+    pub people: Vec<String>,
     pub number: i64,
     pub title: String,
     pub labels: Vec<String>,
@@ -77,6 +80,10 @@ pub struct GitHubLink {
     pub repository: String,
     /// Why the last sync failed, or nothing.
     pub problem: Option<GitHubProblem>,
+    /// New open issues become work items by themselves.
+    pub adds_new: bool,
+    /// Title and notes go to GitHub too, and not only status, labels, and who has it.
+    pub sends_all: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum, serde::Serialize)]
@@ -111,12 +118,23 @@ pub struct GitHubTask {
     pub branch: String,
     /// The branch's folder, empty when it was removed.
     pub folder: String,
+    /// Who has the issue on GitHub, by their names there.
+    pub people: Vec<String>,
+    /// The signed-in account is one of them.
+    pub is_mine: bool,
+    /// Title or notes differ from the issue's, and stay here until the person sends them.
+    pub has_own_words: bool,
 }
 
 /// What a sync did, a line each, for the person who asked for it.
 pub fn told(report: &Report) -> Vec<String> {
     let items = |count: usize| if count == 1 { "1 work item".to_string() } else { format!("{count} work items") };
     let mut lines = Vec::new();
+    if !report.added.is_empty() {
+        let new =
+            if report.added.len() == 1 { "1 new issue".into() } else { format!("{} new issues", report.added.len()) };
+        lines.push(format!("{new} added from GitHub."));
+    }
     if !report.received.is_empty() {
         lines.push(format!("{} updated from GitHub.", items(report.received.len())));
     }
@@ -251,6 +269,7 @@ impl GitHubHub {
                 .issues
                 .iter()
                 .map(|issue| GitHubIssue {
+                    people: issue.people.clone(),
                     number: issue.number,
                     title: issue.title.clone(),
                     labels: issue.labels.iter().map(|label| label.name.clone()).collect(),
@@ -278,6 +297,36 @@ impl GitHubHub {
         let made = import::import(&store, &project, &repository, &issues)?;
         lock(&self.previews).remove(&project_id);
         Ok(made.len() as u32)
+    }
+
+    /// Whether new open issues become work items by themselves. The next sync brings in all that are open.
+    pub fn set_adds_new(&self, project_id: String, on: bool) -> Result<(), CoreError> {
+        people::set_adds_new(&self.store, &project_id, on)
+    }
+
+    /// Whether title and notes go to GitHub too, or only status, labels, and who has it.
+    pub fn set_sends_all(&self, project_id: String, on: bool) -> Result<(), CoreError> {
+        people::set_sends_all(&self.store, &project_id, on)
+    }
+
+    /// Assigns a task to the person here. When others have its issue it returns them and changes nothing,
+    /// unless the person wants to `join` them. Quick; sync afterwards, so GitHub knows at once.
+    pub fn assign_me(&self, task_id: String, join: bool) -> Result<Vec<String>, CoreError> {
+        people::assign_me(&self.store, &task_id, join)
+    }
+
+    /// Sends a task's title and notes to its issue.
+    pub fn send_words(&self, task_id: String) -> Result<(), CoreError> {
+        let store = self.own_store()?;
+        let (task, project) = task_of(&store, task_id)?;
+        self.github.send_words(&store, &project, &task)
+    }
+
+    /// Gives a task its issue's title and notes again.
+    pub fn use_github_words(&self, task_id: String) -> Result<(), CoreError> {
+        let store = self.own_store()?;
+        let (task, project) = task_of(&store, task_id)?;
+        self.github.use_github_words(&store, &project, &task)
     }
 
     /// Syncs now. Returns what it did, a line each; nothing when both sides were the same already.
@@ -314,25 +363,40 @@ impl GitHubHub {
         let Some(repository) = self.store.github_repository(&project_id)? else { return Ok(None) };
         let problem = sync::problem(&self.store, &project_id)?;
         let problem = (!problem.is_empty()).then(|| explain_github_problem(&problem));
-        Ok(Some(GitHubLink { repository, problem }))
+        let people::Choices { adds_new, sends_all } = people::choices(&self.store, &project_id)?;
+        Ok(Some(GitHubLink { repository, problem, adds_new, sends_all }))
     }
 
     /// Every task that has an issue, a pull request, or a branch, by id. Pull requests are read for
     /// these projects only.
     pub fn tasks(&self, project_ids: Vec<String>) -> Result<HashMap<String, GitHubTask>, CoreError> {
         let mut found: HashMap<String, GitHubTask> = HashMap::new();
-        for link in self.store.outside_links(None, Some(CONNECTOR.into()))? {
+        let links = self.store.outside_links(None, Some(CONNECTOR.into()))?;
+        let links: HashMap<String, _> = links.into_iter().map(|link| (link.task_id.clone(), link)).collect();
+        for link in links.values() {
             let task = found.entry(link.task_id.clone()).or_default();
-            task.is_disconnected = is_disconnected(&link);
+            task.is_disconnected = is_disconnected(link);
             task.issue =
                 link.outside_id.rsplit_once('#').map_or(link.outside_id.clone(), |(_, number)| format!("#{number}"));
-            task.issue_url = link.url;
+            task.issue_url = link.url.clone();
+        }
+        for (id, holders) in people::holders(&self.store.connection())? {
+            let task = found.entry(id).or_default();
+            task.is_mine = holders.iter().any(|holder| holder.is_me);
+            task.people = holders.into_iter().map(|holder| holder.login).collect();
         }
         for (id, work) in worktree::all(&self.store)? {
             let task = found.entry(id).or_default();
             (task.branch, task.folder) = (work.branch, work.folder);
         }
         for project in project_ids {
+            if people::choices(&self.store, &project).is_ok_and(|choices| !choices.sends_all) {
+                for task in self.store.tasks(project.clone())? {
+                    if let Some(link) = links.get(&task.id) {
+                        found.entry(task.id.clone()).or_default().has_own_words = sync::has_own_words(link, &task);
+                    }
+                }
+            }
             for (id, pull) in pulls::pull_requests(&self.store, &project)? {
                 found.entry(id).or_default().pull = Some(shown(pull));
             }

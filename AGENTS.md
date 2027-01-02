@@ -12,7 +12,7 @@ shows in the app within a second, and each edit is kept in the task's History.
   `backlog`, `todo`, `doing`, `done`. A project may have several lanes of one status.
 - Labels and modules are named per project. Unknown names are refused with the list of real ones;
   run `mugen projects` to see them, or create them with `label-add` / `module-add` (`create_label` / `create_module`).
-- People are named per project too. `me` stands for the user, once they set their name
+- People are named per project too. `github_assignees` are GitHub's names for who has an item's issue. `me` stands for the user, once they set their name
   (`mugen me --name "Ama"`, or Settings); don't set or change it for them.
 - Priority: `none`, `low`, `medium`, `high`, `urgent`. Type: `task`, `bug`, `feature`, `improvement`.
 - Due dates are `YYYY-MM-DD`.
@@ -36,7 +36,7 @@ mugen tasks WEB [--status doing] [--label Bug] [--module Launch] [--blocked] [--
               [--assignee me] [--agent claude] [--session working]
                                                     open work items in board order (--blocked shows only blocked items,
                                                     --parent filters subtasks, --all adds done, --archived lists the archived ones instead,
-                                                    --assignee takes a name, me, or none)
+                                                    --assignee takes a name, me, or none: nobody here or on GitHub)
 mugen tasks [WEB] --view "My bugs"              what a saved view shows now (without a project: one of all
                                                     projects); it goes alone, without other filters
 mugen views [WEB]                               the user's saved views: a filter with a name, in the sidebar
@@ -47,7 +47,8 @@ mugen view-add WEB|--all "My bugs" [--label Bug] [--module Launch] [--priority h
 mugen view-remove WEB|--all "My bugs"           delete it; the items stay
 mugen next [WEB] [--label Bug] [--module Launch] [--assignee me]
                                                     top open To Do item by priority, due date, and position
-                                                    (skips items blocked by an unfinished one)
+                                                    (skips items blocked by an unfinished one, and those only
+                                                    someone else has on GitHub)
 mugen show WEB-12                               one item with notes, links, attachments, and change history (each entry includes `actor`,
                                                     and `person` when it's known)
 mugen show WEB-12 --brief                       current fields, direct links, attachments, last 600 characters of notes; no history
@@ -198,10 +199,18 @@ mugen github import WEB [--label bug]… [--yes]  bring its open issues in as To
                                                     its issue; shows them first, --yes imports; an
                                                     issue that has an item is skipped
 mugen github sync [WEB] [--follow]              make linked items and their issues the same: title,
-                                                    notes, labels, open or closed (Done). The newest
+                                                    notes, labels, open or closed (Done), and whether the
+                                                    user has it: only they are added or taken off, and not
+                                                    while someone else has the issue. The newest
                                                     edit wins and the other stays in History. An
                                                     item whose branch was merged moves to Done;
                                                     --follow goes on, once a minute
+mugen github new WEB on|off                     add open issues as items by themselves: all of them with the
+                                                    next sync, then new ones. A deleted item's issue stays away
+mugen github sends WEB all|work                 what goes to GitHub: everything, or only status, labels, and
+                                                    who has an item, while edited titles and notes stay here (the
+                                                    default for a repository of someone else)
+mugen github send WEB-12                        send one item's title and notes to its issue; ask the user first
 mugen github create WEB-12                      make a GitHub issue of an item (only this sends a
                                                     new item to GitHub); ask the user first
 mugen share status [WEB]                        shared projects on this computer: up to date or not, how
@@ -391,6 +400,7 @@ changes keep merging: don't rename them, and give new text people read the name 
   - The Dock icon (`DockIcon.swift`) is always set at run time (256 px in an 8-bit context, 256 KB), even when it matches the icon `mac/build.sh` baked in (`OAIconStyle`, `OAIconLook`), so it never shows in macOS 26's gray box for icons it can't use as they are. The bundle's `.icns` (`AppIconBundleArt`) stays out of that box too: full-color PNGs (macOS 26 boxes grayscale ones), the tile on the 824-in-1024 grid, no shadow or outline. Check with `NSWorkspace.shared.icon(forFile:)` on a fresh copy with its own bundle id (icons are cached).
   - App icons: Mugen's own mark (an m whose legs are lanes, with a card dropping into the last one), gold and green, and 10 styles in black and white from OpenBoard; each in a Light look (light tile) and a Dark look (dark tile, the default), in `AppIconArt.swift` (shared with `mac/tools/make_icon.swift`, so SwiftUI only, no SF Symbols: their license bars icon use). Settings › Icon picks style and look; the look is the user's choice and doesn't follow the system's dark mode. `DockIcon.swift` shows the choice in the Dock. `mac/build.sh` bakes the choice (or `APP_ICON=<style>`, `APP_ICON_LOOK=light|dark`) into the `.icns`.
   - Settings: keys, defaults, and option enums in `Settings.swift`; the window in `SettingsView.swift`, laid out like System Settings: the panes in a fixed 200 pt sidebar under a search field (⌘F), the pane on the right on one surface with its title (the toolbar background is hidden), in an 880 by 700 window that resizes down to 720 by about 400 (Esc clears a search, then closes it); a pane taller than that scrolls. The sidebar doesn't resize or fold: `navigationSplitViewColumnWidth` (min = max; it only takes effect as the sidebar's outermost modifier) fixes its width, and `FixedSidebar` (`AppKit/`) keeps the AppKit split view item from collapsing, which SwiftUI turns back on as it updates. `SettingsWindowSetup` (`AppKit/`) makes the window resizable. The search field (`SidebarSearchField`, an `NSSearchField` in `AppKit/`) sits above the panes' list, not in it: `.searchable(placement: .sidebar)` makes it the list's first row, which scrolls and bounces with the panes. `SettingsCatalog.swift` lists every control with its label, pane, and search keywords; the window takes its labels from it and each row carries `.settingAnchor` (an id to scroll to and the highlight). Typing in the sidebar lists the matches by pane, and picking one, or Return for the first, opens its pane, scrolls to the row, and highlights it; ⌘K finds settings too and hands one over through `model.revealedSetting`. `SETTINGS` lines check both; per-project name, key, icon, color, and labels in `ProjectSettingsView.swift`; its Save and Edit Theme… write the project, renamed labels, and a typed new label in one transaction (`save_project_settings`), so a refused key writes none of it and the typed text stays. Views read settings with `@AppStorage`; the model reads `model.defaults`. Test runs use their own cleared defaults suite. Connectors: Settings › Connectors (`ConnectorsSettings.swift`, the manifest-drawn fields in `ConnectorFields.swift`, per project in `ProjectConnectors.swift`) goes through `AppModel+Connectors.swift` to the core's `ConnectorHub` (`core/src/connector/app.rs`); connector secrets live in one shared item in the system's password store (`core/src/connector/secrets.rs`; one access prompt, changes under a lock file; in parts on Windows, whose entries are small, `parts.rs`), the app runs the scheduler while it's open unless `mugen connector serve` holds it, polls `generation()` in its 1 s loop, and adds each connector's fields to `SettingEntry.connectorEntries` for search and ⌘K.
+  - `core/src/github/people.rs` (all apps): who has an issue on GitHub, beside the one person a task is assigned to here, and what a project chose: whether new issues come in (`adds_new`) and whether title and notes are sent (`sends_all`). For this device only. `sync.rs` decides whose turn it is (`Agreed::turn`) and only ever adds or removes the signed-in account; the apps assign the person here through `GitHubHub::assign_me`, which says who has the issue already.
   - GitHub: `GitHubModel.swift` holds what the window shows (the sign-in, linked projects, each task's issue, pull request, and branch) over the core's `GitHubHub` (`core/src/github/app.rs`), `AppModel+GitHub.swift` what a person does, `GitHubViews.swift` the screens: Settings › GitHub, the section in Project Settings, `GitHubSheet` (connect, choose a repository, import), `StartWorkSheet`, and the task panel's rows. Calls that reach GitHub or run Git go through `offMain` and open a store of their own. Reading the account opens the Keychain, so only screens that show it ask. Snapshot runs show made-up states (`GitHubModel.pretend`, `Testing/GitHubSnapshots.swift`) and save `github-*.png` and `settings-github-*.png`; `GITHUB` lines check ⇧⌘G.
   - People: `AppModel+People.swift` what a person does, `PeopleViews.swift` the picture, the Assign To menu, the name in Settings › General, and People in Project Settings. Nothing about people shows in a project with one person and nothing assigned (`showsPeople`). `PeopleSnapshots.swift` saves `people-*.png` and logs `PEOPLE` lines.
   - Sharing: `SharingModel.swift` holds the shared projects and those being joined over the core's `SharingHub`, `AppModel+Sharing.swift` what a person does, `SharingViews.swift` the screens: one `SharingSheet` at a time (Share Project, Invite, Let In, Join, Joining, Leave, View Both), the rows above and below the people in Project Settings › People, the faces in the header and the sidebar, and "Ben changed the title too" in the task panel. A project that isn't shared shows none of it. `mugen://` links come in through `openLink`, which only shows them. A shared project is left, not deleted (`requestDelete`). `SharingSnapshots.swift` saves `share-*.png` with made-up states and logs `SHARING` lines.

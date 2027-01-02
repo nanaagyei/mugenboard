@@ -316,6 +316,11 @@ fn github_call(h: &GitHubHub, op: &str, args: &Value) -> Result<Result<Value, Co
         "preview" => to_json(h.preview(project()?)),
         "import" => to_json(h.import_issues(project()?, a.get("numbers")?)),
         "sync" => to_json(h.sync_now(project()?)),
+        "set_adds_new" => h.set_adds_new(project()?, a.get("on")?).map(|_| json!(true)),
+        "set_sends_all" => h.set_sends_all(project()?, a.get("on")?).map(|_| json!(true)),
+        "assign_me" => to_json(h.assign_me(task()?, a.get("join")?)),
+        "send_words" => h.send_words(task()?).map(|_| json!(true)),
+        "use_github_words" => h.use_github_words(task()?).map(|_| json!(true)),
         "create_issue" => h.create_issue(task()?).map(|_| json!(true)),
         "start_work" => to_json(h.start_work(task()?, a.get("branch")?, a.get("offline")?)),
         "suggested_branch" => to_json(h.suggested_branch(task()?)),
@@ -1230,7 +1235,7 @@ mod tests {
 
         assert_eq!(ok(handle.call("github_links", &ids)), json!({}));
         store.set_github_repository(&project.id, Some("ama/site")).unwrap();
-        let link = json!({ (project.id.as_str()): { "repository": "ama/site", "problem": null } });
+        let link = json!({ (project.id.as_str()): { "repository": "ama/site", "problem": null, "adds_new": false, "sends_all": true } });
         assert_eq!(ok(handle.call("github_links", &ids)), link);
         let shown = ok(job("github_preview", &of));
         assert_eq!((shown["issues"][0]["labels"].clone(), shown["already_linked"].clone()), (json!(["bug"]), json!(0)));

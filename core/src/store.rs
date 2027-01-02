@@ -1586,6 +1586,16 @@ impl ProjectStore {
                     other.key, other.name
                 )));
             }
+            let now: Option<String> = connection
+                .query_row("SELECT repository FROM project_github WHERE project_id = ?1", [project_id], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            if !now.is_some_and(|now| now.eq_ignore_ascii_case(repository)) {
+                // What was chosen for one repository says nothing about another.
+                connection.execute("DELETE FROM project_github WHERE project_id = ?1", [project_id])?;
+                crate::github::people::forget_skipped(&connection, repository)?;
+            }
             connection.execute(
                 "INSERT INTO project_github (project_id, repository) VALUES (?1, ?2)
                  ON CONFLICT (project_id) DO UPDATE
