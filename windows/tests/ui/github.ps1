@@ -101,7 +101,12 @@ foreach ($theme in 'light', 'dark') {
             Wait 'github-repository-ama/site'
             Click 'github-repository-ama/site'
             Invoke-Ui 'PrimaryButton'
-            Wait 'github-issues' 20000
+            # A repository that was just linked offers every issue first.
+            Wait 'github-adds-new' 20000
+            if ((Ui get-property 'PrimaryButton' --property Name) -notmatch 'Add All 8 Issues') { throw 'It does not say how many issues come in' }
+            Shot 'github-add-all'
+            Invoke-Ui 'github-adds-new'
+            Wait 'github-issues'
             if ((Ui get-focused) -match 'CloseButton') { throw 'The focus stayed on Cancel' }
             Shot 'github-issues'
         }

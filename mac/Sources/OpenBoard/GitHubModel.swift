@@ -297,4 +297,18 @@ extension GitHubTask {
         if let pull { return "\(issue.isEmpty ? "#\(pull.number)" : issue) · \(pull.state.title)" }
         return issue.isEmpty ? nil : issue
     }
+
+    /// `@kofi, @efua`.
+    static func names(_ logins: [String]) -> String {
+        logins.map { "@\($0)" }.joined(separator: ", ")
+    }
+
+    /// `@kofi +1` on a card: who has the issue on GitHub. A card that `showsMe` as its assignee
+    /// already doesn't say the person here twice.
+    func peopleChip(showsMe: Bool) -> String? {
+        let others = people.count - (showsMe && isMine ? 1 : 0)
+        // The core puts the person here last, so the first is someone else whenever there is one.
+        guard others > 0, let first = people.first else { return nil }
+        return others == 1 ? "@\(first)" : "@\(first) +\(others - 1)"
+    }
 }

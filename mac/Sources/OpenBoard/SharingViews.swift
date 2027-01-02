@@ -272,6 +272,7 @@ private struct ShareProjectSheet: View {
                     if let url = URL(string: Self.newRepository) { NSWorkspace.shared.open(url) }
                 }
             }
+            SharingGuideButton()
             Spacer()
             cancel
             Button("Continue", action: check)
@@ -409,6 +410,7 @@ private struct InviteSheet: View {
                 SharingProgress(text: "Making a link…")
             }
         } buttons: {
+            SharingGuideButton()
             Spacer()
             // People is where they are let in.
             Button("Done") { model.showPeople(of: project) }.keyboardShortcut(.defaultAction)
@@ -844,5 +846,14 @@ struct SharingFootnote: View {
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The same steps in the README, for everyone who takes part.
+private struct SharingGuideButton: View {
+    var body: some View {
+        Button("Step-by-Step Guide") {
+            if let url = URL(string: "https://github.com/nanaagyei/mugenboard#share-your-board-with-your-team") { NSWorkspace.shared.open(url) }
+        }
     }
 }

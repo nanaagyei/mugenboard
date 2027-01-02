@@ -60,11 +60,11 @@ pub struct GitHubRepository {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 pub struct GitHubIssue {
-    /// Who has it on GitHub.
-    pub people: Vec<String>,
     pub number: i64,
     pub title: String,
     pub labels: Vec<String>,
+    /// Who has it on GitHub.
+    pub people: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]

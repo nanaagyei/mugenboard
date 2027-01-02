@@ -114,13 +114,12 @@ extension AppModel {
         if Set(base.labelIds) != draft.labelIDs {
             attempt { try store.setTaskLabels(taskId: id, labelIds: Array(draft.labelIDs)) }
         }
-        if draft.assigneeID != base.assigneeId {
-            attempt { try store.setAssignee(taskId: id, memberId: draft.assigneeID) }
-        }
         if draft.laneID != base.laneId, let lane = lanes(forProject: task.projectId).first(where: { $0.id == draft.laneID }) {
             moveTask(id, to: lane, at: 0)
         }
         reloadTasks()
+        // Last, since taking an item someone has on GitHub asks.
+        if draft.assigneeID != base.assigneeId { assign(tasks.first { $0.id == id } ?? task, to: draft.assigneeID) }
         return true
     }
 

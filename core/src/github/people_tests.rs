@@ -434,7 +434,8 @@ fn the_apps_see_it_all() {
     let hub = GitHubHub::with(signed_in(&board.fake.url), board.store.clone(), ":memory:".into());
     let shown = |hub: &GitHubHub| hub.tasks(vec![board.project.id.clone()]).unwrap().remove(&board.task().id).unwrap();
     let task = shown(&hub);
-    assert_eq!((task.people, task.is_mine, task.has_own_words), (vec!["ama".into(), "kofi".into()], true, false));
+    // The person here comes last: a card has room for one name, and theirs is its assignee already.
+    assert_eq!((task.people, task.is_mine, task.has_own_words), (vec!["kofi".into(), "ama".into()], true, false));
     hub.set_sends_all(board.project.id.clone(), false).unwrap();
     hub.set_adds_new(board.project.id.clone(), true).unwrap();
     board.edit("Mine", "");

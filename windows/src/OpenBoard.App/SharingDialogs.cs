@@ -14,6 +14,11 @@ internal static class SharingParts
     /// Where a new private repository is made. The project's name isn't told to GitHub.
     public const string NewRepository = "https://github.com/new?visibility=private";
 
+    /// The same steps in the README, for everyone who takes part.
+    public static Button Guide() => Ui.Button("Step-by-Step Guide",
+        () => GitHubParts.OpenPage("https://github.com/nanaagyei/mugenboard#share-your-board-with-your-team")).Id("sharing-guide");
+
+
     public static FontIcon Icon(SharedProject shared, double size) => shared.State switch
     {
         SharingState.UpToDate => Ui.Icon("\uE73E", size, Ui.Success),
@@ -236,7 +241,8 @@ internal static class SharingDialogs
                 name, address,
                 isRelay ? password : null,
                 isRelay ? SharingParts.Aside("People you invite don’t need the password.")
-                    : Ui.Button("New Repository on GitHub…", () => GitHubParts.OpenPage(SharingParts.NewRepository)).Id("share-new-repository")),
+                    : Ui.Button("New Repository on GitHub…", () => GitHubParts.OpenPage(SharingParts.NewRepository)).Id("share-new-repository"),
+                SharingParts.Guide()),
                 "Continue", Go);
 
             void Go()
@@ -298,7 +304,8 @@ internal static class SharingDialogs
                 shown,
                 SharingParts.Aside(forMe
                     ? "When you open it there, you get a code. Compare it with the one here, then let that computer in under People. The link isn’t shown again."
-                    : "When they open it, they get a code. Ask them for it by phone or in person, then let them in under People. The link isn’t shown again.")),
+                    : "When they open it, they get a code. Ask them for it by phone or in person, then let them in under People. The link isn’t shown again."),
+                SharingParts.Guide()),
                 "Copy Link", Copy, "People…", () => model.SharingSheet = new SharingSheet.People(project), close: "Done");
 
             void Copy()

@@ -415,9 +415,19 @@ final class AppModel {
     var isSettingUsageLimits = false {
         didSet { if isSettingUsageLimits { opened(.usageLimits) } }
     }
+    /// The GitHub sheet was opened to add every open issue, rather than to choose some.
+    @ObservationIgnored var addsAllIssues = false
     /// The task whose issue on GitHub is about to be made, once the person agrees.
     var taskBecomingIssue: TaskItem? {
         didSet { if taskBecomingIssue != nil { opened(.gitHubIssue) } }
+    }
+    /// Someone has the issue on GitHub that the person here wants to take.
+    var joining: JoinQuestion? {
+        didSet { if joining != nil { opened(.joinIssue) } }
+    }
+    /// The work item whose title and notes are to replace its issue's, once that is confirmed.
+    var taskSendingWords: TaskItem? {
+        didSet { if taskSendingWords != nil { opened(.sendWords) } }
     }
     /// The work item to assign once the person at this Mac has said their name.
     var taskWaitingForName: TaskItem? {
@@ -877,7 +887,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, labelDeletion, laneRename, laneDeletion, taskDeletion, openSubtasks, commentDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, usageLimits, gitHubIssue, gitHubNotice
+        case connectorQuestion, gitHub, startWork, startAgent, reviewAgent, stopAgent, queueTasks, queueLimits, usageLimits, gitHubIssue, gitHubNotice, joinIssue, sendWords
         case name, sharing, savedView, viewDeletion, filterWords, whatsNew, planning, quickAdd
     }
 
@@ -919,6 +929,8 @@ final class AppModel {
         if kept != .usageLimits { isSettingUsageLimits = false }
         if kept != .gitHubIssue { taskBecomingIssue = nil }
         if kept != .gitHubNotice { gitHubNotice = nil }
+        if kept != .joinIssue { joining = nil }
+        if kept != .sendWords { taskSendingWords = nil }
         if kept != .name { taskWaitingForName = nil }
         if kept != .sharing { sharingSheet = nil }
         if kept != .savedView { viewBeingSaved = nil }
@@ -937,7 +949,7 @@ final class AppModel {
             || projectPendingDeletion != nil || labelPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || subtasksAsking != nil || commentPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || gitHubProject != nil || taskStartingWork != nil || taskStartingAgent != nil
-            || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || isSettingUsageLimits || taskBecomingIssue != nil || gitHubNotice != nil || taskWaitingForName != nil
+            || runBeingReviewed != nil || runBeingStopped != nil || tasksBeingQueued != nil || isSettingQueueLimits || isSettingUsageLimits || taskBecomingIssue != nil || gitHubNotice != nil || joining != nil || taskSendingWords != nil || taskWaitingForName != nil
             || sharingSheet != nil || viewBeingSaved != nil || viewPendingDeletion != nil || isFilteringByWords || showsPlanning || quickAdd != nil || errorMessage != nil
     }
 

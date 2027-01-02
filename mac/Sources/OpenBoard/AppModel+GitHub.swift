@@ -5,9 +5,66 @@ import SwiftUI
 /// What a person does with GitHub from the window: linking and importing (`GitHubSheet`), Sync Now,
 /// Create GitHub Issue, and Start Work. Everything that reaches GitHub or runs Git is off the main thread.
 extension AppModel {
+    /// Assigns an item to the person here, and its issue on GitHub. Asks before they join someone.
+    func take(_ task: TaskItem, join: Bool) {
+        let others = attempt { try gitHub.hub.assignMe(taskId: task.id, join: join) }
+        reloadTasks()
+        guard let others else { return }
+        if others.isEmpty { return tellGitHub(about: task) }
+        Task {
+            // A sheet the item was saved from has to be gone first.
+            try? await Task.sleep(for: .milliseconds(isPresentingSomething ? 500 : 0))
+            joining = JoinQuestion(task: task, logins: others)
+        }
+    }
+
+    /// Syncs the item's project in the background, so GitHub hears who has it now and not within a
+    /// minute. What goes wrong shows with the item and the project.
+    func tellGitHub(about task: TaskItem) {
+        let id = task.projectId, hub = gitHub.hub
+        guard gitHub.links[id] != nil, gitHub.tasks[task.id]?.issue.isEmpty == false, gitHub.busy.insert(id).inserted else { return }
+        Task {
+            _ = try? await offMain { try hub.syncNow(projectId: id) }
+            gitHub.busy.remove(id)
+            reload()
+        }
+    }
+
+    /// Replaces the issue's title and description with the ones here, or the ones here with the issue's.
+    func settleWords(of task: TaskItem, send: Bool) {
+        guard gitHub.busy.insert(task.id).inserted else { return }
+        let hub = gitHub.hub, id = task.id
+        Task {
+            defer {
+                gitHub.busy.remove(id)
+                reload()
+            }
+            do {
+                if send {
+                    try await offMain { try hub.sendWords(taskId: id) }
+                } else {
+                    try await offMain { try hub.useGithubWords(taskId: id) }
+                }
+            } catch {
+                gitHubFailed(error, project: project(of: task))
+            }
+        }
+    }
+
+    func setAddsNewIssues(_ on: Bool, in project: Project) {
+        attempt { try gitHub.hub.setAddsNew(projectId: project.id, on: on) }
+        reload()
+    }
+
+    func setSendsAllWords(_ on: Bool, in project: Project) {
+        attempt { try gitHub.hub.setSendsAll(projectId: project.id, on: on) }
+        reload()
+    }
+
     /// Opens the project's GitHub sheet: signing in, choosing a repository, or its issues to import,
     /// whichever comes next.
-    func showGitHub(for project: Project, connectingAgain: Bool = false) {
+    func showGitHub(for project: Project, connectingAgain: Bool = false, addingAll: Bool = false) {
+        addsAllIssues = addingAll
         gitHubProject = project
         if connectingAgain { gitHub.connect() }
     }
@@ -86,6 +143,16 @@ extension AppModel {
         } else {
             errorMessage = problem.message
         }
+    }
+}
+
+/// Someone has the issue on GitHub that the person here wants to take.
+struct JoinQuestion {
+    let task: TaskItem
+    let logins: [String]
+
+    var title: String {
+        "\(GitHubTask.names(logins)) \(logins.count == 1 ? "has" : "have") this issue. Join them?"
     }
 }
 

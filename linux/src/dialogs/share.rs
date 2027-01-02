@@ -22,6 +22,8 @@ use crate::{A, sharing, ui};
 const WIDE: i32 = 56;
 /// Where a new private repository is made. The project's name isn't told to GitHub.
 const NEW_REPOSITORY: &str = "https://github.com/new?visibility=private";
+/// The same steps in the README, for everyone who takes part.
+const GUIDE: &str = "https://github.com/nanaagyei/mugenboard#share-your-board-with-your-team";
 /// How often an open window looks for an answer, faster than the project syncs by itself.
 const LOOK: u32 = 10;
 
@@ -233,6 +235,7 @@ impl Share {
             row.insert(0, new);
         }
         self.slot.append(&actions(row));
+        self.slot.append(&guide(&self.window));
         entry.grab_focus();
     }
 
@@ -359,6 +362,7 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
                          under People. The link isn’t shown again."
                     };
                     slot.append(&ui::wrapped(next, "dim small", WIDE));
+                    slot.append(&guide(&shown));
                 }
                 Err(error) => slot.append(&ui::wrapped(&error, "problem", WIDE)),
             }
@@ -371,6 +375,17 @@ pub(super) fn invite(app: &A, parent: Option<&gtk::Window>, project: &Project, f
         },
     );
     window.present();
+}
+
+fn guide(window: &gtk::Window) -> gtk::Button {
+    let weak = window.downgrade();
+    let button = ui::text_button("Step-by-Step Guide", "pill", move || {
+        if let Some(window) = weak.upgrade() {
+            open_page(&window, GUIDE);
+        }
+    });
+    button.set_halign(gtk::Align::Start);
+    button
 }
 
 /// The window in front, so a new one opens over it.

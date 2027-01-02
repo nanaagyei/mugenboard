@@ -22,14 +22,14 @@ in any app; every ❌ below is an absent feature, not a broken one.
 
 ## Summary
 
-Counts generated mechanically from the tables below (179 feature rows; a cell's first
+Counts generated mechanically from the tables below (182 feature rows; a cell's first
 symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 153 | 12 | 14 | 179 |
-| Windows | 150 | 22 | 7 | 179 |
-| Linux | 89 | 55 | 35 | 179 |
+| macOS | 156 | 12 | 14 | 182 |
+| Windows | 153 | 22 | 7 | 182 |
+| Linux | 92 | 55 | 35 | 182 |
 
 Headline gaps:
 
@@ -203,6 +203,9 @@ Headline gaps:
 | GitHub sign-in | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy | ✅ Settings › GitHub, with the code to copy |
 | Link a repository and import its GitHub issues | ✅ Project Settings › GitHub, ⇧⌘G: search, tick issues, filter by label | ✅ Project Settings › GitHub, Ctrl+Alt+G: search, tick issues, filter by label | ✅ Project Settings › GitHub: search, tick issues, filter by label |
 | Two-way sync with GitHub issues | ✅ once a minute while the app is open, Sync with GitHub Now ⌥⌘G, Create GitHub Issue ⌃⌘G, a notice on the board when it fails | ✅ once a minute while the app is open, Sync with GitHub Now Ctrl+Alt+Y, Create GitHub Issue Ctrl+Alt+U, a notice on the board when it fails | ✅ once a minute while the app is open, Sync Now, Create GitHub Issue, a notice on the board when it fails |
+| New GitHub issues become items by themselves | ✅ asked when linking, with how many come in; a switch in Project Settings | ✅ same | ✅ same, the switch in the project's GitHub window |
+| Who has an issue on GitHub | ✅ `@name` on cards, rows, and in the task panel; taking an item assigns you there and asks before you join someone | ✅ same | ✅ same |
+| Own title and notes kept off GitHub | ✅ a switch per project; Send to GitHub… or Use GitHub's in the task panel | ✅ same | ✅ same |
 | Start Work (a branch in its own folder) | ◐ ⌃⌘B or the task panel; removing the folder is CLI only (`mugen remove-folder`) | ◐ Ctrl+Alt+B or the task panel; not for repositories inside WSL; removing the folder is CLI only (`mugen remove-folder`) | ◐ from the task panel; removing the folder is CLI only (`mugen remove-folder`) |
 | Pull request state on a task, Done when it merges | ✅ on cards and in the task panel | ✅ on cards and list rows, and in the task panel | ✅ on cards and in the task panel |
 | File attachments on work items | ✅ GlassGroup section, drag & drop, NSOpenPanel multi-select, QuickLook thumbnails, Open, Show in Finder, Remove, missing-file state, ⇧⌘A, clipboard image paste | ✅ Picker, drag & drop, thumbnails, open, reveal in Explorer, remove, and missing-file state in TaskPanel | ✅ FileDialog multi-select, DropTarget, gdk_pixbuf thumbnails, gio open, FileManager1 reveal (w/ parent-dir fallback), confirm-gated remove, missing-file state |

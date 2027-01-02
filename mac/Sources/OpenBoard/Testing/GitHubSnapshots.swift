@@ -16,11 +16,11 @@ extension SnapshotRunner {
     private static let preview = GitHubPreview(
         repository: "acme/web",
         issues: [
-            GitHubIssue(number: 31, title: "Header overlaps the menu on small screens", labels: ["bug"]),
-            GitHubIssue(number: 30, title: "Add a page for volunteers", labels: ["feature", "content"]),
+            GitHubIssue(number: 31, title: "Header overlaps the menu on small screens", labels: ["bug"], people: ["kofi"]),
+            GitHubIssue(number: 30, title: "Add a page for volunteers", labels: ["feature", "content"], people: []),
             GitHubIssue(number: 27, title: "Images load slowly on mobile data, above all in the photo gallery of last year’s events",
-                        labels: ["performance"]),
-            GitHubIssue(number: 1204, title: "Translate the donation form", labels: []),
+                        labels: ["performance"], people: []),
+            GitHubIssue(number: 1204, title: "Translate the donation form", labels: [], people: []),
         ],
         alreadyLinked: 3
     )
@@ -33,7 +33,7 @@ extension SnapshotRunner {
         model.destination = .project(project.id)
         model.projectTab = .workItems
         let gitHub = model.gitHub
-        let link = GitHubLink(repository: "acme/web", problem: nil)
+        let link = GitHubLink(repository: "acme/web", problem: nil, addsNew: false, sendsAll: false)
 
         // The sheet at each step, and what can go wrong.
         let steps: [(String, () -> Void)] = [
@@ -60,6 +60,11 @@ extension SnapshotRunner {
             await captureGitHubSheet(model: model, window: window, output: output, name: name) { model.showGitHub(for: project) }
         }
 
+        gitHub.pretend(account: account, preview: .loaded(preview))
+        await captureGitHubSheet(model: model, window: window, output: output, name: "add-all") {
+            model.showGitHub(for: project, addingAll: true)
+        }
+
         // One sheet at a time, GitHub's too.
         press("g", [.command, .shift])
         try? await Task.sleep(for: .milliseconds(900))
@@ -82,14 +87,16 @@ extension SnapshotRunner {
             let folder = NSTemporaryDirectory()
             let states: [GitHubTask] = [
                 GitHubTask(issue: "#31", issueUrl: "https://github.com/acme/web/issues/31", isDisconnected: false,
-                           pull: pull(33, .approved), branch: "fix/31-header-on-small-screens", folder: folder),
+                           pull: pull(33, .approved), branch: "fix/31-header-on-small-screens", folder: folder,
+                           people: ["ama"], isMine: true, isHeld: false, hasOwnWords: false),
                 GitHubTask(issue: "#30", issueUrl: "https://github.com/acme/web/issues/30", isDisconnected: false,
-                           pull: pull(35, .changesRequested), branch: "feat/30-volunteers", folder: ""),
+                           pull: pull(35, .changesRequested), branch: "feat/30-volunteers", folder: "",
+                           people: ["efua", "kofi"], isMine: false, isHeld: false, hasOwnWords: true),
                 GitHubTask(issue: "#27", issueUrl: "https://github.com/acme/web/issues/27", isDisconnected: true,
-                           pull: nil, branch: "", folder: ""),
+                           pull: nil, branch: "", folder: "", people: [], isMine: false, isHeld: false, hasOwnWords: false),
             ]
             let found = Dictionary(uniqueKeysWithValues: zip(tasks.map(\.id), states))
-            gitHub.pretend(links: [project.id: GitHubLink(repository: "acme/web", problem: lostAccess)],
+            gitHub.pretend(links: [project.id: GitHubLink(repository: "acme/web", problem: lostAccess, addsNew: true, sendsAll: false)],
                            tasks: found, projectsWithFolder: [project.id])
             for (mode, appearance) in modes {
                 NSApp.appearance = NSAppearance(named: appearance)

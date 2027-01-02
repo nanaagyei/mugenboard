@@ -75,6 +75,31 @@ private struct AccessButton: View {
     }
 }
 
+/// What to do when a repository isn't in the list.
+private struct MissingRepository: View {
+    let gitHub: GitHubModel
+    @ViewState private var hasCopied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Is one missing? Choose it on GitHub if it’s yours. If it’s someone else’s, its owner has to install Mugen’s GitHub app, or you use gh’s sign-in, which sees all you can open.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                AccessButton(address: gitHub.hub.accessUrl())
+                Button(hasCopied ? "Copied" : "Copy Link for the Owner") {
+                    copyToPasteboard(gitHub.hub.accessUrl())
+                    hasCopied = true
+                }
+                Button("Use gh’s Sign-In") { gitHub.connectWithGh() }
+            }
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Connecting GitHub, step by step. Settings and the project's GitHub sheet show the same one, and
 /// each stops waiting for the code when it closes.
 struct GitHubSignInView: View {
@@ -106,6 +131,10 @@ struct GitHubSignInView: View {
     private var start: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import issues, keep them the same as your work items, and see each item’s pull request. Mugen sees only the repositories you choose.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Working in someone else’s repository? gh’s sign-in sees every repository you can open. Mugen’s own sees those whose owner installed its GitHub app.")
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -256,9 +285,10 @@ struct GitHubSettings: View {
 struct ProjectGitHubSection: View {
     let model: AppModel
     let project: Project
-    /// Passed whether to sign in again.
-    let showSheet: (Bool) -> Void
+    /// Passed whether to sign in again, and whether to add every open issue.
+    let showSheet: (_ connectingAgain: Bool, _ addingAll: Bool) -> Void
     @ViewState private var isUnlinking = false
+    @ViewState private var isSendingAll = false
     @ViewState private var told: [String] = []
 
     var body: some View {
@@ -279,6 +309,23 @@ struct ProjectGitHubSection: View {
                     }
                 }
                 status(link)
+                Toggle("Add new issues by themselves", isOn: Binding(
+                    get: { link.addsNew },
+                    // The sheet says first how many would come.
+                    set: { if $0 { showSheet(false, true) } else { model.setAddsNewIssues(false, in: project) } }
+                ))
+                .disabled(isSyncing)
+                Toggle("Send edited titles and notes to GitHub", isOn: Binding(
+                    get: { link.sendsAll },
+                    set: { if $0 { isSendingAll = true } else { model.setSendsAllWords(false, in: project) } }
+                ))
+                .help("Status, labels, and whether you have an issue are always sent")
+                .disabled(isSyncing)
+                .confirmationDialog("Send edited titles and notes to GitHub?", isPresented: $isSendingAll) {
+                    Button("Send") { model.setSendsAllWords(true, in: project) }
+                } message: {
+                    Text("Titles and notes you edited here replace those of the issues with the next sync. Everyone who can see the issues will see them.")
+                }
                 HStack {
                     Button("Unlink…") { isUnlinking = true }
                         .confirmationDialog("Unlink this repository?", isPresented: $isUnlinking) {
@@ -287,7 +334,7 @@ struct ProjectGitHubSection: View {
                             Text("Work items and issues stop following each other. Nothing is deleted, here or on GitHub.")
                         }
                     Spacer()
-                    Button("Import Issues…") { showSheet(false) }
+                    Button("Import Issues…") { showSheet(false, false) }
                     Button("Sync Now", action: sync)
                 }
                 .disabled(isSyncing)
@@ -296,7 +343,7 @@ struct ProjectGitHubSection: View {
                     .foregroundStyle(.secondary)
                 HStack {
                     Spacer()
-                    Button("Choose Repository…") { showSheet(false) }
+                    Button("Choose Repository…") { showSheet(false, false) }
                 }
             }
         }
@@ -313,7 +360,7 @@ struct ProjectGitHubSection: View {
         } else if let problem = link.problem {
             ProblemView(problem: problem, accessURL: model.gitHub.hub.accessUrl())
             if problem.needsSignIn {
-                Button("Connect Again…") { showSheet(true) }
+                Button("Connect Again…") { showSheet(true, false) }
             }
         } else if !told.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
@@ -351,6 +398,8 @@ struct GitHubSheet: View {
     @ViewState private var query = ""
     @ViewState private var picked: String?
     @ViewState private var choice = IssueChoice()
+    /// Every open issue, and new ones by themselves, instead of some chosen by hand.
+    @ViewState private var addsAll = false
     /// What is running, for the line beside the buttons.
     @ViewState private var working: String?
     @ViewState private var problem: GitHubProblem?
@@ -390,6 +439,7 @@ struct GitHubSheet: View {
         }
         // Signing in is a few lines, so its sheet is only as tall as they are.
         .frame(width: 540, height: stage == .signIn ? nil : 540)
+        .onAppear { addsAll = model.addsAllIssues }
         .task { await gitHub.loadAccount() }
         .task(id: stage) { await load() }
         .onDisappear { gitHub.cancelSignIn() }
@@ -489,13 +539,7 @@ struct GitHubSheet: View {
                 .overlay {
                     if found.isEmpty { ContentUnavailableView.search(text: words) }
                 }
-                HStack {
-                    Text("Is one missing?").foregroundStyle(.secondary)
-                    AccessButton(address: gitHub.hub.accessUrl())
-                    Spacer()
-                }
-                .controlSize(.small)
-                .padding(12)
+                if !usesGh { MissingRepository(gitHub: gitHub).padding(12) }
             }
             // A search that hides the picked repository unpicks it: Link always acts on a row in view.
             .onChange(of: query) {
@@ -504,20 +548,66 @@ struct GitHubSheet: View {
         }
     }
 
+    /// gh's sign-in has no list of chosen repositories: there is nothing to add to it.
+    private var usesGh: Bool {
+        if case .signedIn(let account) = gitHub.account { account.usesGh } else { false }
+    }
+
     private func linkPicked() {
         guard let picked else { return }
         let hub = gitHub.hub, id = project.id
         run("Linking \(picked)…") {
             try hub.link(projectId: id, repository: picked)
         } done: {
+            // Everything is the usual choice for a repository that was just linked; the next step says how many.
+            addsAll = true
             model.reload()
         }
     }
 
     // MARK: Choosing issues
 
-    @ViewBuilder
+    /// Once new issues come by themselves, there is only choosing left.
+    private var isAddingAll: Bool { addsAll && link?.addsNew != true }
+
     private func issues(_ preview: GitHubPreview) -> some View {
+        VStack(spacing: 0) {
+            if link?.addsNew != true {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Add every open issue, and new ones as they’re opened", isOn: $addsAll)
+                        .toggleStyle(.checkbox)
+                    Text("Moving a work item to Done closes its issue for everyone. Deleting one here leaves the issue, and it doesn’t come back.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+            }
+            if isAddingAll { Spacer(minLength: 0) } else { someIssues(preview) }
+        }
+    }
+
+    /// Turns the switch on, then syncs once, which brings the issues in.
+    private func addAll() {
+        let hub = gitHub.hub, id = project.id
+        run("Adding the open issues…") {
+            try hub.setAddsNew(projectId: id, on: true)
+            _ = try hub.syncNow(projectId: id)
+        } done: {
+            showBoard()
+        }
+    }
+
+    private func showBoard() {
+        dismiss()
+        model.destination = .project(project.id)
+        model.projectTab = .workItems
+        model.reload()
+    }
+
+    @ViewBuilder
+    private func someIssues(_ preview: GitHubPreview) -> some View {
         if preview.issues.isEmpty {
             CenteredNotice(
                 symbol: "checkmark.circle", title: "Nothing to Import",
@@ -555,6 +645,13 @@ struct GitHubSheet: View {
                                 .lineLimit(1)
                                 .help(issue.title)
                             Spacer(minLength: 8)
+                            if !issue.people.isEmpty {
+                                Text(verbatim: GitHubTask.names(issue.people))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .help("Who has it on GitHub")
+                            }
                             Text(verbatim: issue.labels.joined(separator: ", "))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -587,10 +684,7 @@ struct GitHubSheet: View {
         run("Importing \(IssueChoice.count(numbers.count))…") {
             _ = try hub.importIssues(projectId: id, numbers: numbers)
         } done: {
-            dismiss()
-            model.destination = .project(id)
-            model.projectTab = .workItems
-            model.reload()
+            showBoard()
         }
     }
 
@@ -610,7 +704,11 @@ struct GitHubSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(picked == nil || working != nil)
             case .issues:
-                if case .loaded(let preview) = gitHub.preview, !preview.issues.isEmpty {
+                if case .loaded(let preview) = gitHub.preview, isAddingAll {
+                    Button(preview.issues.isEmpty ? "Add New Issues" : "Add All \(IssueChoice.count(preview.issues.count))", action: addAll)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(working != nil)
+                } else if case .loaded(let preview) = gitHub.preview, !preview.issues.isEmpty {
                     let numbers = choice.chosen(preview.issues).map(\.number)
                     Button("Import \(IssueChoice.count(numbers.count))") { importIssues(numbers) }
                         .keyboardShortcut(.defaultAction)
@@ -721,6 +819,14 @@ struct TaskGitHubSection: View {
     private var issue: String { found?.issue ?? "" }
     private var branch: String { found?.branch ?? "" }
 
+    private var showsPeople: Bool {
+        guard let found, !issue.isEmpty else { return false }
+        return !found.people.isEmpty || isHeld || found.hasOwnWords
+    }
+
+    /// The person took the item here, and isn't on its issue.
+    private var isHeld: Bool { found?.isHeld == true && task.assigneeId != nil }
+
     private var showsIssue: Bool { !issue.isEmpty || isLinked }
     private var showsBranch: Bool { !branch.isEmpty || (task.status != .done && (isLinked || hasProjectFolder)) }
 
@@ -731,8 +837,9 @@ struct TaskGitHubSection: View {
                 VStack(spacing: 0) {
                     if showsIssue {
                         PropertyRow("Issue", symbol: "smallcircle.filled.circle",
-                                    isLast: found?.pull == nil && !showsBranch && !showsAgent) { issueControl }
+                                    isLast: !showsPeople && found?.pull == nil && !showsBranch && !showsAgent) { issueControl }
                     }
+                    if let found, showsPeople { people(found) }
                     if let pull = found?.pull {
                         PropertyRow("Pull request", symbol: "arrow.triangle.pull", isLast: !showsBranch && !showsAgent) { pullControl(pull) }
                     }
@@ -771,6 +878,54 @@ struct TaskGitHubSection: View {
                 page(issue, found?.issueUrl ?? "")
             }
         }
+    }
+
+    /// Who has the issue on GitHub, and what differs between it and the item here.
+    @ViewBuilder
+    private func people(_ found: GitHubTask) -> some View {
+        let names = GitHubTask.names(found.people)
+        if !found.people.isEmpty {
+            PropertyRow("On GitHub", symbol: "person") {
+                Text(verbatim: names)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 190, alignment: .trailing)
+                    .help(names)
+            }
+        }
+        if isHeld {
+            HStack(spacing: 8) {
+                note(found.people.isEmpty ? "You’re not on the issue on GitHub. That needs write access to the repository."
+                    : "You’re not on the issue on GitHub, because \(names) took it first.")
+                if !found.people.isEmpty {
+                    Button("Join") { model.take(task, join: true) }
+                        .glassButton()
+                        .controlSize(.small)
+                }
+            }
+            .padding(12)
+        }
+        if found.hasOwnWords {
+            VStack(alignment: .leading, spacing: 8) {
+                note("Your title or notes differ from the issue’s. They stay here.")
+                HStack {
+                    Button("Send to GitHub…") { model.taskSendingWords = task }
+                    Button("Use GitHub’s") { model.settleWords(of: task, send: false) }
+                }
+                .glassButton()
+                .controlSize(.small)
+                .disabled(model.gitHub.busy.contains(task.id))
+            }
+            .padding(12)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func pullControl(_ pull: GitHubPull) -> some View {
@@ -847,6 +1002,23 @@ struct GitHubChip: View {
             }
             .help(item.pull?.title ?? "GitHub issue \(item.issue)")
             .accessibilityLabel("GitHub \(text)")
+        }
+    }
+}
+
+/// `@kofi` on a card or row: who has the issue on GitHub.
+struct GitHubPeopleChip: View {
+    let item: GitHubTask
+    let showsMe: Bool
+
+    var body: some View {
+        if let text = item.peopleChip(showsMe: showsMe) {
+            Chip {
+                Image(systemName: "person").foregroundStyle(.secondary)
+                Text(verbatim: text).lineLimit(1).foregroundStyle(.secondary)
+            }
+            .help("On GitHub: \(GitHubTask.names(item.people))")
+            .accessibilityLabel("On GitHub: \(GitHubTask.names(item.people))")
         }
     }
 }
@@ -928,6 +1100,21 @@ struct GitHubPrompts: ViewModifier {
                 Button("Create Issue") { model.createGitHubIssue(for: task) }
             } message: { task in
                 Text(verbatim: "Its title, notes, and labels go to \(model.gitHub.links[task.projectId]?.repository ?? "GitHub"), and both sides stay the same from then on.")
+            }
+            .confirmationDialog(
+                model.joining?.title ?? "", isPresented: isPresent(model, \.joining), presenting: model.joining
+            ) { question in
+                Button("Join") { model.take(question.task, join: true) }
+            } message: { _ in
+                Text("On GitHub you’ll be assigned to it together.")
+            }
+            .confirmationDialog(
+                "Replace the issue’s title and description?",
+                isPresented: isPresent(model, \.taskSendingWords), presenting: model.taskSendingWords
+            ) { task in
+                Button("Send") { model.settleWords(of: task, send: true) }
+            } message: { _ in
+                Text("Everyone who can see the issue will see them.")
             }
             .alert("GitHub", isPresented: isPresent(model, \.gitHubNotice), presenting: model.gitHubNotice) { _ in
                 Button("OK") {}

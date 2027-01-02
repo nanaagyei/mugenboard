@@ -61,9 +61,9 @@ struct ProjectSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                ProjectGitHubSection(model: model, project: draft) { connectingAgain in
+                ProjectGitHubSection(model: model, project: draft) { connectingAgain, addingAll in
                     // Its sheet takes this one's place, so what was typed is saved first.
-                    if commit() { model.showGitHub(for: draft, connectingAgain: connectingAgain) }
+                    if commit() { model.showGitHub(for: draft, connectingAgain: connectingAgain, addingAll: addingAll) }
                 }
 
                 ProjectAgentSection(model: model, projectID: draft.id)

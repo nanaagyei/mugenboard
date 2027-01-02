@@ -12,9 +12,9 @@ final class GitHubTests: XCTestCase {
 
     @MainActor func testAnImportTakesTheTickedIssuesWithTheChosenLabel() {
         let issues = [
-            GitHubIssue(number: 1, title: "Header", labels: ["bug", "Design"]),
-            GitHubIssue(number: 2, title: "Footer", labels: ["docs"]),
-            GitHubIssue(number: 3, title: "Menu", labels: ["bug"]),
+            GitHubIssue(number: 1, title: "Header", labels: ["bug", "Design"], people: []),
+            GitHubIssue(number: 2, title: "Footer", labels: ["docs"], people: []),
+            GitHubIssue(number: 3, title: "Menu", labels: ["bug"], people: []),
         ]
         XCTAssertEqual(IssueChoice.labels(of: issues), ["bug", "Design", "docs"])
         var choice = IssueChoice()
@@ -32,13 +32,19 @@ final class GitHubTests: XCTestCase {
 
     @MainActor func testAChipShowsTheIssueAndHowFarItsPullRequestIs() {
         let pull = GitHubPull(number: 9, title: "Fix", url: "", state: .changesRequested)
-        func item(_ issue: String, _ pull: GitHubPull?) -> GitHubTask {
-            GitHubTask(issue: issue, issueUrl: "", isDisconnected: false, pull: pull, branch: "fix/1", folder: "")
+        func item(_ issue: String, _ pull: GitHubPull?, people: [String] = [], isMine: Bool = false) -> GitHubTask {
+            GitHubTask(issue: issue, issueUrl: "", isDisconnected: false, pull: pull, branch: "fix/1", folder: "",
+                       people: people, isMine: isMine, isHeld: false, hasOwnWords: false)
         }
         XCTAssertEqual(item("#24", nil).chip, "#24")
         XCTAssertEqual(item("#24", pull).chip, "#24 · Changes requested")
         XCTAssertEqual(item("", pull).chip, "#9 · Changes requested")
         XCTAssertNil(item("", nil).chip, "a branch alone has no chip")
+        XCTAssertNil(item("#24", nil).peopleChip(showsMe: false))
+        XCTAssertEqual(item("#24", nil, people: ["kofi"]).peopleChip(showsMe: true), "@kofi")
+        XCTAssertEqual(item("#24", nil, people: ["efua", "ama"], isMine: true).peopleChip(showsMe: false), "@efua +1")
+        XCTAssertEqual(item("#24", nil, people: ["efua", "ama"], isMine: true).peopleChip(showsMe: true), "@efua")
+        XCTAssertNil(item("#24", nil, people: ["ama"], isMine: true).peopleChip(showsMe: true), "the card shows their picture")
     }
 
     @MainActor func testTheBoardReadsTheIssueOfATaskAndSwapsItsSheets() throws {
