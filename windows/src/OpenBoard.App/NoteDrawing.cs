@@ -53,62 +53,62 @@ internal static class NoteDrawing
         switch (shape.Kind)
         {
             case DrawnKind.Box:
-            {
-                var (fill, border) = Colors(shape.Tone);
-                var radius = Math.Min(shape.Radius, Math.Min(shape.Width, shape.Height) / 2);
-                var box = new Rectangle
                 {
-                    Width = shape.Width,
-                    Height = shape.Height,
-                    RadiusX = radius,
-                    RadiusY = radius,
-                    Fill = fill,
-                    Stroke = border,
-                    StrokeThickness = border is null ? 0 : 1,
-                };
-                Canvas.SetLeft(box, shape.X);
-                Canvas.SetTop(box, shape.Y);
-                canvas.Children.Add(box);
-                break;
-            }
+                    var (fill, border) = Colors(shape.Tone);
+                    var radius = Math.Min(shape.Radius, Math.Min(shape.Width, shape.Height) / 2);
+                    var box = new Rectangle
+                    {
+                        Width = shape.Width,
+                        Height = shape.Height,
+                        RadiusX = radius,
+                        RadiusY = radius,
+                        Fill = fill,
+                        Stroke = border,
+                        StrokeThickness = border is null ? 0 : 1,
+                    };
+                    Canvas.SetLeft(box, shape.X);
+                    Canvas.SetTop(box, shape.Y);
+                    canvas.Children.Add(box);
+                    break;
+                }
             case DrawnKind.Polygon:
-            {
-                var (fill, border) = Colors(shape.Tone);
-                canvas.Children.Add(new Polygon { Points = Points(shape.Points), Fill = fill, Stroke = border, StrokeThickness = border is null ? 0 : 1 });
-                break;
-            }
+                {
+                    var (fill, border) = Colors(shape.Tone);
+                    canvas.Children.Add(new Polygon { Points = Points(shape.Points), Fill = fill, Stroke = border, StrokeThickness = border is null ? 0 : 1 });
+                    break;
+                }
             case DrawnKind.Line when shape.Points.Count > 1:
-            {
-                var (alpha, width) = shape.Stroke switch
                 {
-                    DrawnStroke.Faint => (0.25, 1.0),
-                    DrawnStroke.Thick => (0.75, 2.6),
-                    _ => (0.65, 1.3),
-                };
-                var ink = Ink(alpha);
-                var line = new Microsoft.UI.Xaml.Shapes.Path { Data = Trace(shape), Stroke = ink, StrokeThickness = width };
-                // In widths of the line.
-                if (shape.Stroke == DrawnStroke.Dashed) line.StrokeDashArray = new DoubleCollection { 3, 3 };
-                canvas.Children.Add(line);
-                Mark(canvas, shape.Start, shape.Points[1], shape.Points[0], ink);
-                Mark(canvas, shape.End, shape.Points[^2], shape.Points[^1], ink);
-                break;
-            }
+                    var (alpha, width) = shape.Stroke switch
+                    {
+                        DrawnStroke.Faint => (0.25, 1.0),
+                        DrawnStroke.Thick => (0.75, 2.6),
+                        _ => (0.65, 1.3),
+                    };
+                    var ink = Ink(alpha);
+                    var line = new Microsoft.UI.Xaml.Shapes.Path { Data = Trace(shape), Stroke = ink, StrokeThickness = width };
+                    // In widths of the line.
+                    if (shape.Stroke == DrawnStroke.Dashed) line.StrokeDashArray = new DoubleCollection { 3, 3 };
+                    canvas.Children.Add(line);
+                    Mark(canvas, shape.Start, shape.Points[1], shape.Points[0], ink);
+                    Mark(canvas, shape.End, shape.Points[^2], shape.Points[^1], ink);
+                    break;
+                }
             case DrawnKind.Text:
-            {
-                var words = new TextBlock
                 {
-                    Text = shape.Text,
-                    FontSize = shape.Size,
-                    FontWeight = shape.IsBold ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = shape.IsDim ? Ui.TextSecondary : Ui.TextPrimary,
-                };
-                words.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-                Canvas.SetLeft(words, shape.IsLeft ? shape.X : shape.X - words.DesiredSize.Width / 2);
-                Canvas.SetTop(words, shape.Y - words.DesiredSize.Height / 2);
-                canvas.Children.Add(words);
-                break;
-            }
+                    var words = new TextBlock
+                    {
+                        Text = shape.Text,
+                        FontSize = shape.Size,
+                        FontWeight = shape.IsBold ? FontWeights.SemiBold : FontWeights.Normal,
+                        Foreground = shape.IsDim ? Ui.TextSecondary : Ui.TextPrimary,
+                    };
+                    words.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                    Canvas.SetLeft(words, shape.IsLeft ? shape.X : shape.X - words.DesiredSize.Width / 2);
+                    Canvas.SetTop(words, shape.Y - words.DesiredSize.Height / 2);
+                    canvas.Children.Add(words);
+                    break;
+                }
         }
     }
 
@@ -154,14 +154,14 @@ internal static class NoteDrawing
                 canvas.Children.Add(new Polygon { Points = Points([at, Step(8, 4), Step(8, -4)]), Fill = ink });
                 break;
             case DrawnMark.Circle:
-            {
-                var middle = Step(4, 0);
-                var dot = new Ellipse { Width = 7, Height = 7, Fill = ink };
-                Canvas.SetLeft(dot, middle.X - 3.5);
-                Canvas.SetTop(dot, middle.Y - 3.5);
-                canvas.Children.Add(dot);
-                break;
-            }
+                {
+                    var middle = Step(4, 0);
+                    var dot = new Ellipse { Width = 7, Height = 7, Fill = ink };
+                    Canvas.SetLeft(dot, middle.X - 3.5);
+                    Canvas.SetTop(dot, middle.Y - 3.5);
+                    canvas.Children.Add(dot);
+                    break;
+                }
             default:
                 foreach (var side in new[] { 4.0, -4.0 })
                 {
