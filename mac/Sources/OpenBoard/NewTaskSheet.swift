@@ -59,7 +59,7 @@ struct NewTaskSheet: View {
                 onPasteImage: draft.editingTaskID.map { id in
                     { url, name in model.attachFile(at: url, to: id, filename: name)?.storageKey }
                 },
-                imagePath: model.noteImagePath,
+                images: model.noteImages,
                 handle: notesEditor
             )
             InsertMenu(editor: notesEditor, takesImages: draft.editingTaskID != nil)

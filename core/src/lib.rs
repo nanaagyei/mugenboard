@@ -38,6 +38,7 @@ mod transfer;
 pub mod updates;
 pub mod usage;
 pub mod views;
+pub mod web_image;
 pub mod worktree;
 
 pub use attachments::AttachmentCopies;

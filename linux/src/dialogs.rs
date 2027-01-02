@@ -1057,6 +1057,17 @@ pub fn settings(app: &A) {
     });
     body.append(&tell);
     body.append(&crate::reminders::morning(app));
+    let images = gtk::CheckButton::with_label("Show images from the web in notes");
+    images.set_active(app.store.web_images_allowed().unwrap_or(false));
+    images.set_tooltip_text(Some(
+        "Mugen loads them from the sites they are on, which can see your internet address, and keeps them on this \
+         computer. GitHub is sent your sign-in only for images it refuses without it.",
+    ));
+    let a = app.clone();
+    images.connect_toggled(move |images| {
+        a.act(a.store.allow_web_images(images.is_active()));
+    });
+    body.append(&images);
     body.append(&field("Open", &folders));
     let path = ui::wrapped(&app.store_path, "dim small", 48);
     path.set_selectable(true);

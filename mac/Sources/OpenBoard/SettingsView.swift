@@ -186,6 +186,7 @@ private struct GeneralSettings: View {
             .settingAnchor(.notifiesInbox)
             if let model {
                 MorningReminderSettings(model: model)
+                WebImageSettings(model: model)
                 UpdateSettings(model: model)
             }
             CommandSettings()

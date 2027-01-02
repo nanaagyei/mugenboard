@@ -301,7 +301,7 @@ struct TaskDetailView: View {
                             onPasteImage: { tempURL, filename in
                                 model.attachFile(at: tempURL, to: task.id, filename: filename)?.storageKey
                             },
-                            imagePath: model.noteImagePath,
+                            images: model.noteImages,
                             handle: notesEditor
                         )
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.content)).minY } action: { notesTop = $0 }

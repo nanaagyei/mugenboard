@@ -7,7 +7,7 @@
 mod code;
 mod pictures;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
@@ -120,7 +120,9 @@ fn inline(line: &[char], from: usize, spans: &mut Vec<Span>) {
             }
             '[' => find(i + 1, &[']', '(']).and_then(|j| {
                 find(j + 2, &[')']).map(|k| {
-                    spans.push((i, i + 1, "hide"));
+                    // ![an image](…) goes without its mark too.
+                    let mark = usize::from(i > from && line[i - 1] == '!');
+                    spans.push((i - mark, i + 1, "hide"));
                     spans.push((i + 1, j, "link"));
                     spans.push((j, k + 1, "hide"));
                     k + 1
@@ -172,7 +174,8 @@ fn room_tag(buffer: &gtk::TextBuffer, room: i32) -> String {
 }
 
 /// Leaves room for the pictures and hides the text of those that stand in its place.
-fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pictures>) {
+/// Answers whether an image is still on its way.
+fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pictures>) -> bool {
     let buffer = view.buffer();
     let (start, end) = buffer.bounds();
     let notes = buffer.text(&start, &end, true).to_string();
@@ -190,7 +193,7 @@ fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pic
     };
     for place in &places {
         let (Some(from), Some(to)) = (buffer.iter_at_line(place.line), end_of(place.line)) else { continue };
-        buffer.apply_tag_by_name(&room_tag(&buffer, place.room), &from, &to);
+        buffer.apply_tag_by_name(&room_tag(&buffer, place.line_room), &from, &to);
         let picture = found.iter().find(|one| one.first_line as i32 == place.line);
         if let Some(picture) = picture.filter(|_| !place.is_below) {
             // As good as gone, but not invisible: a click near a hidden end of a line crashes GTK.
@@ -199,6 +202,7 @@ fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pic
             buffer.apply_tag_by_name("tiny", &from, &last);
         }
     }
+    let is_waiting = places.iter().any(|place| place.is_loading);
     // The text view finds out where its lines are as it draws.
     let (weak, pictures) = (view.downgrade(), pictures.clone());
     glib::idle_add_local_once(move || {
@@ -206,6 +210,7 @@ fn show_pictures(app: &A, view: &gtk::TextView, focused: bool, pictures: &Rc<Pic
             pictures.settle(&view, &places);
         }
     });
+    is_waiting
 }
 
 fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button, mentions: &[String]) {
@@ -218,7 +223,9 @@ fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button, mentions: &[
     let mut has_code = false;
     let mut active = false;
     let mut in_fence = false;
-    for (number, line) in buffer.text(&start, &end, true).split('\n').enumerate() {
+    let text = buffer.text(&start, &end, true);
+    let edited = caret.and_then(|caret| code::lines(&text, caret as usize));
+    for (number, line) in text.split('\n').enumerate() {
         let chars: Vec<char> = line.chars().collect();
         if !in_fence
             && let Some(prefix) = list_prefix(&chars)
@@ -243,6 +250,13 @@ fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button, mentions: &[
             active |= number as i32 == current;
             if let Some(info) = code::fence(line) {
                 language = info.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                // Only the language shows, unless the block is being edited.
+                if !edited.as_ref().is_some_and(|lines| lines.contains(&number)) {
+                    let marks = line.find("```").unwrap_or(0) + 3;
+                    let hides =
+                        if in_fence && !language.is_empty() { (0, marks, "hide") } else { (0, chars.len(), "tiny") };
+                    spans.push(hides);
+                }
             } else {
                 code::highlight(&chars, &language, &mut spans);
             }
@@ -260,7 +274,6 @@ fn restyle(view: &gtk::TextView, focused: bool, copy: &gtk::Button, mentions: &[
             }
         }
     }
-    let text = buffer.text(&start, &end, true);
     for name in mentions {
         for (at, _) in text.match_indices(name.as_str()) {
             let from = text[..at].chars().count() as i32;
@@ -473,13 +486,25 @@ fn attach_with(app: &A, view: &gtk::TextView, task: Option<&str>, mentions: Vec<
     let weak = view.downgrade();
     let copy = button.clone();
     let (a, pictures) = (app.clone(), Rc::new(Pictures::default()));
-    let refresh = Rc::new(move || {
-        if let Some(view) = weak.upgrade() {
-            let focused = view.has_focus() && view.is_editable();
-            restyle(&view, focused, &copy, &mentions);
-            show_pictures(&a, &view, focused, &pictures);
+    let on_scroll = pictures.clone();
+    // To look again while an image loads: one timer at a time, and none once the view is gone.
+    let (again, is_timed) = (Rc::new(OnceCell::<std::rc::Weak<dyn Fn()>>::new()), Rc::new(Cell::new(false)));
+    let later = again.clone();
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(view) = weak.upgrade() else { return };
+        let focused = view.has_focus() && view.is_editable();
+        restyle(&view, focused, &copy, &mentions);
+        if show_pictures(&a, &view, focused, &pictures) && !is_timed.replace(true) {
+            let (later, is_timed) = (later.clone(), is_timed.clone());
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                is_timed.set(false);
+                if let Some(refresh) = later.get().and_then(std::rc::Weak::upgrade) {
+                    refresh();
+                }
+            });
         }
     });
+    let _ = again.set(Rc::downgrade(&refresh));
     // Pictures are as wide as the text, which is known once the view is shown, and changes with it.
     let update = refresh.clone();
     let width = Rc::new(Cell::new(0));
@@ -497,6 +522,18 @@ fn attach_with(app: &A, view: &gtk::TextView, task: Option<&str>, mentions: Vec<
     };
     follow(view);
     view.connect_hadjustment_notify(follow);
+    let keep_up = move |view: &gtk::TextView| {
+        let (Some(adjustment), shown, weak) = (view.vadjustment(), on_scroll.clone(), view.downgrade()) else {
+            return;
+        };
+        adjustment.connect_value_changed(move |_| {
+            if let Some(view) = weak.upgrade() {
+                shown.keep_up(&view);
+            }
+        });
+    };
+    keep_up(view);
+    view.connect_vadjustment_notify(keep_up);
     let update = refresh.clone();
     buffer.connect_changed(move |_| update());
     let (update, line) = (refresh.clone(), Cell::new(-1));
@@ -644,6 +681,7 @@ mod tests {
         assert_eq!(spans("a **b** c"), vec![(2, 4, "hide"), (4, 5, "bold"), (5, 7, "hide")]);
         assert_eq!(spans("`x`"), vec![(0, 1, "hide"), (1, 2, "code"), (2, 3, "hide")]);
         assert_eq!(spans("[a](u)"), vec![(0, 1, "hide"), (1, 2, "link"), (2, 6, "hide")]);
+        assert_eq!(spans("![a](u)"), vec![(0, 2, "hide"), (2, 3, "link"), (3, 7, "hide")]);
         assert!(spans("snake_case_name and 2 * 3 * 4").is_empty());
         assert!(spans("an open ** mark").is_empty());
     }

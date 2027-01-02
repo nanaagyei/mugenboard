@@ -110,6 +110,8 @@ final class AppModel {
     let gitHub: GitHubModel
     /// The AI tools on this Mac, and which one each project uses.
     let agents: AgentModel
+    /// Loads the images in notes that are on the web.
+    @ObservationIgnored let webImages: WebImages
     /// Shared projects, and those this Mac asked to join (`AppModel+Sharing.swift`).
     let sharing: SharingModel
     let news = NewsModel()
@@ -474,6 +476,7 @@ final class AppModel {
         connectorHub = ConnectorHub(store: store, storePath: storePath)
         gitHub = GitHubModel(store: store, storePath: storePath)
         agents = AgentModel(store: store, storePath: storePath)
+        webImages = WebImages(store: store, storePath: storePath)
         sharing = SharingModel(store: store, storePath: storePath)
         projects = attempt { try store.projects(includeArchived: false) } ?? []
         lastSpaceID = defaults.string(forKey: SettingKey.lastProjectID)

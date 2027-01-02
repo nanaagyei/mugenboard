@@ -185,7 +185,7 @@ impl GitHub {
 
     /// A token that works now. Renewing one ends the old pair, so the lock is held from the read to
     /// the save: the app and the command can't both spend the same refresh token.
-    pub(super) fn token(&self) -> Result<String, CoreError> {
+    pub(crate) fn token(&self) -> Result<String, CoreError> {
         let session = self.session()?.ok_or_else(signed_out)?;
         if session.sign_in == SignIn::Gh {
             return self.gh_token();

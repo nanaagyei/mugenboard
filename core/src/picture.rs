@@ -1,25 +1,31 @@
-//! Pictures inside notes: Mermaid flowcharts and sequence diagrams, tables, and attached images.
+//! Pictures inside notes: Mermaid flowcharts and sequence diagrams, tables, and images, attached or on
+//! the web.
 //!
 //! `note_pictures` finds them by line and lays each drawing out as plain boxes, lines, and text, so
 //! an app only draws. Nothing is loaded and nothing runs: what can't be drawn says why, and the app
 //! goes on showing its text.
 
 pub(crate) mod flow;
+mod image;
 mod sequence;
 mod snippet;
 mod table;
 
 pub use snippet::{NoteInsert, NoteSnippet, note_insert};
 
-/// One picture and the lines of the notes it stands for, counted from 0, the last one included.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+/// One picture and the lines of the notes it stands for, counted from 0, the last one included. A line
+/// with several images has as many of them.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 pub struct NotePicture {
     pub first_line: u32,
     pub last_line: u32,
+    /// The line says something else too: the picture goes below it, never in its place.
+    pub keeps_text: bool,
     pub content: NotePictureContent,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotePictureContent {
     Drawing {
         drawing: Drawing,
@@ -29,6 +35,12 @@ pub enum NotePictureContent {
         name: String,
         alt: String,
     },
+    /// An image to ask `WebImages` for. `width` is how wide its author wants it, when they said so.
+    WebImage {
+        url: String,
+        alt: String,
+        width: Option<u32>,
+    },
     /// A diagram that can't be drawn, and why.
     Problem {
         message: String,
@@ -36,20 +48,21 @@ pub enum NotePictureContent {
 }
 
 /// Shapes in points, from the top left, in the order to draw them.
-#[derive(Debug, Clone, PartialEq, Default, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, uniffi::Record)]
 pub struct Drawing {
     pub width: f64,
     pub height: f64,
     pub shapes: Vec<DrawnShape>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
 pub struct DrawnPoint {
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DrawnShape {
     Box {
         x: f64,
@@ -83,7 +96,8 @@ pub enum DrawnShape {
 }
 
 /// What a filled shape is, for the app to color.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum DrawnTone {
     Node,
     Group,
@@ -94,7 +108,8 @@ pub enum DrawnTone {
     Head,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum DrawnStroke {
     Plain,
     Dashed,
@@ -103,7 +118,8 @@ pub enum DrawnStroke {
     Faint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum DrawnMark {
     None,
     Arrow,
@@ -134,10 +150,15 @@ pub fn note_pictures(notes: String) -> Vec<NotePicture> {
         } else if let Some(last) = table::end(&lines, at) {
             (last, table::draw(&lines[at..=last]).map(|drawing| NotePictureContent::Drawing { drawing }))
         } else {
-            (at, image(line))
+            let (found, keeps_text) = image::find(line);
+            let line = at as u32;
+            let found =
+                found.into_iter().map(|content| NotePicture { first_line: line, last_line: line, keeps_text, content });
+            pictures.extend(found.take(MAX_PICTURES - pictures.len()));
+            (at, None)
         };
         if let Some(content) = content {
-            pictures.push(NotePicture { first_line: at as u32, last_line: last as u32, content });
+            pictures.push(NotePicture { first_line: at as u32, last_line: last as u32, keeps_text: false, content });
         }
         at = last + 1;
     }
@@ -162,14 +183,6 @@ fn diagram(source: &[&str]) -> NotePictureContent {
         kind => Err(format!("Mugen draws flowchart and sequenceDiagram, not {kind} yet.")),
     };
     drawn.map_or_else(problem, |drawing| NotePictureContent::Drawing { drawing })
-}
-
-/// `![alt](attachments/name)` alone on its line.
-fn image(line: &str) -> Option<NotePictureContent> {
-    let (alt, target) = line.strip_prefix("![")?.strip_suffix(')')?.split_once("](")?;
-    let name = target.strip_prefix("attachments/")?;
-    let is_name = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']);
-    is_name.then(|| NotePictureContent::Image { name: name.into(), alt: alt.into() })
 }
 
 // MARK: Text
@@ -358,20 +371,6 @@ mod tests {
             matches!(&found[2].content, NotePictureContent::Image { name, alt } if name == "x y.png" && alt == "Shot")
         );
         assert!(matches!(&found[3].content, NotePictureContent::Problem { message } if message.contains("pie")));
-    }
-
-    #[test]
-    fn an_image_is_only_ever_a_name_in_the_attachments_folder() {
-        for target in [
-            "attachments/../x.png",
-            "/etc/x.png",
-            "https://a.b/x.png",
-            "attachments/",
-            "attachments/C:x",
-            "attachments/.x",
-        ] {
-            assert_eq!(image(&format!("![a]({target})")), None, "{target}");
-        }
     }
 
     #[test]

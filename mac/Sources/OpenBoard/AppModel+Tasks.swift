@@ -356,7 +356,14 @@ extension AppModel {
     // MARK: Attachments
 
     /// Where the file of an image in notes is.
-    func noteImagePath(_ name: String) -> String? { store.noteImage(name: name) }
+    var noteImages: NoteImageSource {
+        NoteImageSource(attached: { [store] in store.noteImage(name: $0) }, web: { [webImages] in webImages.look(url: $0) })
+    }
+
+    var loadsWebImages: Bool {
+        get { (try? store.webImagesAllowed()) ?? false }
+        set { attempt { try store.allowWebImages(allowed: newValue) } }
+    }
 
     func attachments(for taskID: String) -> [Attachment] {
         _ = storeRevision

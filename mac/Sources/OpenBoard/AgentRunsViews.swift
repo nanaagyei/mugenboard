@@ -189,7 +189,7 @@ private struct AgentRunCard: View {
                 .truncationMode(.middle)
                 .help(run.branch)
             if !run.words.isEmpty {
-                MarkdownEditor(text: .constant(run.words), isEditable: false, imagePath: model.noteImagePath)
+                MarkdownEditor(text: .constant(run.words), isEditable: false, images: model.noteImages)
             }
             changes
             AgentRunActions(model: model, run: run)

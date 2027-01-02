@@ -940,6 +940,9 @@ pub fn build(app: &A) {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .min_content_height(150)
+            // Room for what the notes show; the panel scrolls.
+            .max_content_height(460)
+            .propagate_natural_height(true)
             .child(&notes_view)
             .build();
         body.append(&scroller);
@@ -952,6 +955,9 @@ pub fn build(app: &A) {
     // With less room than the notes need, the panel scrolls.
     let whole =
         gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).child(&body).build();
+    if let Some(port) = whole.child().and_downcast::<gtk::Viewport>() {
+        port.set_vscroll_policy(gtk::ScrollablePolicy::Natural);
+    }
     app.panel.append(&whole);
     app.panel_key.replace(Some(Key {
         what,

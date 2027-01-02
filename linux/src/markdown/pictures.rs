@@ -10,6 +10,7 @@ use gtk4 as gtk;
 use openboard_core::picture::{
     Drawing, DrawnMark, DrawnPoint, DrawnShape, DrawnStroke, DrawnTone, NotePicture, NotePictureContent,
 };
+use openboard_core::web_image::WebImageState;
 
 use crate::{A, ui};
 
@@ -21,6 +22,7 @@ const GAP: i32 = 8;
 /// slot, and slots are used again.
 struct Shown {
     content: NotePictureContent,
+    web: Option<WebImageState>,
     width: i32,
     slot: gtk::Box,
     height: i32,
@@ -36,7 +38,11 @@ pub(super) struct Pictures {
 pub(super) struct Place {
     pub line: i32,
     pub is_below: bool,
-    pub room: i32,
+    /// The room of this one, of those above it on the same line, and of all of them.
+    room: i32,
+    above: i32,
+    pub line_room: i32,
+    pub is_loading: bool,
 }
 
 impl Pictures {
@@ -58,12 +64,22 @@ impl Pictures {
         let mut places = Vec::new();
         let mut shown = Vec::new();
         for picture in found {
-            let kept = old.iter().position(|one| one.content == picture.content && one.width == width);
+            let web = match &picture.content {
+                NotePictureContent::WebImage { url, .. } => match app.images.look(url.clone()) {
+                    WebImageState::Off => continue,
+                    state => Some(state),
+                },
+                _ => None,
+            };
+            let kept =
+                old.iter().position(|one| one.content == picture.content && one.web == web && one.width == width);
             let one = match kept {
                 Some(at) => old.remove(at),
                 None => {
                     let line = picture.first_line as i32;
-                    let Some((widget, height)) = make(app, view, &picture.content, width, line) else { continue };
+                    let Some((widget, height)) = make(app, view, &picture.content, web.as_ref(), width, line) else {
+                        continue;
+                    };
                     let slot = self.free.borrow_mut().pop().unwrap_or_else(|| {
                         let slot = ui::hbox(0);
                         view.add_overlay(&slot, 0, 0);
@@ -71,13 +87,27 @@ impl Pictures {
                     });
                     slot.append(&widget);
                     slot.set_visible(true);
-                    Shown { content: picture.content.clone(), width, slot, height }
+                    Shown { content: picture.content.clone(), web, width, slot, height }
                 }
             };
-            let is_below = is_open(picture) || matches!(picture.content, NotePictureContent::Problem { .. });
+            let is_below = is_open(picture)
+                || picture.keeps_text
+                || matches!(picture.content, NotePictureContent::Problem { .. })
+                || matches!(one.web, Some(WebImageState::Failed { .. }));
             let line = if is_below { picture.last_line } else { picture.first_line } as i32;
-            places.push(Place { line, is_below, room: one.height + GAP });
+            let (room, is_loading) = (one.height + GAP, one.web == Some(WebImageState::Loading));
+            places.push(Place { line, is_below, room, above: 0, line_room: 0, is_loading });
             shown.push(one);
+        }
+        // Several on one line stand below each other, all in place of it or all below it.
+        for group in places.chunk_by_mut(|one, next| one.line == next.line) {
+            let (is_below, line_room) =
+                (group.iter().any(|place| place.is_below), group.iter().map(|place| place.room).sum());
+            let mut above = 0;
+            for place in group {
+                (place.is_below, place.above, place.line_room) = (is_below, above, line_room);
+                above += place.room;
+            }
         }
         for one in old {
             ui::clear(&one.slot);
@@ -88,12 +118,21 @@ impl Pictures {
         places
     }
 
+    /// Moves the pictures along with the scrolled text, which GTK does only at the next layout: the text
+    /// view tells what holds them how far it is scrolled, and that one puts them there.
+    pub fn keep_up(&self, view: &gtk::TextView) {
+        if let Some(holder) = self.shown.borrow().first().and_then(|one| one.slot.parent()) {
+            holder.queue_allocate();
+            view.queue_allocate();
+        }
+    }
+
     /// Puts each picture where its room is, once the text view knows where its lines are.
     pub fn settle(&self, view: &gtk::TextView, places: &[Place]) {
         for (one, place) in self.shown.borrow().iter().zip(places) {
             let Some(line) = view.buffer().iter_at_line(place.line) else { continue };
             let (y, height) = view.line_yrange(&line);
-            view.move_overlay(&one.slot, view.left_margin(), y + height - place.room + GAP / 2);
+            view.move_overlay(&one.slot, view.left_margin(), y + height - place.line_room + place.above + GAP / 2);
         }
         // Read-only text is as tall as its lines, but the text view goes on counting hidden ones.
         if !places.is_empty()
@@ -109,23 +148,50 @@ impl Pictures {
     }
 }
 
+type Made = (gtk::Widget, (i32, i32), Box<dyn Fn()>);
+
+/// A line or two in place of a picture.
+fn words(text: &str, width: i32) -> (gtk::Widget, i32) {
+    let label = ui::wrapped(text, "dim small", 30);
+    label.set_size_request(width, -1);
+    let height = label.measure(gtk::Orientation::Vertical, width).1;
+    (label.upcast(), height)
+}
+
+/// An image file at most `room` wide, its size, and what opens it.
+fn image(app: &A, path: String, alt: &str, room: f64) -> Option<Made> {
+    // Twice the size, for screens with small pixels.
+    let most = (room as i32 * 2, MAX_HEIGHT as i32 * 2);
+    let image = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&path, most.0, most.1, true).ok()?;
+    let (_, real_width, _) = gtk::gdk_pixbuf::Pixbuf::file_info(&path)?;
+    let shrink = (f64::from(image.width()) / 2.0).min(f64::from(real_width)) / f64::from(image.width());
+    let size = ((f64::from(image.width()) * shrink) as i32, (f64::from(image.height()) * shrink).max(1.0) as i32);
+    let picture = gtk::Picture::for_paintable(&gdk::Texture::for_pixbuf(&image));
+    picture.set_alternative_text(Some(alt));
+    picture.set_size_request(size.0, size.1);
+    let a = app.clone();
+    let open = move || {
+        let uri = gtk::gio::File::for_path(&path).uri();
+        if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(&uri, gtk::gio::AppLaunchContext::NONE) {
+            a.error(&format!("Couldn't open the image: {error}"));
+        }
+    };
+    Some((picture.upcast(), size, Box::new(open)))
+}
+
 /// The widget of a picture and its height, or nothing for an image that isn't there.
 fn make(
     app: &A,
     view: &gtk::TextView,
     content: &NotePictureContent,
+    web: Option<&WebImageState>,
     width: i32,
     line: i32,
 ) -> Option<(gtk::Widget, i32)> {
     let room = f64::from(width);
     let mut is_small = true;
-    let (child, size, open): (gtk::Widget, (i32, i32), Box<dyn Fn()>) = match content {
-        NotePictureContent::Problem { message } => {
-            let label = ui::wrapped(message, "dim small", 30);
-            label.set_size_request(width, -1);
-            let height = label.measure(gtk::Orientation::Vertical, width).1;
-            return Some((label.upcast(), height));
-        }
+    let (child, size, open): Made = match content {
+        NotePictureContent::Problem { message } => return Some(words(message, width)),
         NotePictureContent::Drawing { drawing } => {
             let scale = (room / drawing.width).min(MAX_HEIGHT / drawing.height).min(1.0);
             is_small = scale < 1.0;
@@ -134,26 +200,21 @@ fn make(
             let (a, drawing) = (app.clone(), drawing.clone());
             (area.upcast(), size, Box::new(move || open_large(&a, &canvas(&drawing, 1.4))))
         }
-        NotePictureContent::Image { name, alt } => {
-            let path = app.store.note_image(name.clone())?;
-            // Twice the size, for screens with small pixels.
-            let most = (width * 2, MAX_HEIGHT as i32 * 2);
-            let image = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(&path, most.0, most.1, true).ok()?;
-            let (_, real_width, _) = gtk::gdk_pixbuf::Pixbuf::file_info(&path)?;
-            let shrink = (f64::from(image.width()) / 2.0).min(f64::from(real_width)) / f64::from(image.width());
-            let size = (f64::from(image.width()) * shrink, f64::from(image.height()) * shrink);
-            let picture = gtk::Picture::for_paintable(&gdk::Texture::for_pixbuf(&image));
-            picture.set_alternative_text(Some(alt));
-            picture.set_size_request(size.0 as i32, size.1 as i32);
-            let a = app.clone();
-            let open = move || {
-                let uri = gtk::gio::File::for_path(&path).uri();
-                if let Err(error) = gtk::gio::AppInfo::launch_default_for_uri(&uri, gtk::gio::AppLaunchContext::NONE) {
-                    a.error(&format!("Couldn't open the image: {error}"));
+        NotePictureContent::Image { name, alt } => image(app, app.store.note_image(name.clone())?, alt, room)?,
+        NotePictureContent::WebImage { alt, width: wanted, .. } => match web? {
+            WebImageState::Ready { path } => {
+                let wanted = wanted.map_or(room, |wanted| room.min(wanted.into()));
+                match image(app, path.clone(), alt, wanted) {
+                    Some(made) => made,
+                    None => return Some(words("This kind of image can’t be shown on this computer.", width)),
                 }
-            };
-            (picture.upcast(), (size.0 as i32, size.1 as i32), Box::new(open))
-        }
+            }
+            WebImageState::Loading => return Some(words("Loading the image…", width)),
+            WebImageState::Failed { message } => {
+                return Some(words(&format!("The image couldn’t be loaded. {message}"), width));
+            }
+            WebImageState::Off => return None,
+        },
     };
     let over = gtk::Overlay::new();
     over.set_child(Some(&child));

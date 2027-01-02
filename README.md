@@ -33,8 +33,8 @@ There is no account and no Mugen server: a board is a file you own.
 - **Search and commands** in one place: <kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>.
 - **Quick Add** reads a whole item from one line: `Fix header #WEB !high tomorrow *Bug`. It is a small window in
   all three apps, and `mugen quick` in the command.
-- **Notes in Markdown**, formatted as you type. The Mac and Linux apps also draw flowcharts, sequence
-  diagrams, tables, and images right in the note.
+- **Notes in Markdown**, formatted as you type, with flowcharts, sequence diagrams, tables, and images
+  drawn right in the note, also images on GitHub or elsewhere on the web.
 - **Saved views** keep a filter under a name in the sidebar, for one project or all of them.
 - **Reminders** each morning for what is due, or for a single item at a time you pick.
 - **Repeating items** come back every day, week, or month, or some days after you finish them.
@@ -230,7 +230,7 @@ Everything is in one SQLite file, with attachments in a folder beside it:
 | Linux | `~/.local/share/Mugen/Mugen.sqlite` |
 
 Mugen makes a backup every day, and exports everything or one project as JSON. It has no telemetry. It goes
-online only for what you turn on:
+online only for what you turn on, and for images in your notes that are on the web:
 
 | When you | It talks to |
 | --- | --- |
@@ -239,6 +239,7 @@ online only for what you turn on:
 | allow update checks | GitHub, once a day, with nothing about you |
 | use a planning helper | the AI provider you chose, with what the helper needs from your board |
 | turn on a connector | whatever that connector is for |
+| open notes with an image from the web | the site the image is on, which can see your internet address. Settings turns this off |
 
 An agent you start is a program of its own and uses the network the way it always does.
 
